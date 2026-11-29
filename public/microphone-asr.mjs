@@ -303,8 +303,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         this.watchCapture();
       },6000);
     }
-    beginPart(overlap=false,hasFreshSpeech=true){
-      this.part={chunks:this.chunks,rate:this.rate,overlap,hasFreshSpeech,preview:''};
+    beginPart(overlap=false,startsTurn=true){
+      this.part={chunks:this.chunks,rate:this.rate,overlap,startsTurn,hasFreshSpeech:startsTurn,preview:''};
       this.parts.push(this.part);
     }
     openStream(){
@@ -322,13 +322,15 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
           getReplyContext:firstTurn?this.getReplyContext:undefined,
           onPartial:(text,id)=>{
             if(!this.active||part.discarded||!text.trim())return;
+            const live=text.trim().normalize('NFC');
+            if(part.lastLive!==live){part.lastLive=live;part.liveSince=now();}
             edge(text,id);
             if(part.sealed){
               // The provider often restores a final word between our commit and
               // its final. Replace the waiting draft without reopening the mic.
               if(part.preparedText&&((part===this.earlyPart&&!this.part.hasFreshSpeech)||
                  (this.finalizing&&part===this.part)))this.preparePreview(part,text);
-              return;
+              this.useFileResult(part);return;
             }
             if(part!==this.part)return;
             const earlier=part.preview.trim().toLowerCase();
@@ -351,7 +353,9 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
             part.stream=null;
             edge(text,id);
             if(!this.active||!part.sealed||part.discarded)return;
-            if(text.trim())this.completePart(part,text);
+            if(text.trim()){
+              this.completePart(part,text);part.controller?.abort();
+            }
             else {if(this.endpointWatch===part)this.stop();this.transcribe(part);}
           },
           onUnavailable:(error,retryAfter)=>{
@@ -545,6 +549,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     completePart(part,text){
       if(!this.active||part.discarded||part.done)return;
+      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
       part.chunks=[];part.done=true;part.text=text.trim();
       if(part.preparedText&&part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
       while(this.parts[0]?.done){
@@ -582,7 +587,17 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       this.finalizing = true; input.detach(this); this.onspeechend?.();
       this.ontranscribing?.(freshPreview?{text:this.part.preview}:undefined);
       clearTimer(this.captureTimer);this.captureTimer=null;
-      return this.sealPart(this.part);
+      const pending=this.parts.filter(part=>part.hasFreshSpeech);
+      const sealed=this.sealPart(this.part);
+      // An early segment cut is not the end of the rider's turn. Hedge only
+      // a single complete utterance after the mic has actually detached.
+      if(pending.length===1&&pending[0].startsTurn){
+        const part=pending[0];
+        if(part.sealed&&part.stream&&!part.done)part.backupTimer=setTimer(()=>{
+          if(this.active&&!part.discarded&&!part.done&&part.stream?.ready&&part.lastLive)this.transcribe(part);
+        },2800);
+      }
+      return sealed;
     }
     language(){return this.inputLanguage||({'ko-KR':'ko','en-US':'en','zh-CN':'zh'}[this.lang])||'auto';}
     deliver(text){
@@ -591,7 +606,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       if(this.active){this.abort();this.onend?.();}
     }
     async transcribe(part){
-      if(!this.active||part.discarded||part.controller)return;
+      if(!this.active||part.discarded||part.done)return;
+      if(part.controller){this.useFileResult(part);return;}
       const wav=encodeWav(part.chunks,part.rate);
       part.chunks=[];
       const controller=new AbortController();part.controller=controller;
@@ -603,12 +619,31 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         const data = await response.json(); if (!this.active||part.discarded) return;
         if (!response.ok) throw conversationServiceError(data,response.headers);
         if (typeof data.text !== 'string') throw new Error('invalid_response');
-        this.completePart(part,data.text);
-      } catch(error) { if (this.active&&!part.discarded) this.fail(error.name === 'AbortError' ? 'asr_timeout' : error.message,error.retryAfter); }
+        part.fileResult={text:data.text};
+      } catch(error) { part.fileResult={error:error.name==='AbortError'?'asr_timeout':error.message,retryAfter:error.retryAfter}; }
       finally { clearTimer(timer); }
+      this.useFileResult(part);
+    }
+    useFileResult(part){
+      if(!part.fileResult||!this.active||part.discarded||part.done)return;
+      const {text,error,retryAfter}=part.fileResult;
+      if(part.stream&&!part.stream.closed){
+        // While the original stream is healthy, accept only exact agreement
+        // with an unchanged caption, including its words and punctuation.
+        if(!text?.trim()||text.trim().normalize('NFC')!==part.lastLive)return;
+        const remaining=500-(now()-part.liveSince);
+        if(remaining>0){
+          clearTimer(part.agreementTimer);part.agreementTimer=setTimer(()=>this.useFileResult(part),remaining);
+          return;
+        }
+        part.stream.close();part.stream=null;
+      }
+      if(error)this.fail(error,retryAfter);
+      else this.completePart(part,text);
     }
     discardParts(){
       for(const part of this.parts){
+        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
         part.discarded=true;part.stream?.close();part.controller?.abort();clearTimer(part.timer);part.chunks=[];
       }
       this.parts=[];this.part=null;this.earlyPart=null;this.confirmedText='';

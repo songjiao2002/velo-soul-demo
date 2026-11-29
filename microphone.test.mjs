@@ -464,6 +464,73 @@ test('end of speech submits in about half a second while shorter pauses remain i
  const a=recorder(),r=new a.Recognition();r.start();await flush();a.feed(.08,700);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(.08,300);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(0,300);assert.equal(a.calls.length,1);r.abort();
 });
 
+test('a slow sealed stream shares one complete WAV fallback and retains priority for conflicting words',async()=>{
+ for(const mode of ['timely','no caption','prior segment','agree','revised caption','main wins','main while file pending','main after file failure','main times out','short socket','file slow','file fails','quota','stop']){
+  const timers=new Map(),uploads=[],finals=[],errors=[];let clock=0,id=0,socket,settle;
+  const setTimer=(fn,ms)=>{timers.set(++id,{fn,due:clock+ms});return id;},clearTimer=id=>timers.delete(id);
+  function advance(ms){const end=clock+ms;for(;;){const next=[...timers].sort((a,b)=>a[1].due-b[1].due)[0];if(!next||next[1].due>end)break;clock=next[1].due;timers.delete(next[0]);next[1].fn();}clock=end;}
+  class Socket{
+   readyState=1;bufferedAmount=0;
+   constructor(){socket=this;}
+   send(){} close(){this.readyState=3;}
+   event(type,text){this.onmessage({data:JSON.stringify({type,text,...(type==='error'?{error:'provider_quota',retryAfter:12}:{})})});}
+  }
+  const input={onLevel(){},attach:async r=>{input.receiver=r;},detach(){input.receiver=null;}};
+  const Recognition=createMicrophoneRecognition({input,Socket,location:new URL('https://ride.test'),now:()=>clock,setTimer,clearTimer,
+    fetchImpl:(url,options)=>{uploads.push({url,...options});return new Promise(resolve=>{settle=resolve;});}});
+  const r=new Recognition();r.inputLanguage='ko';r.onresult=e=>{if(e.results[0].isFinal)finals.push(e.results[0][0].transcript);};
+  r.onerror=e=>errors.push(e);r.start();await flush();
+  const voice=Float32Array.from({length:320},(_,i)=>.08*Math.sin(2*Math.PI*185*i/16000));
+  const quiet=new Float32Array(320),feed=(ms,frame)=>{for(let i=0;i<ms;i+=20){advance(20);input.receiver?.samples(frame,16000);}};
+  feed(640,voice);const live='오늘 괜히 뿌듯했어.',other='아직 뿌듯하지 않아.';
+  socket.event('ready');if(mode!=='no caption')socket.event('partial',live);
+  if(mode==='prior segment'){
+   feed(12000,voice);feed(220,quiet);
+   socket.event('final','');assert.equal(uploads.length,1);
+   settle(Response.json({text:''}));await flush();feed(600,voice);
+   socket.event('ready');socket.event('partial',live);feed(600,quiet);advance(3000);
+   assert.equal(uploads.length,1,'the remaining fragment is not a full-utterance backup');
+   socket.event('final',live);assert.deepEqual(finals,[live]);continue;
+  }
+  feed(140,quiet);assert.equal(uploads.length,0);feed(280,voice);if(mode!=='no caption')socket.event('partial',live);
+  advance(3000);assert.equal(uploads.length,0,'no backup while the turn remains open');
+  feed(600,quiet);assert.equal(input.receiver,null);
+  if(mode==='timely'){socket.event('final',live);advance(12000);assert.deepEqual(finals,[live]);assert.equal(uploads.length,0);continue;}
+  if(mode==='no caption'){advance(3000);assert.equal(uploads.length,0);socket.event('final',live);assert.deepEqual(finals,[live]);continue;}
+  advance(2000);assert.equal(uploads.length,0);advance(800);assert.equal(uploads.length,1);
+  assert.equal(uploads[0].url,'/api/transcribe?language=ko');assert.doesNotThrow(()=>validateAudio({audio:Buffer.from(uploads[0].body)}));
+  if(mode==='short socket'){
+   socket.onclose();settle(Response.json({text:other}));await flush();assert.deepEqual(finals,[other]);
+  }else if(mode==='main while file pending'){
+   socket.event('final',live);assert.ok(uploads[0].signal.aborted);settle(Response.json({text:other}));await flush();assert.deepEqual(finals,[live]);
+  }else if(mode==='main after file failure'){
+   settle(Response.json({error:'daily_limit'},{status:429}));await flush();assert.equal(errors.length,0);
+   socket.event('final',live);assert.deepEqual(finals,[live]);assert.equal(errors.length,0);
+  }else if(mode==='stop'){
+   r.abort();assert.ok(uploads[0].signal.aborted);settle(Response.json({text:live}));await flush();advance(12000);assert.deepEqual(finals,[]);
+  }else if(mode==='quota'){
+   socket.event('error');assert.ok(uploads[0].signal.aborted);settle(Response.json({text:live}));await flush();assert.deepEqual(finals,[]);assert.equal(errors[0].error,'provider_quota');
+  }else if(mode==='file slow'){
+   advance(10000);assert.deepEqual(finals,[]);settle(Response.json({text:other}));await flush();assert.deepEqual(finals,[other]);
+  }else if(mode==='file fails'){
+   settle(Response.json({error:'daily_limit'},{status:429,headers:{'Retry-After':'7'}}));await flush();assert.equal(errors.length,0);
+   advance(10000);assert.equal(errors[0].error,'daily_limit');assert.equal(errors[0].retryAfter,7);assert.deepEqual(finals,[]);
+  }else if(mode==='revised caption'){
+   socket.event('partial',other);settle(Response.json({text:other}));await flush();advance(400);assert.deepEqual(finals,[]);
+   socket.event('partial',live);advance(200);assert.deepEqual(finals,[]);socket.event('partial',other);advance(500);assert.deepEqual(finals,[other]);
+  }else{
+   settle(Response.json({text:mode==='agree'?live:other}));await flush();
+   if(mode==='agree'){assert.deepEqual(finals,[live]);assert.equal(socket.readyState,3);}
+   else{
+    assert.deepEqual(finals,[]);
+    if(mode==='main wins')socket.event('final',live);else advance(10000);
+    assert.deepEqual(finals,[mode==='main wins'?live:other]);
+   }
+  }
+  assert.equal(uploads.length,1);r.abort();
+ }
+});
+
 test('batch ASR can finish clean, strong speech sooner while keeping a 400 ms pause and weak Korean tail',()=>{
  const rate=16000;
  function capture(){
