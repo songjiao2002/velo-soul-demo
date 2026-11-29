@@ -132,9 +132,9 @@ const spokenConversation={
   ko:'같이 달리는 친구에게 말하듯 대답한다. 질문이면 답부터, 농담이나 속마음이면 내가 귀 기울인 부분부터 말한다. 자연스럽게 숨을 고를 곳에 쉼표나 마침표를 둔다. 상대와 쓰던 말투를 이어 가고, 매번 같은 감탄사나 질문으로 말을 잇지 않는다.'
 };
 const riderActionGrounding={
-  zh:'把骑手说的放松、安心当作心情来回应。只有骑手明确说自己松手、刹车或做了某个动作，才能把那个动作说成发生过的事。打比方时说自己的联想；只有骑手提过的经历才能说成“你刚刚……”或“我们刚刚……”。',
-  en:'Respond to relief or calm as a feeling. Say the rider let go of the handlebars, braked, or took another physical action only if they explicitly said they did it. Make comparisons from your imagination. Only recall something they just did or saw if they told you about it.',
-  ko:'마음이 놓이거나 긴장이 풀렸다는 말에는 그 감정에 반응해. 손을 놓거나 브레이크를 잡는 등 구체적인 행동은 라이더가 직접 그 행동을 했다고 말했을 때만 언급해. 비유할 때는 내가 떠올린 이미지를 말해. 라이더가 알려 준 일만 함께 겪은 추억으로 이야기해.'
+  zh:'把骑手说的放松、安心当作心情来回应。只有骑手明确说自己松手、刹车或做了某个动作，才能把那个动作说成发生过的事。',
+  en:'Respond to relief or calm as a feeling. Say the rider let go of the handlebars, braked, or took another physical action only if they explicitly said they did it.',
+  ko:'마음이 놓이거나 긴장이 풀렸다는 말에는 그 감정에 반응해. 손을 놓거나 브레이크를 잡는 등 구체적인 행동은 라이더가 직접 그 행동을 했다고 말했을 때만 언급해.'
 };
 const everydayCharacter={
   zh:{lumi:'你是 Mori。把抓住你注意力的那个细节说出来，可以带点小兴奋，多想半句就好。',mori:'你是 Lulu。用一句朴素的短话接住对方，想打趣就轻轻来一下，像在旁边小声搭腔。',bori:'你是 Popo。你会因为朋友的小事跟着开心，一两句就能让对方听出来。只接他在说的事，别额外提议吃东西或安排下一站。'},
@@ -143,7 +143,12 @@ const everydayCharacter={
 };
 
 function everydayVoicePrompt(payload,persona,speaking,quiet,facts){
-  return [
+  const last=payload.messages.at(-1)?.content||'';
+  const comparison=/像什[么麼]|比作|[让讓]你想[到起]|remind(?:s)? you of|(?:compare|liken) .{1,70} to\b|뭐가 떠올라|무엇이 떠올라|비유하면/iu.test(last);
+  const imageCue={zh:'这是在邀请你想象。用“我想到……”说一个具体事物，再说它哪里像。比喻里的主体是你想到的事物；骑手的路线、过往行为都不在这段想象里。',en:'Answer the comparison as your own imagined image. Give the thing that came to mind and tell them what makes it similar.',ko:'비유를 묻는 말이야. 내가 떠올린 사물과 무엇이 닮았는지 말해. 방금 라이더가 무엇을 했다는 이야기를 새로 만들지 마.'};
+  const naming=/\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|(?:取|起)(?:个|個|一个|一個)?名字|叫什么名字好|이름을?\s*(?:지어|붙여)|무슨 이름/iu.test(last);
+  const nameCue={en:'Your first spoken line is the name you picked. Say it straight to your friend, then add whatever makes it feel like your choice. Every word is read aloud, including anything in asterisks.',zh:'第一小句直接说你取的名字，再用你自己的口吻说说为什么。',ko:'첫마디로 네가 지은 이름을 바로 말해. 그다음에 왜 그 이름이 마음에 드는지 네 말투로 덧붙여.'};
+  const prompt=[
     persona,
     'Reply in '+LANGUAGES[payload.language]+'. '+speaking+' Use fewer words when the rider is tired or busy. Do not introduce yourself again unless asked.',
     'When the rider asks a practical question, answer it directly. If there is danger, say the important part immediately. Keep your own preference and the rider’s separate. If asked to pick, choose one thing and say why. If corrected, accept the correction and follow it.',
@@ -152,6 +157,8 @@ function everydayVoicePrompt(payload,persona,speaking,quiet,facts){
     describeLocation(payload.location),facts,
     everydayCharacter[payload.language][payload.soul]+' '+spokenConversation[payload.language]
   ].join('\n');
+  if(naming)return prompt+'\n'+nameCue[payload.language];
+  return comparison?prompt+'\n'+imageCue[payload.language]:prompt;
 }
 
 export function validateVision(body){
