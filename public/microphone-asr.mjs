@@ -262,7 +262,10 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const url=speechSocketURL(location);
       if(standby)url.pathname='/api/transcribe/standby';
       url.searchParams.set('language',this.language());
-      if(this.getReplyContext||(standby&&this.standbyForReply))url.searchParams.set('prepareReply','1');
+      if(this.getReplyContext||(standby&&this.standbyForReply)){
+        url.searchParams.set('prepareReply','1');
+        url.searchParams.set('earlyContext','1');
+      }
       if(this.inputLanguage==='zh')url.searchParams.set('provider','scribe');
       return url;
     }

@@ -439,7 +439,10 @@ test('finishing playback hands only an untouched standby to the next listener wi
   session.start('bori','en');await flush();input.receiver.samples(quiet,16000);
   assert.equal(session.announce('That ride sounds lovely.','en'),true);
   playback('playing');run(150);await flush();const standby=sockets.at(-1);
-  assert.ok(standby.url.includes('prepareReply=1'));assert.deepEqual(standby.sent,[]);
+  const capabilities=new URL(standby.url).searchParams;
+  assert.equal(capabilities.get('prepareReply'),'1');
+  assert.equal(capabilities.get('earlyContext'),'1');
+  assert.deepEqual(standby.sent,[]);
   if(after==='used'){
    talk();playback('ended');assert.ok(session.interruptRecognizer);assert.ok(!input.heldStandby);
    session.stop();assert.equal(standby.readyState,3);continue;
