@@ -3,6 +3,7 @@ import WebSocket,{WebSocketServer} from 'ws';
 import {randomUUID} from 'node:crypto';
 import {chatConfig,ChatError,qwenFailure} from './chat-service.mjs';
 import {relayScribeRealtime} from './scribe-realtime.mjs';
+import {createScribeStandby} from './scribe-transport.mjs';
 import {interimTranscript} from './asr-preview.mjs';
 
 function terminateUpstream(socket){
@@ -24,7 +25,8 @@ function qwenRoute(config,language){
  return {model,messageModel,duplex,endpoint:endpoint.href};
 }
 
-export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,connect=(url,options)=>new WebSocket(url,options)}={}){
+const openWebSocket=(url,options)=>new WebSocket(url,options);
+export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,connect=openWebSocket,scribeStandby=connect===openWebSocket?createScribeStandby():undefined}={}){
  const sockets=new WebSocketServer({noServer:true,maxPayload:32768,perMessageDeflate:false});
  let waitingClients=0,waitingForDuplex=0;
  let idleQwen=null,stopping=false,nextPreparation=0;
@@ -78,7 +80,10 @@ export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,co
   let release;
   function startProvider(client){
    const draft=url.searchParams.get('prepareReply')==='1'?createDraft?.(language):undefined;
-   if(useScribe)relayScribeRealtime(client,{language,apiKey:config.scribeApiKey,connect,release,draft});
+   if(draft&&url.searchParams.get('earlyContext')==='1'){
+     client.send(JSON.stringify({type:'reply_context_request'}));
+   }
+   if(useScribe)relayScribeRealtime(client,{language,apiKey:config.scribeApiKey,connect,release,draft,preparedSocket:scribeStandby?.take()});
    else relay(client,language,config,route,release,draft);
   }
   function reserveTask(client){
@@ -97,6 +102,7 @@ export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,co
     // The duplex endpoint accepts an authenticated WebSocket before run-task.
     // Other protocols can start sessions on upgrade and must remain on demand.
     waitingClients++;
+    if(useScribe)scribeStandby?.warm();
     if(route?.duplex){waitingForDuplex++;prepareDuplex(route.endpoint,config.apiKey);}
     let waiting=true;
     const timeout=setTimeout(()=>client.terminate(),45000);
@@ -123,7 +129,7 @@ export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,co
    });
   }catch{release?.();socket.destroy();}
  });
- server.on('close',()=>{stopping=true;discardIdle();for(const client of sockets.clients)client.terminate();sockets.close();});
+ server.on('close',()=>{stopping=true;discardIdle();scribeStandby?.close();for(const client of sockets.clients)client.terminate();sockets.close();});
  function relay(client,language,config,route,release,draft){
   let upstream,ready=false,closed=false,finishing=false,finishSent=false,total=0,queued=[],readyTimer,lifeTimer;
   const segments=new Map();

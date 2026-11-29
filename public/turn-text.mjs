@@ -2,6 +2,12 @@
 // identity; the final transcript is always displayed and saved verbatim.
 export function confirmedWords(text){
  let words=text.normalize('NFC').trim().toLowerCase().replace(/[’‘]/gu,"'").replace(/\s+/gu,' ').replace(/[.。]$/u,'');
+ // Scribe may move the breath before a direct question from a comma to a
+ // full stop. 吧/啦 already closes the preceding thought. Keep quoted,
+ // reported and conditional questions distinct.
+ if(!/["'“”「」『』：:说說问問写寫]|如果|要是|假如|倘若|只要|除非/u.test(words)){
+   words=words.replace(/([吧啦])[，。]\s*(?=你[\p{Script=Han}]{1,32}吗[?？]?$)/u,'$1，');
+ }
  // "I paid" and "I'll pay" must remain different. Only fold punctuation or
  // a courtesy ending when the question is already explicit in the words.
  if(/^(?:what|why|when|where|how|which|who|should we|can we|(?:can|could|would) you)\b/iu.test(words)){

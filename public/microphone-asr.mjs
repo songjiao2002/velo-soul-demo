@@ -136,6 +136,7 @@ export class MicrophoneInput {
   wait(ms){return new Promise(resolve=>{const id=this.setTimer(()=>{this.waits.delete(id);resolve();},ms);this.waits.set(id,resolve);});}
   recoverCapture(force=false){
     if(this.repair||!this.stream||this.document?.hidden)return this.repair;
+    this.takeStandby();
     const serial=this.serial,valid=()=>serial===this.serial;this.receiver?.resetCapture?.();
     const task=Promise.resolve().then(async()=>{
       await this.wait(400);if(!valid())return;
@@ -158,8 +159,21 @@ export class MicrophoneInput {
   samples(data,rate){if(!this.repair&&this.context?.state==='running'&&!this.stream?.getTracks().some(t=>t.muted))this.receiver?.samples(data,rate);}
   async attach(receiver){const serial=this.serial;await this.open();if(this.repair)await this.repair;if(serial!==this.serial)return;if(this.routeFailed)throw Error('audio-capture');if(receiver.active&&this.stream)this.receiver=receiver;}
   detach(receiver){if(this.receiver===receiver){this.receiver=null;this.onLevel(0);}}
+  holdStandby(url,connection){
+    this.takeStandby();
+    const timer=this.setTimer(()=>this.takeStandby(),500);
+    this.heldStandby={url,connection,timer};
+  }
+  takeStandby(url){
+    const held=this.heldStandby;
+    if(!held)return;
+    this.heldStandby=null;this.clearTimer(held.timer);
+    if(held.url===url&&held.connection.available)return held.connection;
+    held.connection.close();
+  }
   dropGraph(){if(this.node?.port)this.node.port.onmessage=null;if(this.node)this.node.onaudioprocess=null;this.node?.disconnect();this.source?.disconnect();this.mute?.disconnect();this.node=this.source=this.mute=null;}
   release(){
+    this.takeStandby();
     this.serial++;this.receiver=null;this.onLevel(0);this.clearTimer(this.muteTimer);this.muteTimer=null;
     for(const [id,resolve]of this.waits){this.clearTimer(id);resolve();}this.waits.clear();this.repair=null;
     this.mediaDevices?.removeEventListener?.('devicechange',this.deviceChanged);
@@ -248,7 +262,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const url=speechSocketURL(location);
       if(standby)url.pathname='/api/transcribe/standby';
       url.searchParams.set('language',this.language());
-      if(this.getReplyContext)url.searchParams.set('prepareReply','1');
+      if(this.getReplyContext||(standby&&this.standbyForReply))url.searchParams.set('prepareReply','1');
       if(this.inputLanguage==='zh')url.searchParams.set('provider','scribe');
       return url;
     }
@@ -258,7 +272,14 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       if(time<streamDisabledUntil||time<this.retryStandbyAt)return;
       const url=this.serviceURL(true);
       this.retryStandbyAt=time+5000;
-      this.standby=prepareStandby(Socket,url.href,setTimer,clearTimer);
+      this.standbyURL=url.href;
+      this.standby=input.takeStandby?.(url.href)||prepareStandby(Socket,url.href,setTimer,clearTimer);
+    }
+    handOffStandby(){
+      // openStream() takes and clears this handle before sending its first
+      // frame. Only a socket that has never started ASR is transferable.
+      if(this.speech||!this.standby?.available||!input.holdStandby)return;
+      input.holdStandby(this.standbyURL,this.standby);this.standby=null;
     }
     resetCapture(){
       if(!this.active||this.finalizing)return;

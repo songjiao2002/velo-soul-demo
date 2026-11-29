@@ -49,7 +49,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
   const find=selector=>dialog.querySelector(selector);
   const microphone=new MicrophoneInput({audioSession,onLevel:level=>{const m=find('#chatMicLevel');if(m)m.value=level;}});
   const Recognition=createMicrophoneRecognition({input:microphone,Socket:globalThis.WebSocket,standby:true});let micTimer,chatWakeLock=null;
-  function stopSpeech(){stopSpeaking?.();speech.stop();}
+  function stopSpeech(){stopSpeaking?.();speech.cancelPrefetches();speech.stop();}
   function stopRecognition(){voiceSession.stop();clearTimeout(micTimer);if(recognizer){const r=recognizer;recognizer=null;r.abort();}microphone.release();}
   function cancel(){stopRecognition();epoch++;controller?.abort();controller=null;stopSpeech();}
   function message(role,text){const row=document.createElement('div');row.className='chat-message '+role;const label=document.createElement('span');label.className='chat-speaker';label.textContent=role==='user'?({ko:'나',en:'You',zh:'我'}[language]):labels[language][soul];const body=document.createElement('p');body.textContent=text;row.append(label,body);return row;}
@@ -82,7 +82,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     finally{clearTimeout(timer);if(serial===epoch&&dialog.open){controller=null;controls(false);input.focus();}}
   }
   const voiceSession=new HandsFreeConversation({Recognition,onTurn,introduced,getOpening,onOpening:(text,lang)=>{latestPlayback=undefined;latestReply=text;replyLanguage=lang;find('#chatLog').append(message('assistant',text));find('#chatListen').disabled=false;},releaseInput:()=>microphone.release(),getContext:withImage=>shareContext?getContext(withImage):{},stopSpeech,
-    prefetchSpeech:prefetchSpeech||(speakReply?undefined:(text,language,soul,options)=>speech.preload(text,{language,soul,...options})),
+    prefetchSpeech:prefetchSpeech||(speakReply?undefined:(text,language,soul,options)=>speech.preloadContinuation(text,{language,soul,...options})),
     primeReplies:primeReplies||((id,lang)=>speech.primeRideReplies(id,lang)),
     canPrepareFirstSpeech:()=>autoRead&&canSpeak()&&(speakReply?Boolean(canPrepareFirstSpeech?.()):speech.canPrepareFirstSpeech()),
     speak:(text,lang,id,onState,options)=>{if(speakReply)speakReply(text,lang,id,onState,options);else speech.speak(text,{...options,language:lang,soul:id,onState});},

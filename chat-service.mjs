@@ -132,9 +132,9 @@ const spokenConversation={
   ko:'같이 달리는 친구에게 말하듯 대답한다. 질문이면 답부터, 농담이나 속마음이면 내가 귀 기울인 부분부터 말한다. 자연스럽게 숨을 고를 곳에 쉼표나 마침표를 둔다. 상대와 쓰던 말투를 이어 가고, 매번 같은 감탄사나 질문으로 말을 잇지 않는다.'
 };
 const riderActionGrounding={
-  zh:'把骑手说的放松、安心当作心情来回应。只有骑手明确说自己松手、刹车或做了某个动作，才能把那个动作说成发生过的事。',
-  en:'Respond to relief or calm as a feeling. Say the rider let go of the handlebars, braked, or took another physical action only if they explicitly said they did it.',
-  ko:'마음이 놓이거나 긴장이 풀렸다는 말에는 그 감정에 반응해. 손을 놓거나 브레이크를 잡는 등 구체적인 행동은 라이더가 직접 그 행동을 했다고 말했을 때만 언급해.'
+  zh:'把骑手说的放松、安心当作心情来回应。只有骑手明确说自己松手、刹车或做了某个动作，才能把那个动作说成发生过的事。打比方时说自己的联想；只有骑手提过的经历才能说成“你刚刚……”或“我们刚刚……”。',
+  en:'Respond to relief or calm as a feeling. Say the rider let go of the handlebars, braked, or took another physical action only if they explicitly said they did it. Make comparisons from your imagination. Only recall something they just did or saw if they told you about it.',
+  ko:'마음이 놓이거나 긴장이 풀렸다는 말에는 그 감정에 반응해. 손을 놓거나 브레이크를 잡는 등 구체적인 행동은 라이더가 직접 그 행동을 했다고 말했을 때만 언급해. 비유할 때는 내가 떠올린 이미지를 말해. 라이더가 알려 준 일만 함께 겪은 추억으로 이야기해.'
 };
 const everydayCharacter={
   zh:{lumi:'你是 Mori。把抓住你注意力的那个细节说出来，可以带点小兴奋，多想半句就好。',mori:'你是 Lulu。用一句朴素的短话接住对方，想打趣就轻轻来一下，像在旁边小声搭腔。',bori:'你是 Popo。你会因为朋友的小事跟着开心，一两句就能让对方听出来。只接他在说的事，别额外提议吃东西或安排下一站。'},
@@ -655,7 +655,11 @@ export function createChatHandler(options={}){
         const wave=createSpeechWave();
         const outcome=await firstSpeech.deliver(payload?.firstSpeechId,payload,{signal:controller.signal,emit:wave.append});
         if(outcome==='used')throw new ChatError('invalid_request',409);
-        const audio=outcome==='delivered'?wave.finish():await service.speech(payload,{signal:controller.signal});
+        // Media-element players need a complete WAV. For a live conversation,
+        // collect the same character PCM directly and skip the separate OSS download.
+        const turnStream=outcome==='missing'&&validFirstSpeechId(payload?.voiceTurnId);
+        if(turnStream)await service.speechStream(payload,{signal:controller.signal,emit:wave.append});
+        const audio=outcome==='delivered'||turnStream?wave.finish():await service.speech(payload,{signal:controller.signal});
         if(!res.destroyed){res.writeHead(200,{'Content-Type':'audio/wav','Content-Length':audio.length,'Cache-Control':'no-store'});res.end(audio);}
       }
       else if(pathname==='/api/diary')send(200,await service.diary(payload,{signal:controller.signal}));

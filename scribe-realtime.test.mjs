@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import {EventEmitter} from 'node:events';
+import {EventEmitter,once} from 'node:events';
+import http from 'node:http';
+import net from 'node:net';
 import {test} from 'node:test';
-import WebSocket from 'ws';
+import WebSocket,{WebSocketServer} from 'ws';
 import {relayScribeRealtime} from './scribe-realtime.mjs';
+import {createScribeStandby,scribeHost} from './scribe-transport.mjs';
 import {createRecognitionDrafts} from './recognition-drafts.mjs';
 import {createMicrophoneRecognition} from './public/microphone-asr.mjs';
 
@@ -33,6 +36,61 @@ function session(t, language = 'en', draft) {
   t.after(() => client.terminate());
   return {client, upstream, url, options, get releases() { return releases; }};
 }
+
+test('a prepared Scribe transport sends nothing until an actual utterance uses the same socket',async t=>{
+  const server=http.createServer(), provider=new WebSocketServer({server});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let peerSocket,connection,upgrade;
+  server.on('connection',socket=>{assert.equal(peerSocket,undefined);peerSocket=socket;});
+  provider.on('connection',(socket,request)=>{
+    connection=socket;upgrade=request;
+    socket.send(JSON.stringify({message_type:'session_started'}));
+  });
+  let transport,dials=0;
+  const standby=createScribeStandby({dial(options){
+    assert.equal(options.servername,scribeHost);
+    assert.equal(options.host,scribeHost);
+    assert.ok(!Object.hasOwn(options,'headers'));
+    dials++;
+    transport=net.connect(server.address().port,'127.0.0.1');
+    transport.once('connect',()=>{transport.authorized=true;transport.emit('secureConnect');});
+    return transport;
+  }});
+  const client=new Socket();
+  t.after(async()=>{
+    client.terminate();standby.close();connection?.terminate();peerSocket?.destroy();
+    provider.close();await new Promise(resolve=>server.close(resolve));
+  });
+  standby.warm();standby.warm();
+  assert.equal(standby.take(),undefined);
+  await once(transport,'secureConnect');
+  assert.equal(dials,1);
+  assert.equal(peerSocket.bytesRead,0);
+  assert.equal(upgrade,undefined);
+  const preparedSocket=standby.take();
+  assert.equal(preparedSocket,transport);
+  assert.equal(standby.take(),undefined);
+  const connected=once(provider,'connection');
+  relayScribeRealtime(client,{language:'ko',apiKey:'test-key',preparedSocket,
+    connect:(url,options)=>new WebSocket(url,options),release(){}});
+  await connected;
+  assert.equal(upgrade.socket,peerSocket);
+  assert.equal(upgrade.headers['xi-api-key'],'test-key');
+  assert.match(upgrade.url,/language_code=ko/);
+});
+
+test('a reset before the prepared Scribe upgrade retries cold and preserves queued PCM and commit',t=>{
+  const client=new Socket(),providers=[],options=[];
+  relayScribeRealtime(client,{language:'zh',apiKey:'test-key',preparedSocket:{},release(){},
+    connect(url,opts){options.push(opts);const socket=new Socket();providers.push(socket);return socket;}});
+  t.after(()=>client.terminate());
+  client.audio(Buffer.from([3,4]));client.receive({type:'finish'});
+  providers[0].emit('error',Object.assign(new Error('socket reset'),{code:'ECONNRESET'}));
+  assert.equal(providers.length,2);
+  assert.equal(typeof options[0].createConnection,'function');assert.equal(options[1].createConnection,undefined);
+  providers[1].receive({message_type:'session_started'});
+  assert.deepEqual(providers[1].sent.map(f=>[f.audio_base_64,f.commit]),[['AwQ=',false],['',true]]);
+});
 
 test('Scribe binds speculative captions only after real microphone data and preserves its confirmed transcript',t=>{
  const calls=[],ctx=[];

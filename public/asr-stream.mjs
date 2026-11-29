@@ -35,19 +35,24 @@ export class StreamingTranscriber {
   Object.assign(this,{onPartial,onFinal,onUnavailable,setTimer,clearTimer});this.queue=[];this.queuedBytes=0;this.encode=createPcm16Encoder();
   this.needsActivation=Boolean(preparedSocket);
   this.timer=setTimer(()=>this.fail(),6000);
+  let sentContext=false;
+  const sendContext=()=>{
+   if(sentContext||!getReplyContext||this.finishing)return;
+   let setup;
+   try{setup=getReplyContext();}catch{return;}
+   if(!setup)return;
+   const command=JSON.stringify({type:'reply_context',...setup});
+   if(new TextEncoder().encode(command).byteLength>30000)return;
+   this.send(command);sentContext=true;
+  };
   const onOpen=()=>{if(this.closed)return;for(const bytes of this.queue)this.sendAudio(bytes);this.queue=[];this.queuedBytes=0;if(this.finishing)this.send(JSON.stringify({type:'finish'}));};
   const onMessage=event=>{
    if(this.closed)return;let message;try{message=JSON.parse(event.data);}catch{return this.fail();}
    if(!message||typeof message!=='object'||Array.isArray(message))return this.fail();
-   if(message.type==='ready'){
-    if(message.prepareReply===true&&getReplyContext&&!this.finishing){
-      let setup;
-      try{setup=getReplyContext();}catch{/* Recognition still works without preparation. */}
-      if(setup){
-       const command=JSON.stringify({type:'reply_context',...setup});
-       if(new TextEncoder().encode(command).byteLength<=30000)this.send(command);
-      }
-    }
+   if(message.type==='reply_context_request')sendContext();
+   else if(message.type==='ready'){
+    this.ready=true;
+    if(message.prepareReply===true)sendContext();
     this.clearTimer(this.timer);if(this.finishing)this.timer=this.setTimer(()=>this.fail(),10000);}
    else if(message.type==='partial'&&typeof message.text==='string')this.onPartial(message.text,message.draftId);
    else if(message.type==='final'&&typeof message.text==='string'){this.close();this.onFinal(message.text,message.draftId);}
@@ -95,7 +100,14 @@ export class StreamingTranscriber {
   if(this.closed||this.finishing)return;const bytes=this.encode(samples,rate);if(!bytes.length)return;
   if(this.socket?.readyState===1)this.sendAudio(bytes);else{this.queue.push(bytes);this.queuedBytes+=bytes.length;if(this.queuedBytes>192000)this.fail();}
  }
- finish(){if(this.closed||this.finishing)return;this.finishing=true;this.clearTimer(this.timer);this.timer=this.setTimer(()=>this.fail(),10000);if(this.socket?.readyState===1)this.send(JSON.stringify({type:'finish'}));}
+ finish(){
+  if(this.closed||this.finishing)return;
+  this.finishing=true;
+  // Finishing a short utterance must not extend an unresponsive handshake.
+  // Grant the provider its full commit window once it is actually ready.
+  if(this.ready){this.clearTimer(this.timer);this.timer=this.setTimer(()=>this.fail(),10000);}
+  if(this.socket?.readyState===1)this.send(JSON.stringify({type:'finish'}));
+ }
  fail(error='network',retryAfter){if(this.closed)return;this.close();this.onUnavailable(error,retryAfter);}
  close(){this.closed=true;this.clearTimer(this.timer);this.queue=[];this.queuedBytes=0;const socket=this.socket;if(socket){socket.onopen=socket.onmessage=socket.onclose=null;socket.onerror=socket.readyState===0?()=>{}:null;try{socket.close();}catch{}}}
 }

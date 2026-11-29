@@ -52,6 +52,45 @@ test('replaying streamed speech reuses exact PCM without a second cloud request'
  assert.equal(a.player.cache.bytes,16);
 });
 
+test('a prepared continuation plays its original PCM before synthesis completes and uses one request',async t=>{
+ let writer;
+ const a=setup(url=>{
+  assert.equal(url,'/api/speech/stream');
+  return Promise.resolve(new Response(new ReadableStream({start(c){writer=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}));
+ });
+ t.after(()=>a.player.dispose());await a.player.prepare();
+ const options={voiceTurnId:crypto.randomUUID(),soul:'mori',language:'en'},line='Let me finish that thought.';
+ a.player.preloadContinuation(line,options);a.player.preloadContinuation(line,options);
+ const states=[],speaking=a.player.speak(line,{...options,onState:s=>states.push(s)});
+ writer.enqueue(new TextEncoder().encode(JSON.stringify(audioFrame)+'\n'));
+ await flush();assert.deepEqual(states,['loading']);
+ // A four-sample fragment alone is not a playable runway on a cellular link.
+ const runway=Buffer.alloc(16000);for(let at=0;at<runway.length;at++)runway[at]=pcm[at%pcm.length];
+ writer.enqueue(new TextEncoder().encode(JSON.stringify({audio:runway.toString('base64'),rate:24000})+'\n'));
+ await flush();assert.deepEqual(states,['loading','playing']);
+ const source=a.sources[1];
+ assert.deepEqual([...source.buffer.getChannelData(0)],[.5,-.5,.25,-.25]);
+ assert.equal(source.playbackRate.value,.94);
+ writer.enqueue(new TextEncoder().encode('{"done":true}\n'));writer.close();await flush();
+ for(const node of a.sources.slice(1))node.onended();
+ await speaking;assert.equal(states.at(-1),'ended');
+ assert.deepEqual(a.requests,[{text:line,...options}]);
+});
+
+test('replacing, interrupting and claiming speculative speech abort the correct network request',async t=>{
+ const signals=[];
+ const a=setup((url,{signal})=>{signals.push(signal);return new Promise(resolve=>signal.addEventListener('abort',()=>resolve(null),{once:true}));});
+ t.after(()=>a.player.dispose());await a.player.prepare();
+ const options={voiceTurnId:crypto.randomUUID(),soul:'lumi',language:'ko'};
+ a.player.preloadContinuation('첫 번째.',options);a.player.preloadContinuation('두 번째.',options);
+ assert.deepEqual(signals.map(s=>s.aborted),[true,false]);
+ const speaking=a.player.speak('두 번째.',options);await flush();
+ a.player.preloadContinuation('세 번째.',options);a.player.cancelPrefetches();
+ assert.deepEqual(signals.map(s=>s.aborted),[true,false,true]);
+ a.player.stop();await speaking;
+ assert.deepEqual(signals.map(s=>s.aborted),[true,true,true]);
+});
+
 test('speech cache keeps personality and language separate, with an exact text key',async t=>{
  const a=setup();t.after(()=>a.player.dispose());await a.player.prepare();
  for(const options of [{language:'en',soul:'lumi'},{language:'ko',soul:'lumi'},{language:'en',soul:'bori'}])await a.speak('Hello',options);

@@ -704,6 +704,28 @@ test('stream HTTP sends the first audio before upstream completion, keeps Korean
  const r=await pending;assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/x-ndjson');const reader=r.body.getReader();const first=new TextDecoder().decode((await reader.read()).value);assert.match(first,/"audio"/);assert.ok(!first.includes('private'));assert.deepEqual(request.input,{text:payload.text,voice:'qwen-audio-3.1-tts-flash-pandako-9a5d436c173c4bd8ac8b7f7b5a00462d',format:'wav',sample_rate:24000,instruction:'Speak in Korean. Use the same adult male speaker identity as the reference, with a warm low male register and natural Korean pronunciation. Warm, relaxed animated panda voice, preserving the cloned speaker. Start speaking promptly. Keep words clear at a conversational pace; gently stretch only the final vowel of occasional phrases by about 200–300 ms, with a small pitch rise then fall and a subtle sleepy throat rumble. No added words, opening sighs, or long pauses.'});
  upstream.enqueue(new TextEncoder().encode(done));upstream.close();let rest='';while(true){const next=await reader.read();if(next.done)break;rest+=new TextDecoder().decode(next.value);}assert.match(rest,/"done":true/);assert.equal((await post()).status,429);
 });
+
+test('media playback of a live continuation wraps the same streamed samples in WAV without an object download',async t=>{
+ const calls=[];
+ const handler=createChatHandler({env:{DASHSCOPE_API_KEY:'fixture'},fetchImpl:async(url,options)=>{
+  calls.push({url:String(url),request:JSON.parse(options.body)});
+  assert.equal(options.headers['X-DashScope-SSE'],'enable');
+  return response([sse(speechAfterQuiet(280)),done]);
+ }});
+ const server=http.createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(()=>new Promise(r=>{server.close(r);server.closeAllConnections();}));
+ const request={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,voiceTurnId:randomUUID()})};
+ const base='http://127.0.0.1:'+server.address().port;
+ const encoded=await fetch(base+'/api/speech',request);
+ assert.equal(encoded.headers.get('content-type'),'audio/wav');
+ const wave=Buffer.from(await encoded.arrayBuffer());
+ const streamed=await fetch(base+'/api/speech/stream',request);
+ const frames=(await streamed.text()).trim().split('\n').map(line=>JSON.parse(line));
+ assert.equal(frames.at(-1).done,true);
+ assert.ok(wave.length>44);assert.equal(wave.readUInt32LE(24),24000);
+ assert.deepEqual(wave.subarray(44),frameAudio(frames));
+ assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);
+});
 function player(){
  const sources=[],timers=new Map();let clock=0,stream;class Context{constructor(){this.state='running';this.sampleRate=24000;this.currentTime=1;this.destination={};}resume(){return Promise.resolve();}close(){return Promise.resolve();}createBuffer(c,n,rate){return {duration:n/rate,getChannelData:()=>new Float32Array(n)};}createBufferSource(){const node={playbackRate:{value:1},connect(){},disconnect(){},start(at){this.at=at;},stop(){this.stopped=true;}};sources.push(node);return node;}}
  const p=new CloudSpeechPlayer({Context,fetchImpl:async()=>new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}),setTimer:(fn,ms)=>{timers.set(++clock,{fn,ms});return clock;},clearTimer:id=>timers.delete(id)});

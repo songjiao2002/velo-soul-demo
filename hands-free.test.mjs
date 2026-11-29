@@ -21,11 +21,15 @@ test('a complete routine request uses the recorded answer only after final recog
  a.session.stop();
 });
 test('an endpoint draft stays silent and is shared only by the matching confirmed turn',async()=>{
- for(const [ending,requests] of [['I like orange.',1],['I like purple.',2],['I like orange?',2]]){
+ for(const [language,preview,ending,requests] of [
+  ['en','I like orange','I like orange.',1],['en','I like orange','I like purple.',2],['en','I like orange','I like orange?',2],
+  ['zh','还是叫月牙吧，你喜欢这个新名字吗？','还是叫月牙吧。你喜欢这个新名字吗？',1],
+  ['zh','还是叫月牙吧，你喜欢这个新名字吗？','还是叫松果吧。你喜欢这个新名字吗？',2]
+ ]){
   const turns=[];
   const a=setup(undefined,{getContext:()=>({}),onTurn:turn=>turns.push(turn)});
-  a.session.start('bori','en');const mic=a.recognizers[0];
-  mic.ontranscribing({text:'I like orange'});await flush();
+  a.session.start('bori',language);const mic=a.recognizers[0];
+  mic.ontranscribing({text:preview});await flush();
   assert.equal(a.calls.length,1);assert.equal(a.voices.length,0);assert.equal(turns.length,0);
   mic.hear(ending);await flush();
   assert.equal(a.calls.length,requests);assert.equal(a.calls[0].signal.aborted,requests===2);
@@ -532,11 +536,16 @@ test('recognition draft identity preserves meaning while ignoring an explicit re
  for(const [draft,final] of [
    ['今天我终于能走快一些。','今天我终于能走快一些了。'],
    ['我过弯以前总怕，今天竟然敢放松一点。','我过弯以前总怕，今天竟然敢放松一点了。'],
+   ['我准备把车铃叫松果，不对，还是叫月牙吧，你喜欢这个新名字吗？','我准备把车铃叫松果，不对，还是叫月牙吧。你喜欢这个新名字吗？'],
    ["Could you give it a name","Could you give it a name, please?"],
    ['이 이름이 어떤가요','이 이름이 어떤가요?']
  ])assert.equal(confirmedWords(draft),confirmedWords(final));
  for(const [draft,final] of [
    ['我付钱','我付钱了'],['我还没下坡','我下坡了'],['现在不敢再走快一点','现在不敢再走快一点了'],
-   ['今天能买一个','今天能买两个'],['I should leave','Should I leave?'],['괜찮아요','괜찮지 않아요']
+   ['今天能买一个','今天能买两个'],['I should leave','Should I leave?'],['괜찮아요','괜찮지 않아요'],
+   ['如果叫它月牙吧，你喜欢吗？','如果叫它月牙吧。你喜欢吗？'],
+   ['他说叫月牙吧，你喜欢吗？','他说叫月牙吧。你喜欢吗？'],
+   ['还是叫月牙吧，你喜欢吗？','还是叫月牙吧。你不喜欢吗？'],
+   ['还是叫月牙吧，你喜欢吗？','还是叫松果吧。你喜欢吗？']
  ])assert.notEqual(confirmedWords(draft),confirmedWords(final));
 });

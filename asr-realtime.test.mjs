@@ -9,6 +9,33 @@ import {HandsFreeConversation} from './public/hands-free.mjs';
 const tick=()=>new Promise(r=>setImmediate(r));
 const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw Error('Timed out');};
 
+test('a capable relay can receive turn context during provider startup without sending it again on ready',()=>{
+ const sent=[];
+ class Socket{readyState=1;bufferedAmount=0;send(raw){sent.push(JSON.parse(raw));}close(){}}
+ const tx=new StreamingTranscriber({Socket,url:'ws://example.test',getReplyContext:()=>({soul:'lumi',history:[]})});
+ try{
+  tx.socket.onmessage({data:JSON.stringify({type:'reply_context_request'})});
+  assert.deepEqual(sent,[{type:'reply_context',soul:'lumi',history:[]}]);
+  tx.socket.onmessage({data:JSON.stringify({type:'ready',prepareReply:true})});
+  assert.equal(sent.length,1);
+ }finally{tx.close();}
+});
+
+test('ending speech during an outage keeps the original startup deadline and a ready provider gets its full commit window',()=>{
+ for(const ready of [false,true]){
+  const timers=new Map(),errors=[];
+  class Socket{readyState=1;bufferedAmount=0;send(){}close(){}}
+  const tx=new StreamingTranscriber({Socket,url:'ws://example.test',onUnavailable:e=>errors.push(e),
+   setTimer:(f,ms)=>{timers.set(f,ms);return f;},clearTimer:f=>timers.delete(f)});
+  tx.finish();
+  assert.deepEqual([...timers.values()],[6000]);
+  if(ready)tx.socket.onmessage({data:'{"type":"ready"}'});
+  assert.deepEqual([...timers.values()],[ready?10000:6000]);
+  [...timers.keys()][0]();
+  assert.equal(errors.length,1);assert.equal(tx.closed,true);
+ }
+});
+
 class Upstream extends EventEmitter{
  constructor(){super();this.readyState=1;this.bufferedAmount=0;this.sent=[];queueMicrotask(()=>this.emit('open'));}
  send(data){

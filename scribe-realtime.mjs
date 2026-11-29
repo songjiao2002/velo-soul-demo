@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import {TRANSCRIPT_FRAME_BYTES} from './public/conversation-limits.mjs';
 import {interimTranscript} from './asr-preview.mjs';
+import {scribeHost} from './scribe-transport.mjs';
 
 const maxAudioBytes = 512000;
 const maxBufferedBytes = 131072;
@@ -13,7 +14,7 @@ function scribeError(type) {
 }
 
 // One client connection represents one locally delimited utterance.
-export function relayScribeRealtime(client, {language, apiKey, connect, release, draft}) {
+export function relayScribeRealtime(client, {language, apiKey, connect, release, draft, preparedSocket}) {
   let upstream;
   let ready = false;
   let closed = false;
@@ -91,18 +92,36 @@ export function relayScribeRealtime(client, {language, apiKey, connect, release,
     commitIfReady();
   });
 
-  const url = new URL('wss://api.elevenlabs.io/v1/speech-to-text/realtime');
+  const url = new URL('wss://'+scribeHost+'/v1/speech-to-text/realtime');
   url.search = new URLSearchParams({
     model_id:'scribe_v3_live', audio_format:'pcm_16000', commit_strategy:'manual', language_code:language
   }).toString();
-  try {
-    upstream = connect(url.href, {
-      headers:{'xi-api-key':apiKey}, handshakeTimeout:8000, maxPayload:maxBufferedBytes, perMessageDeflate:false
-    });
-  } catch { return fail('network'); }
-  upstream.on('error', () => fail('network'));
-  upstream.on('close', () => fail('network'));
-  upstream.on('message', raw => {
+  function open(socket){
+    const options={headers:{'xi-api-key':apiKey},handshakeTimeout:8000,maxPayload:maxBufferedBytes,perMessageDeflate:false};
+    if(socket)options.createConnection=()=>socket;
+    let provider;
+    try{provider=connect(url.href,options);}
+    catch{socket?.destroy();return socket?open():fail('network');}
+    upstream=provider;
+    let upgraded=false;
+    provider.once('open',()=>{upgraded=true;});
+    function lost(error){
+      if(closed||upstream!==provider)return;
+      // An idle peer can disappear just as it is claimed. Retry only a lost
+      // transport before the upgrade. Authentication errors are authoritative.
+      if(socket&&!upgraded&&(!error||['ECONNRESET','EPIPE'].includes(error.code))){
+        upstream=undefined;
+        provider.off('message',onMessage);
+        provider.terminate();
+        return open();
+      }
+      fail('network');
+    }
+    provider.on('error',lost);
+    provider.on('close',()=>lost());
+    provider.on('message',onMessage);
+  }
+  function onMessage(raw){
     if (closed) return;
     let event;
     try { event = JSON.parse(raw); } catch { return fail('invalid_response'); }
@@ -138,5 +157,6 @@ export function relayScribeRealtime(client, {language, apiKey, connect, release,
     }
     if (send({type:'final', text:confirmed})) client.close(1000, 'Utterance complete');
     cleanup();
-  });
+  }
+  open(preparedSocket);
 }

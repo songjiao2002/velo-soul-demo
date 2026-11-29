@@ -280,6 +280,7 @@ export class HandsFreeConversation {
    // the recognizer only returns a transcript after the audio upload finishes.
    this.playbackFinished=true;this.setState('hearing');return;
   }
+  this.interruptRecognizer?.handOffStandby?.();
   this.stopInterrupt();this.spokenPhrases=[];this.setState('listening');this.resumeAfter(serial,100);
  }
  monitorInterrupt(serial,spokenText){
@@ -292,6 +293,9 @@ export class HandsFreeConversation {
    let r;try{r=new this.Recognition();}catch{this.onState('speaking_no_interrupt',true);return;}
    this.interruptRecognizer=r;let owner=serial,yielded=false;
    r.inputLanguage=this.language;r.lang={en:'en-US',ko:'ko-KR',zh:'zh-CN'}[this.language]||'en-US';r.continuous=false;r.interimResults=true;
+   // The monitor has no reply history to send. Give its unused standby the
+   // capabilities the normal listener will need once the voice finishes.
+   r.standbyForReply=this.canPrepareFirstSpeech();
    const valid=()=>this.active&&this.epoch===owner&&this.interruptRecognizer===r;
    const resume=(delay=100)=>{this.stopInterrupt();this.spokenPhrases=[];this.setState('listening');this.resumeAfter(owner,delay);};
    const repeat=()=>{

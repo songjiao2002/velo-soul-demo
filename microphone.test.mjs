@@ -418,6 +418,45 @@ test('cloud interruption uses recognized stop commands and aborts late monitor r
  assert.ok(stopped>before);assert.equal(session.state,'listening');assert.equal(a.calls.length,1);session.stop();
 });
 
+test('finishing playback hands only an untouched standby to the next listener with matching language and capabilities',async()=>{
+ for(const after of ['speak','stop','change language','expire','used']){
+  const sockets=[],timers=new Map();let timerId=0,playback;
+  const setTimer=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimer=id=>timers.delete(id);
+  const run=ms=>{const found=[...timers].find(([,item])=>item.ms===ms);assert.ok(found,'expected timer '+ms);timers.delete(found[0]);found[1].fn();};
+  class Socket{
+   readyState=1;bufferedAmount=0;sent=[];
+   constructor(url){this.url=url;sockets.push(this);}
+   close(){this.readyState=3;}
+   send(data){this.sent.push(data);}
+  }
+  const input=new MicrophoneInput({audioSession:{release(){}},setTimer,clearTimer});
+  input.attach=async r=>{input.receiver=r;};
+  const Recognition=createMicrophoneRecognition({input,Socket,standby:true,location:new URL('https://ride.test'),setTimer,clearTimer});
+  const session=new HandsFreeConversation({Recognition,releaseInput:()=>input.release(),canPrepareFirstSpeech:()=>true,
+    speak:(_text,_language,_soul,cb)=>{playback=cb;},setTimer,clearTimer});
+  const quiet=new Float32Array(320),voice=Float32Array.from(quiet,(_,i)=>.09*Math.sin(2*Math.PI*185*i/16000));
+  const talk=()=>{for(let i=0;i<12;i++)input.receiver.samples(voice,16000);};
+  session.start('bori','en');await flush();input.receiver.samples(quiet,16000);
+  assert.equal(session.announce('That ride sounds lovely.','en'),true);
+  playback('playing');run(150);await flush();const standby=sockets.at(-1);
+  assert.ok(standby.url.includes('prepareReply=1'));assert.deepEqual(standby.sent,[]);
+  if(after==='used'){
+   talk();playback('ended');assert.ok(session.interruptRecognizer);assert.ok(!input.heldStandby);
+   session.stop();assert.equal(standby.readyState,3);continue;
+  }
+  playback('ended');
+  assert.equal(standby.readyState,1);assert.deepEqual(standby.sent,[]);
+  if(after==='stop'){session.stop();assert.equal(standby.readyState,3);continue;}
+  if(after==='change language'){session.setLanguage('ko');await flush();assert.equal(standby.readyState,3);assert.match(sockets.at(-1).url,/language=ko/);}
+  else if(after==='expire'){run(500);assert.equal(standby.readyState,3);run(100);await flush();assert.notEqual(sockets.at(-1),standby);}
+  else{
+   const count=sockets.length;run(100);await flush();assert.equal(sockets.length,count);
+   talk();assert.equal(standby.sent[0],'{"type":"start"}');assert.ok(standby.sent[1] instanceof Uint8Array);
+  }
+  session.stop();
+ }
+});
+
 test('end of speech submits in about half a second while shorter pauses remain in the same turn',async()=>{
  const a=recorder(),r=new a.Recognition();r.start();await flush();a.feed(.08,700);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(.08,300);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(0,300);assert.equal(a.calls.length,1);r.abort();
 });

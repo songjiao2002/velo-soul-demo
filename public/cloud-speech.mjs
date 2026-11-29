@@ -35,6 +35,30 @@ export class CloudSpeechPlayer {
   }
  }
  constructor({onMouth,audioSession,Context=globalThis.AudioContext||globalThis.webkitAudioContext,fetchImpl=appFetch,setTimer=(...args)=>globalThis.setTimeout(...args),clearTimer=(...args)=>globalThis.clearTimeout(...args)}={}){Object.assign(this,{audioSession,Context,fetchImpl,setTimer,clearTimer});this.serial=0;this.cache=new SpeechAudioCache();this.preloads=new Map();this.mouth=onMouth?new SpeechMouthClock({onFrame:onMouth}):null;this.mediaMouthCache=new Map();this.native=new NativeSpeechPlayer({fetchImpl,setTimer,clearTimer,mouth:this.mouth,decode:bytes=>(this.context||audioSession?.context)?.decodeAudioData(bytes)});if(audioSession){audioSession.nativeSpeech??=this.native;audioSession.mediaPlayers?.add(this.native);}}
+ preloadContinuation(text,{language='en',soul='lumi',voiceTurnId}={}){
+  const options={language,soul,voiceTurnId};
+  const network=globalThis.navigator?.connection;
+  // 24 kHz PCM over base64 already needs about 0.52 Mbit/s in real time.
+  // When the browser reports a slow connection, keep the uninterrupted WAV.
+  const slowNetwork=['slow-2g','2g'].includes(network?.effectiveType)||(network?.downlink>0&&network.downlink<1);
+  if(slowNetwork||!serverVoiceTurnId(voiceTurnId)||this.audioSession?.playbackMode==='media'||!this.canPrepareFirstSpeech())return this.preload(text,options);
+  const key=speechCacheKey(text,language,soul,null,voiceTurnId);
+  if(this.cache.has(key)||this.continuation?.key===key)return;
+  this.cancelContinuation();
+  const controller=new AbortController();
+  // One next phrase can wait while the previous one plays. Leave its body
+  // unread so playback can claim the response as soon as its first PCM arrives.
+  const response=this.fetchImpl('/api/speech/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({text,...options})}).catch(()=>null);
+  const timer=this.setTimer(()=>this.cancelContinuation(),35000);
+  this.continuation={key,controller,response,timer};
+ }
+ cancelContinuation(){
+  const entry=this.continuation;
+  if(!entry)return;
+  this.continuation=null;
+  this.clearTimer(entry.timer);
+  entry.controller.abort();
+ }
  preload(text,{language='en',soul='lumi',source,voiceTurnId}={}){
   if(this.audioSession?.playbackMode==='media')return this.native.preload(text,{language,soul,source,voiceTurnId});
   const key=speechCacheKey(text,language,soul,source,voiceTurnId);if(this.cache.has(key))return Promise.resolve(null);if(this.preloads.has(key))return this.preloads.get(key).promise;
@@ -51,7 +75,7 @@ export class CloudSpeechPlayer {
   while(this.preloads.size>8){const oldest=this.preloads.keys().next().value;this.preloads.get(oldest).controller.abort();this.preloads.delete(oldest);}
   return entry.promise;
  }
- cancelPrefetches(){this.native.cancelPrefetches();for(const [key,entry] of this.preloads)if(entry.dynamic){entry.controller.abort();this.preloads.delete(key);}}
+ cancelPrefetches(){this.cancelContinuation();this.native.cancelPrefetches();for(const [key,entry] of this.preloads)if(entry.dynamic){entry.controller.abort();this.preloads.delete(key);}}
  canPrepareFirstSpeech(){
   if(this.audioSession?.playbackMode==='media')return Boolean(this.native.audio&&this.native.prepared&&!this.native.audio.muted);
   return this.context?.state==='running'&&typeof globalThis.ReadableStream==='function'&&typeof globalThis.TextDecoder==='function';
@@ -69,7 +93,7 @@ export class CloudSpeechPlayer {
   }catch{return Promise.resolve(false);}
  }
  stop(){this.audioSession?.setPlayback?.(this,false);this.serial++;this.native.stop();this.mouth?.stop();this.controller?.abort();this.controller=null;this.streamStop?.();this.clearTimer(this.timer);this.clearTimer(this.playTimer);if(this.source){this.source.onended=null;try{this.source.stop();this.source.disconnect();}catch{}this.source=null;}this.finishPlayback?.();this.finishPlayback=null;}
- async playStream(response,{soul,valid,report,received}){
+ async playStream(response,{soul,valid,report,received,continuation=false}){
   const context=this.context,reader=response.body.getReader(),decoder=new TextDecoder(),nodes=new Set();
   const rate=characterRate(soul),tempo=new SpeechTempo(24000);
   let pending='',bytes=0,carry=null,done=false,played=false,next=context.currentTime+.015,tailTimer,resolveTail,mouthToken;
@@ -88,16 +112,27 @@ export class CloudSpeechPlayer {
    next=Math.max(next,context.currentTime+.015);if(!played)mouthToken=this.mouth?.begin(()=>context.state==='running'?context.currentTime:null,soul);this.mouth?.enqueue(samples,24000,next,rate,mouthToken);source.start(next);next+=count/24000/rate;
    if(!played){played=true;report('playing');}
   };
+  // A prefetched continuation has time for a small cushion against mobile
+  // delivery jitter. A short, complete phrase can always start immediately.
+  const runway=continuation?Math.ceil(24000*rate*.24):0;
+  let firstPackets=[],buffered=0;
+  const queue=samples=>{
+   if(!runway||played){schedule(samples);return;}
+   if(samples.length){firstPackets.push(samples);buffered+=samples.length;}
+   if(buffered<runway&&!done)return;
+   for(const packet of firstPackets)schedule(packet);
+   firstPackets=[];
+  };
   const frame=value=>{
    const data=JSON.parse(value);if(data.error)throw conversationServiceError(data,response.headers,'invalid_audio');if(done)throw new Error('invalid_audio');
-   if(data.done){done=true;schedule(tempo.push(new Float32Array(0),true));return;}
+   if(data.done){done=true;queue(tempo.push(new Float32Array(0),true));return;}
    if(data.rate!==24000||typeof data.audio!=='string'||!data.audio||data.audio.length>6000000)throw new Error('invalid_audio');
    const binary=globalThis.atob(data.audio);bytes+=binary.length;if(bytes>4000000)throw new Error('invalid_audio');
    const pcm=new Uint8Array(binary.length+(carry===null?0:1));let at=0;if(carry!==null)pcm[at++]=carry;for(const char of binary)pcm[at++]=char.charCodeAt(0);
    carry=pcm.length%2?pcm.at(-1):null;const count=Math.floor(pcm.length/2);if(!count)return;
    const samples=new Float32Array(count),view=new DataView(pcm.buffer);
    for(let i=0;i<count;i++)samples[i]=view.getInt16(i*2,true)/32768;
-   schedule(tempo.push(samples));
+   queue(tempo.push(samples));
   };
   try{
    while(valid()&&!done){
@@ -155,13 +190,22 @@ export class CloudSpeechPlayer {
     if(!buffer&&partSource){key=speechCacheKey(part,language,soul,null,voiceTurnId);buffer=this.cache.get(key);}
     if(!buffer){
      fetchTimer=this.timer=this.setTimer(()=>controller.abort(),35000);
-     const prepared=index===0&&inlineSpeech?await inlineSpeech:null;
+     let prepared=index===0&&inlineSpeech?await inlineSpeech:null,continuation=false;
+     if(!prepared&&this.continuation?.key===key){
+      const entry=this.continuation;
+      this.continuation=null;
+      this.clearTimer(entry.timer);
+      const cancel=()=>entry.controller.abort();
+      controller.signal.addEventListener('abort',cancel,{once:true});
+      prepared=await entry.response;
+      continuation=Boolean(prepared);
+     }
      if(!valid()){prepared?.body?.cancel().catch(()=>{});return;}
      const response=prepared||await this.fetchImpl('/api/speech/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({text:part,language,soul,voiceTurnId:serverVoiceTurnId(voiceTurnId),firstSpeechId:index===0?firstSpeechId:undefined})});
      await requireSpeechResponse(response);
      if(!valid()){response.body?.cancel().catch(()=>{});return;}
      if(response.headers.get('content-type')?.includes('application/x-ndjson')){
-      const completed=await this.playStream(response,{soul,valid,report,received:()=>this.clearTimer(fetchTimer)});
+      const completed=await this.playStream(response,{soul,valid,report,continuation,received:()=>this.clearTimer(fetchTimer)});
       if(completed&&valid())this.cache.set(key,completed);continue;
      }
      const bytes=await speechFileBytes(response);if(!valid())return;
@@ -198,5 +242,5 @@ export class CloudSpeechPlayer {
   }catch{/* A failed animation decode leaves the original audio untouched. */}
   finally{this.clearTimer(timer);if(this.controller===controller)this.controller=null;}
  }
- dispose(){this.stop();this.audioSession?.mediaPlayers?.delete(this.native);this.native.dispose();this.cache.clear();this.mediaMouthCache.clear();for(const entry of this.preloads.values())entry.controller.abort();this.preloads.clear();const context=this.context;this.context=null;if(context&&!this.audioSession)context.close().catch(()=>{});}
+ dispose(){this.stop();this.cancelContinuation();this.audioSession?.mediaPlayers?.delete(this.native);this.native.dispose();this.cache.clear();this.mediaMouthCache.clear();for(const entry of this.preloads.values())entry.controller.abort();this.preloads.clear();const context=this.context;this.context=null;if(context&&!this.audioSession)context.close().catch(()=>{});}
 }
