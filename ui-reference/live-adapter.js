@@ -202,18 +202,23 @@ let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
  const settings=p('appSettingsDialog');
  const voiceLabel=p('voiceSelectLabel');
+ const localChoice=p('localEnglishChoice');
+ const localLabels={en:'On-device English dictation (experimental)',ko:'기기 내 영어 받아쓰기 (실험 기능)',zh:'英文设备听写（试用）'};
  const toggleLanguages=()=>{
    const expanded=settings.toggleAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded',String(expanded));
+   p('localEnglishLabel').textContent=localLabels[S()]||localLabels.en;
  };
  voiceLabel.addEventListener('click',toggleLanguages);
  voiceLabel.addEventListener('keydown',event=>{
    if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleLanguages();}
  });
  let inputTapped=false;
+ localChoice.checked=localEnglishEnabled();
  // The published form dispatches change only if its hidden select changes value.
  // A rider who taps the current default and saves has chosen it explicitly too.
  settings.addEventListener('click',event=>{
+   if(event.target.closest('[data-save-settings]'))setLocalEnglishEnabled(localChoice.checked);
    if(event.target.matches('[name="voiceSelectChoice"]'))inputTapped=true;
    if(inputTapped&&event.target.closest('[data-save-settings]')){
      const selected=settings.querySelector('[name="voiceSelectChoice"]:checked')?.value;
@@ -222,6 +227,7 @@ window.addEventListener('velo:ready',()=>{
    }
  },true);
  settings.addEventListener('close',()=>{
+   localChoice.checked=localEnglishEnabled();
    inputTapped=false;settings.removeAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded','false');
  });

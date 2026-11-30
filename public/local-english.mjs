@@ -1,3 +1,14 @@
+const preference='velo-soul-local-english';
+export function localEnglishEnabled(storage){
+  try{return (storage??globalThis.localStorage)?.getItem(preference)==='on';}catch{return false;}
+}
+export function setLocalEnglishEnabled(enabled,storage){
+  try{
+    const preferences=storage??globalThis.localStorage;
+    if(enabled)preferences.setItem(preference,'on');else preferences.removeItem(preference);
+  }catch{/* Devices without persistent storage continue using cloud recognition. */}
+}
+
 // One background decoder per conversation. If the phone cannot keep up, the
 // cloud recognizer keeps the complete recording and its normal turn timing.
 export class LocalEnglish {

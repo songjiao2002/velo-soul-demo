@@ -6,6 +6,7 @@ import {setMediaTempo as liveSetMediaTempo} from './speech-tempo.mjs';
 import {HandsFreeConversation as LiveConversation} from './hands-free.mjs';
 import {rideVoiceStatus,rideTextChatLabel,rideVoiceControlsMarkup,paintRideVoiceControls} from './ride-voice-controls.mjs';
 import {MicrophoneInput as LiveMicrophone,createMicrophoneRecognition as liveRecognition} from './microphone-asr.mjs';
+import {localEnglishEnabled,setLocalEnglishEnabled} from './local-english.mjs';
 import {ConversationAudioSession as LiveAudioSession} from './audio-session.mjs';
 import {DeviceCompanionMemory as LiveMemory} from './device-memory.mjs';
 import {IdlePurr as LivePurr} from './idle-purr.mjs';
@@ -1589,7 +1590,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261129-mobile88";
+  var se = "20261130-mobile89";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1602,7 +1603,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261129-mobile88").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261130-mobile89").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4892,18 +4893,23 @@ let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
  const settings=p('appSettingsDialog');
  const voiceLabel=p('voiceSelectLabel');
+ const localChoice=p('localEnglishChoice');
+ const localLabels={en:'On-device English dictation (experimental)',ko:'기기 내 영어 받아쓰기 (실험 기능)',zh:'英文设备听写（试用）'};
  const toggleLanguages=()=>{
    const expanded=settings.toggleAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded',String(expanded));
+   p('localEnglishLabel').textContent=localLabels[S()]||localLabels.en;
  };
  voiceLabel.addEventListener('click',toggleLanguages);
  voiceLabel.addEventListener('keydown',event=>{
    if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleLanguages();}
  });
  let inputTapped=false;
+ localChoice.checked=localEnglishEnabled();
  // The published form dispatches change only if its hidden select changes value.
  // A rider who taps the current default and saves has chosen it explicitly too.
  settings.addEventListener('click',event=>{
+   if(event.target.closest('[data-save-settings]'))setLocalEnglishEnabled(localChoice.checked);
    if(event.target.matches('[name="voiceSelectChoice"]'))inputTapped=true;
    if(inputTapped&&event.target.closest('[data-save-settings]')){
      const selected=settings.querySelector('[name="voiceSelectChoice"]:checked')?.value;
@@ -4912,6 +4918,7 @@ window.addEventListener('velo:ready',()=>{
    }
  },true);
  settings.addEventListener('close',()=>{
+   localChoice.checked=localEnglishEnabled();
    inputTapped=false;settings.removeAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded','false');
  });

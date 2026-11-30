@@ -4,12 +4,19 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {MicrophoneInput,createMicrophoneRecognition,encodeWav} from './public/microphone-asr.mjs';
 import {HandsFreeConversation} from './public/hands-free.mjs';
-import {LocalEnglish,sameEnglishQuestion} from './public/local-english.mjs';
+import {LocalEnglish,sameEnglishQuestion,localEnglishEnabled,setLocalEnglishEnabled} from './public/local-english.mjs';
 import {IdlePurr} from './public/idle-purr.mjs';
 import {validateAudio,createChatService,createChatHandler} from './chat-service.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
 const audio=()=> 'data:audio/wav;base64,'+Buffer.from(encodeWav([new Float32Array(16000).fill(.1)],16000)).toString('base64');
 const env={DASHSCOPE_API_KEY:'private-test-key'};
+test('cloud dictation is the initial setting and the local English trial can be enabled and disabled',()=>{
+ const entries=new Map();
+ const storage={getItem:k=>entries.get(k),setItem:(k,v)=>entries.set(k,v),removeItem:k=>entries.delete(k)};
+ assert.equal(localEnglishEnabled(storage),false);
+ setLocalEnglishEnabled(true,storage);assert.equal(localEnglishEnabled(storage),true);
+ setLocalEnglishEnabled(false,storage);assert.equal(localEnglishEnabled(storage),false);
+});
 test('English early confirmation needs the same complete and unambiguous cloud question',()=>{
  const local='could you name my red bell';
  assert.ok(sameEnglishQuestion(local,'Could you name my red bell?'));

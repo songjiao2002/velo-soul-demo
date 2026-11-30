@@ -142,11 +142,18 @@ const everydayCharacter={
   ko:{lumi:'Mori답게 귀가 솔깃해진 그 부분을 짚어. 신이 나면 생각이 한마디 더 이어져도 좋아.',mori:'Lulu답게 느긋하고 짧게 받아 줘. 다정함이나 농담은 말 한마디에 살짝만 묻혀.',bori:'Popo는 친구의 사소한 즐거움에도 덩달아 웃는 편이야. 딱 그 얘기에 한두 마디만 보태. 먹을 것이나 다음 일정은 먼저 꺼내지 마.'}
 };
 
+function revisedNamingRequest(text){
+  const parts=/^(?:could|would|can) you (?:please )?([^.!?]+?)\s*[?!.]\s*(?:actually|on second thought|wait)\s*[,—-]?\s*(.+?) instead[.!?]?$/iu.exec(text);
+  if(!parts)return;
+  const standalone=/^(?:name|rename) (?:my|our|this|that|the) (?:[\p{L}'’-]+ ){0,3}[\p{L}'’-]+$/iu;
+  return standalone.test(parts[1])&&standalone.test(parts[2])?parts[2]+'.':undefined;
+}
+
 function everydayVoicePrompt(payload,persona,speaking,quiet,facts){
   const last=payload.messages.at(-1)?.content||'';
   const comparison=/像什[么麼]|比作|[让讓]你想[到起]|remind(?:s)? you of|(?:compare|liken) .{1,70} to\b|뭐가 떠올라|무엇이 떠올라|비유하면/iu.test(last);
   const imageCue={zh:'这是在邀请你想象。用“我想到……”说一个具体事物，再说它哪里像。比喻里的主体是你想到的事物；骑手的路线、过往行为都不在这段想象里。',en:'Answer the comparison as your own imagined image. Give the thing that came to mind and tell them what makes it similar.',ko:'비유를 묻는 말이야. 내가 떠올린 사물과 무엇이 닮았는지 말해. 방금 라이더가 무엇을 했다는 이야기를 새로 만들지 마.'};
-  const naming=/\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|(?:取|起)(?:个|個|一个|一個)?名字|叫什么名字好|이름을?\s*(?:지어|붙여)|무슨 이름/iu.test(last);
+  const naming=/\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?名字|叫什么名字好|이름을?\s*(?:지어|붙여)|무슨 이름/iu.test(last);
   const nameCue={en:'Your first spoken line is the name you picked. Say it straight to your friend, then add whatever makes it feel like your choice. Every word is read aloud, including anything in asterisks.',zh:'第一小句直接说你取的名字，再用你自己的口吻说说为什么。',ko:'첫마디로 네가 지은 이름을 바로 말해. 그다음에 왜 그 이름이 마음에 드는지 네 말투로 덧붙여.'};
   const prompt=[
     persona,
@@ -513,7 +520,15 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           const quiet='If they ask for quiet or decline a suggestion, acknowledge it in '+LANGUAGES[payload.language]+' alone (for example: '+({zh:'好。',ko:'알겠어.',en:'Okay.'}[payload.language])+'). If they decline to explain a feeling, offer company without pressing for a reason.';
           if(everydayVoice){
             requestBody.temperature=.65;
-            requestBody.messages[0].content=everydayVoicePrompt(payload,persona,speaking,quiet,ridingFacts);
+            const last=payload.messages.at(-1);
+            // A standalone replacement object supplies the entire new request.
+            // Keep qualified, quoted and referential corrections in full.
+            const replacement=payload.language==='en'&&revisedNamingRequest(last.content);
+            if(replacement){
+              const current={...last,content:replacement};
+              requestBody.messages[requestBody.messages.length-1]=current;
+              requestBody.messages[0].content=everydayVoicePrompt({...payload,messages:[current]},persona,speaking,quiet,'')+'\nThe rider has chosen a new object. Give it its own name in the first phrase and ground the choice in this object.';
+            }else requestBody.messages[0].content=everydayVoicePrompt(payload,persona,speaking,quiet,ridingFacts);
           }else{
           const priorities=[
             'Handle the rider’s last turn first. Match the requested output language.',

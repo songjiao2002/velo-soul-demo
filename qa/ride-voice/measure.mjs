@@ -55,6 +55,9 @@ for(const [idx,role] of ['lumi','mori','bori'].entries()){
   }
 }
 plans.push({role:'lumi',fixture:'correction',mode:'on'},{role:'mori',fixture:'engine',mode:'on'},{role:'bori',fixture:'wind',mode:'on'});
+if(process.argv.includes('--default')){
+  plans.splice(0,plans.length,...[['lumi','bell'],['mori','color'],['bori','bell'],['lumi','correction'],['mori','engine'],['bori','wind']].map(([role,fixture])=>({role,fixture,mode:'off'})));
+}
 const rows=[];
 try{
   for(const [index,plan] of plans.entries()){
@@ -89,7 +92,7 @@ try{
     }catch(e){row.error=e.message;console.log(id,e.message);}
     finally{
       if(recorder){recorder.kill('SIGINT');await closed;}
-      try{Object.assign(row,await evaluate('(()=>{const p=window.rideProbe;return {localReady:!!p.localReady,local:p.local,cloud:p.cloud,states:p.states,requests:p.requests,captions:p.transcripts,heard:p.heard||""}})()'));}catch{}
+      try{Object.assign(row,await evaluate('(()=>{const p=window.rideProbe;return {unexpectedLocal:!!p.unexpectedLocal,localReady:!!p.localReady,local:p.local,cloud:p.cloud,states:p.states,requests:p.requests,captions:p.transcripts,heard:p.heard||""}})()'));}catch{}
       await writeFile(dir+'/runs.json',JSON.stringify(rows,null,2));
     }
     console.log(id,'local='+row.local?.length,'cloud='+row.cloud?.length,'output='+row.states?.some(s=>/speaking|interrupt/i.test(s.value)));

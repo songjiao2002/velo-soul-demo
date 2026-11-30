@@ -9,6 +9,21 @@ import {readProviderChat,readVoiceReply} from './public/chat-stream.mjs';
 const env={DASHSCOPE_API_KEY:'test-secret-only'};
 const input=(soul='lumi',language='en')=>({soul,language,messages:[{role:'user',content:'Hello, tell me about yourself.'}]});
 const success=(reply='Hello from the mocked provider.')=>new Response(JSON.stringify({choices:[{message:{content:reply},finish_reason:'stop'}]}),{status:200});
+test('a complete correction selects the new object, while a quoted or dependent request retains the full turn',async()=>{
+ let sent;
+ const service=createChatService({env,fetchImpl:async(_,opts)=>{sent=JSON.parse(opts.body);return success();}});
+ for(const [rider,expected] of [
+  ['Could you name my red bell? Actually, name my blue scarf instead.','name my blue scarf.'],
+  ['Can you name our brown dog? On second thought, name the white cat instead.','name the white cat.'],
+  ['Could you name my red bell? Actually, name it after my blue scarf instead.',null],
+  ['My friend said “Could you name my red bell? Actually, name my blue scarf instead.”',null]
+ ]){
+  const body={...input(),voice:true,messages:[{role:'user',content:rider}]};
+  await service.reply(body);
+  assert.equal(sent.messages.at(-1).content,expected??rider);
+  assert.equal(body.messages[0].content,rider);
+ }
+});
 
 test('chat microphone streams live revisions into one message before the confirmed transcript',()=>{
  assert.match(createSoulChat.toString(),/createMicrophoneRecognition\(\{[^}]*Socket:\s*globalThis\.WebSocket/);

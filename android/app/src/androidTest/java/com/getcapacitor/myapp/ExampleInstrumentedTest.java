@@ -83,9 +83,12 @@ public class ExampleInstrumentedTest {
         js("document.querySelector('[data-companion-profile=mori]').click()");
         assertEquals("true",js("!document.querySelector('[data-companion-card=mori]').hidden && document.querySelector('[data-companion-card=lumi]').hidden"));
         js("document.querySelector('[data-action=settings]').click();document.querySelector('#voiceSelectLabel').click()");
+        assertEquals("true",js("!document.querySelector('#localEnglishChoice').checked && document.querySelector('#localEnglishChoice').getBoundingClientRect().height > 0"));
+        js("document.querySelector('#localEnglishChoice').click()");
         awaitTrue("document.querySelector('#voiceSelectLabel').getAttribute('aria-expanded') === 'true' && document.querySelector('input[name=voiceSelectChoice][value=zh]').closest('label').getBoundingClientRect().height > 0");
         js("document.querySelector('input[name=voiceSelectChoice][value=zh]').click();document.querySelector('[data-save-settings]').click();document.querySelector('[data-action=settings]').click()");
         assertEquals("true",js("document.querySelector('input[name=voiceSelectChoice][value=zh]').checked && document.querySelector('#voiceSelect').value === 'zh'"));
+        assertEquals("true",js("document.querySelector('#localEnglishChoice').checked && localStorage.getItem('velo-soul-local-english') === 'on'"));
         js("document.querySelector('[data-action=settings-close]').click()");
         js("document.querySelector('.app-tabbar [data-action=scan]').click()");
         awaitTrue("document.body.dataset.screen === 'scan' && !!window.jsQR && !!document.querySelector('#cameraStart')");

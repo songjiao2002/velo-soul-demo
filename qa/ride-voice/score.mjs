@@ -66,4 +66,4 @@ for(const row of rows){
   console.log(row.id,row.speakerMs??'silent',row.error||row.acousticError||'');
 }
 await writeFile(path.join(dir,'scored.json'),JSON.stringify(rows,null,2));
-if(rows.length!==15||rows.some(r=>r.error||r.acousticError))process.exitCode=1;
+if(rows.length!==Number(process.argv[3]||15)||rows.some(r=>r.error||r.acousticError||r.unexpectedLocal))process.exitCode=1;

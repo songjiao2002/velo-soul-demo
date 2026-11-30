@@ -6,6 +6,10 @@ on:
         description: Measure English free chat with riding noise and record the Android speaker
         type: boolean
         default: false
+      verify_default:
+        description: Check each role, a revised request and two noise controls with the default recognizer
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -68,7 +72,7 @@ jobs:
           script: |
             adb logcat -c
             adb logcat > android-device-logcat.txt &
-            bash qa/ride-voice/run-device.sh "${{ inputs.ride_voice }}"
+            bash qa/ride-voice/run-device.sh "${{ inputs.ride_voice }}" "${{ inputs.verify_default }}"
       - uses: actions/upload-artifact@v4
         if: always() && inputs.ride_voice
         with:

@@ -4,7 +4,7 @@ import {BUILD} from './build-version.mjs';
 import {rideIntent} from './ride-quick-replies.mjs';
 import {prepareStandby,StreamingTranscriber} from './asr-stream.mjs';
 import {loadSpeechDetectorFactory} from './speech-detector.mjs';
-import {LocalEnglish,englishWords,sameEnglishQuestion} from './local-english.mjs';
+import {LocalEnglish,englishWords,sameEnglishQuestion,localEnglishEnabled} from './local-english.mjs';
 import {isConversationLimit,conversationServiceError} from './conversation-limits.mjs';
 // A 150 Hz high-pass reduces mic offsets, wind rumble and mains hum.
 function createSpeechBand(rate) {
@@ -161,6 +161,7 @@ export class MicrophoneInput {
   async attach(receiver){const serial=this.serial;await this.open();if(this.repair)await this.repair;if(serial!==this.serial)return;if(this.routeFailed)throw Error('audio-capture');if(receiver.active&&this.stream)this.receiver=receiver;}
   detach(receiver){if(this.receiver===receiver){this.receiver=null;this.onLevel(0);}}
   prepareLocalEnglish(){
+    if(!localEnglishEnabled()){this.localEnglish?.close();this.localEnglish=null;return;}
     if(this.localEnglish||!globalThis.Worker||!globalThis.WebAssembly)return;
     try{this.localEnglish=new LocalEnglish();}catch{/* Cloud recognition remains available. */}
   }

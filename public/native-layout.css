@@ -25,6 +25,15 @@ body:not(.voice-playing) .camera-fullscreen .camera-live-caption #heardText[data
 /* The two standard choices match the design. The language label opens the
    full set; a saved Chinese or automatic selection is always visible. */
 #voiceSelectLabel { cursor: pointer; }
+.settings-local-english { display: none; }
+.app-settings-dialog[data-all-voice-languages] .settings-local-english {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding-block: .65rem;
+  font: inherit;
+  cursor: pointer;
+}
 .app-settings-dialog:not([data-all-voice-languages]) #voiceSelect + .language-options:has(:is([value="en"],[value="ko"]):checked) {
   --choice-count: 2 !important;
   --choice-index: 0 !important;

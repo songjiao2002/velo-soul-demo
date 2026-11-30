@@ -56,6 +56,7 @@ const aboutVoice={en:'Qwen generates replies, voices and ride diaries. Diaries s
 const serviceNote=Object.keys(VOICE_PRIVACY).map(lang=>`<span lang="${lang}">${VOICE_PRIVACY[lang]} ${aboutVoice[lang]}</span>`).join('');
 html=html.replace(/<p class="embedded-service-note"[\s\S]*?<\/p>/,`<p class="embedded-service-note" data-no-translate>${serviceNote}</p>`);
 html=html.replace('<span id="voiceSelectLabel">','<span id="voiceSelectLabel" role="button" tabindex="0" aria-expanded="false">');
+html=html.replace('<div class="settings-actions" data-no-translate>','<label class="settings-local-english" data-no-translate><input id="localEnglishChoice" type="checkbox"><span id="localEnglishLabel"></span></label><div class="settings-actions" data-no-translate>');
 html=html.replace(/<select id="voiceSelect"[^>]*>([\s\S]*?)<\/select>/,(_,options)=>'<select id="voiceSelect" aria-labelledby="voiceSelectLabel"><option value="auto">Auto</option>'+options+'<option value="zh" lang="zh">中文</option></select>');
 await writeFile(new URL('index.html',publicRoot),html);
 for(const file of ['boot.js','app.css','screen.css','interactions.js','character-toon.bundle.mjs'])await writeFile(new URL(file,publicRoot),normalize(await read('ride/'+file)));

@@ -1,6 +1,7 @@
 // Injected by the emulator runner into a debug WebView only.
 export function installVoiceProbe(){
   const url=new URL(location.href),enabled=url.searchParams.get('local')==='on';
+  if(enabled)localStorage.setItem('velo-soul-local-english','on');else localStorage.removeItem('velo-soul-local-english');
   for(const key of ['velo-soul-input-language','velo-soul-voice-language','velo-soul-ui-language-models14'])localStorage.setItem(key,'en');
   const probe=window.rideProbe={trial:url.searchParams.get('trial'),armed:false,local:[],cloud:[],states:[],transcripts:[],requests:[]};
   probe.observeRide=()=>{
@@ -14,7 +15,7 @@ export function installVoiceProbe(){
   window.Worker=class extends WorkerImpl{
     constructor(url,options){
       const local=String(url).includes('local-english-v1/worker.js');
-      if(local&&!enabled)throw Error('Local decoder disabled for the matched control');
+      if(local&&!enabled)probe.unexpectedLocal=true;
       super(url,options);
       if(local)this.addEventListener('message',({data})=>{
         if(data.type==='ready')probe.localReady=true;
