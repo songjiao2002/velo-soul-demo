@@ -1,0 +1,4 @@
+.download-header-actions { display: flex; align-items: center; gap: clamp(8px, 2vw, 22px); }
+.poster-entry { display: inline-flex; align-items: center; min-height: 38px; font: 650 13px/1.2 system-ui, sans-serif; white-space: nowrap; }
+.poster-entry:hover { text-decoration: underline; text-underline-offset: .2em; }
+@media print { .poster-entry { display: none; } }
