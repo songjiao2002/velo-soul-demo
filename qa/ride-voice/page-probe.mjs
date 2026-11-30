@@ -3,6 +3,13 @@ export function installVoiceProbe(){
   const url=new URL(location.href),enabled=url.searchParams.get('local')==='on';
   for(const key of ['velo-soul-input-language','velo-soul-voice-language','velo-soul-ui-language-models14'])localStorage.setItem(key,'en');
   const probe=window.rideProbe={trial:url.searchParams.get('trial'),armed:false,local:[],cloud:[],states:[],transcripts:[],requests:[]};
+  probe.observeRide=()=>{
+    // The mobile mic button exposes its on/off state. The normal voice state
+    // renderer also writes each transition to camera-conversation elements.
+    const target=document.createElement('span');target.className='camera-conversation';
+    target.hidden=true;document.body.append(target);
+    probe.state=()=>target.dataset.voiceState||'';
+  };
   const WorkerImpl=window.Worker;
   window.Worker=class extends WorkerImpl{
     constructor(url,options){
@@ -41,13 +48,13 @@ export function installVoiceProbe(){
   };
   new MutationObserver(()=>{
     if(!probe.armed)return;
-    const state=document.querySelector('.ride-talk-status')?.textContent?.trim();
+    const state=probe.state?.();
     if(state&&probe.states.at(-1)?.value!==state)probe.states.push({value:state,ms:performance.now()-probe.end});
     const heard=document.querySelector('#heardText');
     if(heard?.dataset.transcriptState==='confirmed')probe.heard=heard.textContent.trim();
     const words=(document.querySelector('#rideQuote')?.textContent||document.querySelector('#cameraCaption')?.textContent)?.trim();
     if(words&&probe.transcripts.at(-1)!==words)probe.transcripts.push(words);
-  }).observe(document,{subtree:true,childList:true,characterData:true});
+  }).observe(document,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['data-voice-state']});
   probe.play=async(base64,reference)=>{
     const context=probe.context;
     await context.resume();

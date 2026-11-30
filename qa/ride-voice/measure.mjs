@@ -66,9 +66,9 @@ try{
       await until('window.rideProbe?.trial==="'+index+'"&&!!document.querySelector("[data-action=encounter]")',25000,'encounter');
       if(!await evaluate('document.documentElement.innerHTML.includes('+JSON.stringify(BUILD)+')'))throw Error('Stale packaged UI');
       await evaluate('document.querySelector("[data-action=encounter]").click()');
-      await until('!!document.querySelector("[data-action=ride-voice-toggle]")',10000,'ride');
-      await evaluate('document.querySelector("[data-action=ride-voice-toggle]").click()');
-      await until('/listening|whenever you/i.test(document.querySelector(".ride-talk-status")?.textContent)&&!!window.rideProbe?.context',45000,'listening');
+      await until('!!document.querySelector("[data-action=companion-mic]")',15000,'ride');
+      await evaluate('window.rideProbe.observeRide();const mic=document.querySelector("[data-action=companion-mic]");if(mic.getAttribute("aria-pressed")!=="true")mic.click()');
+      await until('["listening","quiet"].includes(window.rideProbe?.state?.())&&!!window.rideProbe.context',45000,'listening');
       if(plan.mode==='on')await until('window.rideProbe.localReady',45000,'on-device recognizer');
       // Let the introduction drain on Android's output device before arming.
       await sleep(1000);
@@ -93,6 +93,6 @@ try{
       await writeFile(dir+'/runs.json',JSON.stringify(rows,null,2));
     }
     console.log(id,'local='+row.local?.length,'cloud='+row.cloud?.length,'output='+row.states?.some(s=>/speaking|interrupt/i.test(s.value)));
-    if(rows.length>=2&&rows.every(r=>r.error?.startsWith('encounter')||r.error?.startsWith('listening')||r.error?.startsWith('on-device recognizer')) )throw Error('Device setup failed');
+    if(rows.length>=2&&rows.every(r=>/^(?:encounter|ride |listening|Android output capture unavailable)/u.test(r.error||'')))throw Error('Device setup failed');
   }
 }finally{ws.close();}
