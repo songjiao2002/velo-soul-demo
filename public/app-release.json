@@ -1,19 +1,19 @@
 {
-  "version": "2.0.23-preview",
+  "version": "2.0.24-preview",
   "android": {
     "available": true,
     "packageId": "com.velosoul.companion",
-    "versionCode": 40,
-    "sha256": "48126f8235d4682d7b75952d261f9ebbda4b5628ffefee8ec1c4192478b9326a",
+    "versionCode": 41,
+    "sha256": "6a6d30753743b31008886304bd025f5f32064e256f81bc268265cb441068207b",
     "certificateSHA256": "3692891421910f0357e3f20f6240212973e5a9aee34c5c00db58c0069169d910",
-    "url": "https://github.com/songjiao2002/velo-soul-demo/releases/download/v2.0.23-mobile-preview/VELO-SOUL-Android.apk",
+    "url": "https://github.com/songjiao2002/velo-soul-demo/releases/download/v2.0.24-mobile-preview/VELO-SOUL-Android.apk",
     "minAndroid": "7.0",
-    "size": 30690438,
+    "size": 72880395,
     "testSigned": false
   },
   "ios": {
     "webApp": true,
     "testflight": null
   },
-  "sourceCommit": "3746500dc5199eeff9b25d3826f4482f6e2913f5"
+  "sourceCommit": "92556d5120f7a31075177b84652ec2320c6acc85"
 }
