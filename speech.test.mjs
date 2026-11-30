@@ -32,6 +32,12 @@ test('cloud speech preserves persona voices across three languages and keeps cre
   }
  }
  assert.equal(downloads,9);
+ const literal='蜗牛也会休息。';
+ await service.speech({...input,soul:'mori',language:'zh',text:literal});
+ assert.equal(request.input.text,literal);
+ assert.deepEqual(request.input.hot_fix,{pronunciation:[{'休息':'xiu1 xi2'},{'蜗牛':'gua1 niu2'}]});
+ await service.speech({...input,soul:'bori',language:'zh',text:literal});
+ assert.equal(request.input.hot_fix,undefined);
 });
 test('speech HTTP route serves non-cacheable WAV and enforces origins and shared budget',async t=>{
  const handler=createChatHandler({env:{...env,QWEN_CONVERSATION_MAX_DAILY_REQUESTS:'1'},fetchImpl:async url=>url.endsWith('/generation')?new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/a.wav'}}})):new Response(wav)});

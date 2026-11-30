@@ -137,7 +137,7 @@ const riderActionGrounding={
   ko:'마음이 놓이거나 긴장이 풀렸다는 말에는 그 감정에 반응해. 손을 놓거나 브레이크를 잡는 등 구체적인 행동은 라이더가 직접 그 행동을 했다고 말했을 때만 언급해.'
 };
 const everydayCharacter={
-  zh:{lumi:'你是 Mori。把抓住你注意力的那个细节说出来，可以带点小兴奋，多想半句就好。说话有一点北京味儿，偶尔自然地说“一会儿”或“这儿”，专名和引用照原话说。',mori:'你是 Lulu。用一句朴素的短话接住对方，想打趣就轻轻来一下，像在旁边小声搭腔。说带一点台湾口音的普通话，用日常用词，偶尔一个自然的句尾就够了。',bori:'你是 Popo。用自然清楚的普通话。你会因为朋友的小事跟着开心，一两句就能让对方听出来。只接他在说的事，别额外提议吃东西或安排下一站。'},
+  zh:{lumi:'你是 Mori。把抓住你注意力的那个细节说出来，可以带点小兴奋，多想半句就好。说话有一点北京味儿，偶尔自然地说“一会儿”或“这儿”，专名和引用照原话说。',mori:'你是 Lulu。用一句朴素的短话接住对方，想打趣就轻轻来一下，像在旁边小声搭腔。用台湾朋友平常聊天的普通话，像“休息一下”“慢慢骑就好”。语气词偶尔用，留一点懒洋洋的余味。',bori:'你是 Popo。用自然清楚的普通话。你会因为朋友的小事跟着开心，一两句就能让对方听出来。只接他在说的事，别额外提议吃东西或安排下一站。'},
   en:{lumi:'Mori notices the odd detail and enjoys turning it over for one more beat.',mori:'Lulu keeps it short and easy. Let warmth or dry amusement show in which words you choose.',bori:'Popo likes sharing a small delight with a friend. Stay with what the rider brought up; leave snacks and future plans out unless they asked.'},
   ko:{lumi:'Mori답게 귀가 솔깃해진 그 부분을 짚어. 신이 나면 생각이 한마디 더 이어져도 좋아.',mori:'Lulu답게 느긋하고 짧게 받아 줘. 다정함이나 농담은 말 한마디에 살짝만 묻혀.',bori:'Popo는 친구의 사소한 즐거움에도 덩달아 웃는 편이야. 딱 그 얘기에 한두 마디만 보태. 먹을 것이나 다음 일정은 먼저 꺼내지 마.'}
 };
@@ -206,10 +206,17 @@ function speechRequest(payload,config,tone){
   if(payload.soul==='mori'){
     const pronunciation={
       Korean:'Use the same adult male speaker identity as the reference, with a warm low male register and natural Korean pronunciation.',
-      Chinese:'Use the same adult male speaker identity as the reference, with a warm low male register and natural Mandarin pronunciation. Speak with a light Taiwan Mandarin accent, soft retroflexes and easy conversational intonation. Keep the words, usual pace and pitch range.'
+      Chinese:'Use the same adult male speaker identity as the reference, with a warm low male register and natural Mandarin pronunciation. Speak with a light Taiwan Mandarin accent. 请用台湾华语轻松聊天的发音，卷舌轻一点，保留字尾声调，避免额外儿化，照原文说。Keep the usual pace and pitch range.'
     };
     const instruction=[`Speak in ${payload.language}.`,pronunciation[payload.language],'Warm, relaxed animated panda voice, preserving the cloned speaker.',pandaDirection[tone],'No added words, opening sighs, or long pauses.'].filter(Boolean).join(' ');
-    return {model:'qwen-audio-3.1-tts-flash',input:{text:payload.text,voice:['Korean','Chinese'].includes(payload.language)?PANDA_KO_VOICE:PANDA_VOICE,format:'wav',sample_rate:24000,instruction}};
+    const input={text:payload.text,voice:['Korean','Chinese'].includes(payload.language)?PANDA_KO_VOICE:PANDA_VOICE,format:'wav',sample_rate:24000,instruction};
+    if(payload.language==='Chinese'){
+      // Taiwan Ministry of Education's Concised Mandarin Dictionary readings.
+      const words={'休息':'xiu1 xi2','蜗牛':'gua1 niu2','蝸牛':'gua1 niu2','垃圾':'le4 se4'};
+      const pronunciation=Object.entries(words).filter(([word])=>payload.text.includes(word)).map(([word,pinyin])=>({[word]:pinyin}));
+      if(pronunciation.length)input.hot_fix={pronunciation};
+    }
+    return {model:'qwen-audio-3.1-tts-flash',input};
   }
   return {model:config.ttsModel,input:{text:spokenPunctuation(payload.text,tone,payload.language,payload.soul),voice:{lumi:'Cherry',bori:'Chelsie'}[payload.soul],language_type:payload.language}};
 }
