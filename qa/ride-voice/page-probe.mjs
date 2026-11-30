@@ -2,7 +2,7 @@
 export function installVoiceProbe(){
   const url=new URL(location.href),enabled=url.searchParams.get('local')==='on';
   for(const key of ['velo-soul-input-language','velo-soul-voice-language','velo-soul-ui-language-models14'])localStorage.setItem(key,'en');
-  const probe=window.rideProbe={armed:false,local:[],cloud:[],states:[],transcripts:[],requests:[]};
+  const probe=window.rideProbe={trial:url.searchParams.get('trial'),armed:false,local:[],cloud:[],states:[],transcripts:[],requests:[]};
   const WorkerImpl=window.Worker;
   window.Worker=class extends WorkerImpl{
     constructor(url,options){

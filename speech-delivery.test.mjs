@@ -61,6 +61,9 @@ test('the spoken line and current rider select restrained delivery in all three 
  for(const rider of ['Watch out!','小心来车！','조심해!'])assert.equal(deliveryTone('Haha, I know.',rider),'serious');
  for(const rider of ['I am not tired.','我不累。','피곤하지 않아.'])assert.equal(deliveryTone('Okay.',rider),'neutral');
  assert.equal(spokenPunctuation('真的？','playful','Chinese'),'真的？');
+ assert.equal(spokenPunctuation('歇一会再走吧。','neutral','Chinese','lumi'),'歇一会儿再走吧。');
+ assert.equal(spokenPunctuation('歌名是《等一会》。','neutral','Chinese','lumi'),'歌名是《等一会》。');
+ assert.equal(spokenPunctuation('歇一会再走吧。','neutral','Chinese','bori'),'歇一会再走吧。');
  assert.equal(spokenPunctuation('太棒了。','playful','Chinese'),'太棒了！');
  for(const rider of ['The traffic light is blue.','那个路口有个雕像。','교차로 이름은 뭐야?','其实我没那么失望。','That was not funny.'])assert.equal(deliveryTone('Okay.',rider),'neutral');
  for(const rider of ["It didn't work out.",'我白跑了一趟。','기대했는데 아쉽다.'])assert.equal(deliveryTone('All right.',rider),'disappointed');

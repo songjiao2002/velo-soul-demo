@@ -1,7 +1,5 @@
 import {execFileSync,spawn} from 'node:child_process';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
-import {createWriteStream} from 'node:fs';
-import {finished} from 'node:stream/promises';
+import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
 import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {WebSocket} from 'ws';
@@ -65,7 +63,7 @@ try{
     try{
       const url=new URL(soulQRURL(plan.role,'https://localhost'));url.searchParams.set('local',plan.mode);url.searchParams.set('trial',String(index));
       await cmd('Page.navigate',{url:url.href});
-      await until('location.search.includes("trial='+index+'")&&window.rideProbe&&!!document.querySelector("[data-action=encounter]")',25000,'encounter');
+      await until('window.rideProbe?.trial==="'+index+'"&&!!document.querySelector("[data-action=encounter]")',25000,'encounter');
       if(!await evaluate('document.documentElement.innerHTML.includes('+JSON.stringify(BUILD)+')'))throw Error('Stale packaged UI');
       await evaluate('document.querySelector("[data-action=encounter]").click()');
       await until('!!document.querySelector("[data-action=ride-voice-toggle]")',10000,'ride');
@@ -74,9 +72,14 @@ try{
       if(plan.mode==='on')await until('window.rideProbe.localReady',45000,'on-device recognizer');
       // Let the introduction drain on Android's output device before arming.
       await sleep(1000);
-      recorder=spawn('parec',['--raw','--format=s16le','--rate=48000','--channels=1','--latency-msec=20','-d','velo.monitor']);
-      const output=createWriteStream(dir+'/'+id+'.s16');recorder.stdout.pipe(output);closed=finished(output);
-      await sleep(350);
+      const recording=dir+'/'+id+'.wav';
+      recorder=spawn('scrcpy',['--no-video','--no-window','--no-playback','--no-control','--audio-source=output','--audio-codec=raw','--record='+recording],{stdio:['ignore','inherit','inherit']});
+      closed=once(recorder,'close');
+      const deadline=Date.now()+12000;
+      // The recorder opens the file when the device-side mixer is ready.
+      while(Date.now()<deadline&&recorder.exitCode===null&&!await stat(recording).catch(()=>null))await sleep(150);
+      if(recorder.exitCode!==null||!await stat(recording).catch(()=>null))throw Error('Android output capture unavailable');
+      await sleep(800);
       const pcm=(await readFile(file(plan.fixture+'.wav'))).toString('base64');
       await evaluate('window.rideProbe.play('+JSON.stringify(pcm)+','+fixtures[plan.fixture].reference+')');
       if(fixtures[plan.fixture].speech){

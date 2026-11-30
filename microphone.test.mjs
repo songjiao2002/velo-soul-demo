@@ -4,11 +4,49 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {MicrophoneInput,createMicrophoneRecognition,encodeWav} from './public/microphone-asr.mjs';
 import {HandsFreeConversation} from './public/hands-free.mjs';
+import {LocalEnglish,sameEnglishQuestion} from './public/local-english.mjs';
 import {IdlePurr} from './public/idle-purr.mjs';
 import {validateAudio,createChatService,createChatHandler} from './chat-service.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
 const audio=()=> 'data:audio/wav;base64,'+Buffer.from(encodeWav([new Float32Array(16000).fill(.1)],16000)).toString('base64');
 const env={DASHSCOPE_API_KEY:'private-test-key'};
+test('English early confirmation needs the same complete and unambiguous cloud question',()=>{
+ const local='could you name my red bell';
+ assert.ok(sameEnglishQuestion(local,'Could you name my red bell?'));
+ for(const cloud of ['Could you name my red bell','Could you name my blue bell?','Could you, name my red bell?','Could you name my red bell instead?']){
+   assert.equal(sameEnglishQuestion(local,cloud),false);
+ }
+ for(const text of ["Why don't we turn left?",'What about 3 bells?','What if not today?']){
+   assert.equal(sameEnglishQuestion(text,text),false);
+ }
+});
+test('on-device decoder isolates turns, preserves the cloud audio and drops an overloaded turn',()=>{
+ class WorkerStub{
+   messages=[];
+   postMessage(message){this.messages.push(message);}
+   emit(data){this.onmessage({data});}
+   terminate(){this.closed=true;}
+ }
+ const local=new LocalEnglish(WorkerStub),worker=local.worker,results=[];
+ const receive=(...args)=>results.push(args);
+ assert.equal(local.begin(receive),undefined);
+ worker.emit({type:'ready'});
+ const first=local.begin(receive),pcm=new Float32Array(4800).fill(.25);
+ local.write(first,[pcm],48000);
+ const audio=worker.messages.at(-1);assert.notEqual(audio.samples.buffer,pcm.buffer);
+ assert.equal(audio.rate,48000);assert.equal(audio.samples[0],.25);
+ local.finish(first);assert.equal(worker.messages.at(-1).type,'finish');
+ const second=local.begin(receive);
+ worker.emit({id:first.id,type:'final',text:'stale'});
+ worker.emit({id:second.id,type:'partial',text:'my bell'});
+ local.write(second,[new Float32Array(48000*3)],48000);
+ assert.equal(worker.messages.at(-1).type,'discard');
+ worker.emit({id:second.id,type:'final',text:'too late'});
+ const third=local.begin(receive);
+ worker.emit({id:third.id,type:'final',text:'blue scarf'});
+ assert.deepEqual(results,[['my bell',false],['blue scarf',true]]);
+ local.close();assert.ok(worker.closed);
+});
 test('idle purr waits for silence, stays sparse and stops immediately on activity or leaving',()=>{
  let time=0,allowed=true;const sources=[];
  const context={state:'running',sampleRate:24000,createBuffer:(_,length)=>({getChannelData:()=>new Float32Array(length)}),createBufferSource:()=>{const source={connect(){},disconnect(){},start(){this.started=true;},stop(){this.stopped=true;}};sources.push(source);return source;}};

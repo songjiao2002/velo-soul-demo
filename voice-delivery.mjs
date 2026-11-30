@@ -51,6 +51,11 @@ export function contextualTone(line,riderTone){
 }
 
 export function spokenPunctuation(text, tone, language, soul='lumi') {
+  // Give Mori one natural rhotic ending in casual Mandarin phrases. Leave
+  // names, quotations, and the rider's requested verbatim wording alone.
+  if(language==='Chinese'&&soul==='lumi'&&!/[“”「」『』《》"‘’]|原话|逐字|拼写/u.test(text)){
+    text=text.replace(/(歇|等|坐|聊)一会(?=[，。！？、\s]|再|吧|就|$)/u,'$1一会儿');
+  }
   if (tone === 'playful'&&(soul==='lumi'||playful.test(text))) return text.replace(/[.。]$/u, language === 'Chinese' ? '！' : '!');
   if (tone === 'gentle'||tone==='disappointed') return text.replace(/[!！]+$/u, language === 'Chinese' ? '。' : '.');
   return text;

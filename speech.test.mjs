@@ -25,6 +25,7 @@ test('cloud speech preserves persona voices across three languages and keeps cre
   if(soul==='mori'){
    assert.equal(request.input.voice,language==='en'?'qwen-audio-3.1-tts-flash-soulpanda-78d14264357345dbb7c5a417bfc4d8df':'qwen-audio-3.1-tts-flash-pandako-9a5d436c173c4bd8ac8b7f7b5a00462d');
    assert.ok(request.input.instruction.startsWith('Speak in '+spoken+'.'));
+   assert.equal(request.input.instruction.includes('light Taiwan Mandarin accent'),language==='zh');
   }else{
    assert.equal(request.input.voice,soul==='lumi'?'Cherry':'Chelsie');
    assert.equal(request.input.language_type,spoken);

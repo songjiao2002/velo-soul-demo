@@ -30,16 +30,16 @@
       }
     },
     "/app.bundle.js": {
-      "size": 658802,
-      "sha256": "f985263a0a87e4f6544ee6b32a747eca3aea0c40dd829ff91eac8a140252208a",
+      "size": 658823,
+      "sha256": "54ffabd0338cdf60381d3cda80879289427f9c08cafe6a3cf90808275a8500b0",
       "br": {
-        "size": 160757,
-        "sha256": "46e2af45d5331129a3217728c4ff01beebb95b17101121dcfec66f8c0877abd8",
+        "size": 160771,
+        "sha256": "941e6648ed9d2776c5cfdbfaeb8747c9d2cb4491812d24c77f56bb90a537ed56",
         "suffix": ".br"
       },
       "gzip": {
-        "size": 245083,
-        "sha256": "f4ef2bc1de2dde930fef8a7d89e1ee544f08c5524d2add27c5d6b905a55282ea",
+        "size": 245125,
+        "sha256": "9e31b1f3323aae386ed5eea698b62e42ae5fe2878c70a9ffaa98a00f47cff4cf",
         "suffix": ".gz"
       }
     },
@@ -210,8 +210,8 @@
       "sha256": "d85b5b9a65069fc409439cea770beb4e04c7311f51dfd16e158017589252f6f1"
     },
     "/audio/characters13/lumi-zh.wav": {
-      "size": 215084,
-      "sha256": "eebff43a17e0538ac2a46ac0db956c2d6ec3afb54edcc43632f7081ce2f98491"
+      "size": 184412,
+      "sha256": "51f3189889ad46ad420493e99cdcd3f2cfe4fa1409b7bf54ec5e93a246602111"
     },
     "/audio/characters13/mori-ko.wav": {
       "size": 293804,
@@ -222,8 +222,8 @@
       "sha256": "ea078d6198ce64aab37f03b63bcc25c14fc5d8e3b545b6d36e0917ca70810003"
     },
     "/audio/characters13/mori-zh.wav": {
-      "size": 153644,
-      "sha256": "7c8bfb5cb07bd1aa395c754a1d25128995a8c38b85aa5f2b0037e9c5a06c952e"
+      "size": 191764,
+      "sha256": "f91f38f21d2d01d9bdca71dc59be4329cba756199202d22962d40b626f5ca59a"
     },
     "/audio/characters13/bori-ko.wav": {
       "size": 265004,
@@ -318,8 +318,8 @@
       "sha256": "771b0c58a0fe99152d2b0ea1f59328182ce0329ccde99c3ca34ccff74e1026f0"
     },
     "/audio/fast-openings/mori-zh-hao-comma.wav": {
-      "size": 27644,
-      "sha256": "6081fa30a528c1fcd204f27cc6e39cad7fe600c216f7b157a6a21db6d7ff5880"
+      "size": 23690,
+      "sha256": "d1d737f10a066eeaaad3a19b2e061f96b069e953462276ee1eb6ff283f9da536"
     },
     "/audio/fast-openings/bori-en-oh-comma.wav": {
       "size": 28604,
@@ -406,16 +406,16 @@
       "sha256": "23a36a321e36652181a06e841b8e57d999457444e32e46f6f19a6040be8cf28a"
     },
     "/audio/ride-quick/mori-zh-pace.wav": {
-      "size": 80630,
-      "sha256": "1e8d59f2f1f2646ab28f333f55cd3e1d502414876ff7a593f07d50ee78c4ae16"
+      "size": 118086,
+      "sha256": "cc95664aeb1858220f525e4d861fe95aef0ef8df95c22e4930e2c0984c01c0ad"
     },
     "/audio/ride-quick/mori-zh-rest.wav": {
-      "size": 147584,
-      "sha256": "99f6c64fb5ba7fadcdd20b91482f6348cf5f3379209bd561487307db591d0d56"
+      "size": 166844,
+      "sha256": "14a3f63a4739f9436599316516d24c526ce81b46b64e327c3351e1b0b8763d03"
     },
     "/audio/ride-quick/mori-zh-quiet.wav": {
-      "size": 64610,
-      "sha256": "35868eb8170278813709f5d3528307d7714a6828184884c1e089400856d95d59"
+      "size": 58862,
+      "sha256": "ffe38a993b4dc3e131f9e5646f125941abf38550489f46e7cef7237fcf21052a"
     },
     "/audio/ride-quick/bori-en-pace.wav": {
       "size": 128580,

@@ -7,7 +7,7 @@ export const CHARACTER_ORDER=['lumi','bori','mori'];
 export const CHARACTERS={
  lumi:{name:'모리',en:'Mori',zh:'莫里',species:'cat',color:'#db793e',tint:'#fff0e4',
   title:{ko:'호기심 많은 탐험가',en:'A curious explorer',zh:'好奇的探险家'},
-  greeting:{ko:'오늘은 어떤 재밌는걸 보러갈까?',en:'What fun things shall we go and see today?',zh:'今天去看点什么有趣的东西呢？'},
+  greeting:{ko:'오늘은 어떤 재밌는걸 보러갈까?',en:'What fun things shall we go and see today?',zh:'这儿有什么好玩的？咱们去瞧瞧。'},
   rest:{ko:'내려서 주변을 구경해요',en:'Hops off to look around',zh:'下车看看四周'},
   story:{ko:'처음 가는 길도 궁금한 세상을 발견하는 게 좋아요. 언제나 먼저 달리며 새로운 곳을 찾아내는 모험가예요.',en:'Even an unfamiliar road is full of discoveries. An eager little explorer, always curious about what comes next.',zh:'喜欢在陌生的路上发现新世界，总是好奇前方还有什么的探险家。'},
   poses:{cover:[232,16,268,313],greeting:[19,583,109,127],rest:[43,355,132,150],restAlt:[211,354,151,150],riding:[322,772,144,156],slow:[174,772,135,156],fast:[480,772,139,156],stopping:[628,772,137,156]}},

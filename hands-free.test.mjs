@@ -4,6 +4,25 @@ import {HandsFreeConversation} from './public/hands-free.mjs';
 import {createVoiceSentenceReader} from './public/chat-stream.mjs';
 import {confirmedWords} from './public/turn-text.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
+test('local drafts stay silent until confirmed and never answer the earlier version of a correction',async()=>{
+ const text='Could you name my red bell';
+ for(const changed of [false,true]){
+  const turns=[],a=setup(undefined,{getContext:()=>({}),canPrepareFirstSpeech:()=>true,onTurn:t=>turns.push(t)});
+  a.session.start('bori','en');const mic=a.recognizers[0];
+  assert.ok(mic.onlocalcandidate(text));
+  mic.onresult({results:[{0:{transcript:'Could you name'},isFinal:false}]});
+  await flush();assert.equal(a.calls.length,1);assert.equal(a.calls[0].signal.aborted,false);assert.deepEqual(a.voices,[]);
+  const final=changed?'Actually, name my blue scarf instead.':text+'?';
+  if(changed)mic.onturncontinued();
+  mic.hear(final);await flush();
+  assert.equal(a.calls.length,changed?2:1);assert.equal(a.calls[0].signal.aborted,changed);
+  assert.equal(turns.length,1);assert.equal(turns[0].user,final);assert.equal(a.voices.length,1);
+  a.session.stop();
+ }
+ const a=setup(undefined,{canPrepareFirstSpeech:()=>true});
+ a.session.start('mori','ko');assert.equal(a.recognizers.at(-1).onlocalcandidate,undefined);
+ a.session.stop();
+});
 test('a complete routine request uses the recorded answer only after final recognition and remembers the exchange',()=>{
  const turns=[],audio=[],primed=[];
  const a=setup(undefined,{primeReplies:(...args)=>primed.push(args),onTurn:turn=>turns.push(turn),

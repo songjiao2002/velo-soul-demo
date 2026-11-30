@@ -7,7 +7,7 @@ const lines={
   mori:{
     en:{pace:'Slow sounds good to me.',rest:"Rest somewhere safe? My specialty.",quiet:'Okay.'},
     ko:{pace:'천천히 가는 게 좋지.',rest:'안전한 데서 쉬자. 그건 자신 있어.',quiet:'응.'},
-    zh:{pace:'慢慢骑，我喜欢。',rest:'找个安全的地方歇着。这我在行。',quiet:'好，听你的。'}
+    zh:{pace:'慢慢骑，我喜欢。',rest:'找个安全的地方休息一下。这个我最会。',quiet:'好，听你的。'}
   },
   bori:{
     en:{pace:"Take it easy. I'm happy at your pace.",rest:"Let's take a break somewhere safe. I'm in.",quiet:'Okay.'},

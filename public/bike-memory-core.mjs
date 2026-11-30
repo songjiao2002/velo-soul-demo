@@ -9,7 +9,7 @@ export function memoryTheme(text){return Object.keys(patterns).find(key=>pattern
 export function memoryLine(bike,theme,language='en'){
  const t=THEMES[theme]||THEMES.moment;
  if(language==='zh'){
-  const ending={lumi:'今天我们又会发现什么呢？',mori:'今天咱们慢慢走。',bori:'嘿，我把这个故事也收进小篮子了。'};
+  const ending={lumi:'今天我们又会发现什么呢？',mori:'今天我们慢慢骑就好。',bori:'嘿，我把这个故事也收进小篮子了。'};
   return `有人留下了关于${t[2]}的回忆。${ending[bike]||ending.lumi}`;
  }
  const suffix=language==='ko'?{lumi:'오늘은 어떤 작은 발견이 기다릴까.',mori:'그 여운을 품고, 오늘은 너와 천천히 함께할게.',bori:'나는 그 이야기를 작은 간식처럼 아껴 두고 있어.'}:{lumi:'I wonder what little discovery today will bring.',mori:'I can carry that thought quietly alongside you.',bori:'I keep that story like a little treat for the road.'};

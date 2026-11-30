@@ -5,7 +5,7 @@ import {BUILD} from './build-version.mjs';
 export const SOUL_INTRO=Object.fromEntries(Object.entries(CHARACTERS).map(([id,c])=>[id,{
  ko:`안녕, 나는 ${c.name}야. ${c.greeting.ko}`,
  en:`Hi, I’m ${c.en}. ${c.greeting.en}`,
- zh:id==='mori'?'你好，我是露露，咱们慢慢走吧。':`你好，我是${c.zh}。${c.greeting.zh}`
+ zh:id==='mori'?'你好，我是露露。我们慢慢骑就好。':`你好，我是${c.zh}。${c.greeting.zh}`
 }]));
 export function soulIntroduction(soul,language='en',fallback='en'){
  if(!Object.hasOwn(SOUL_INTRO,soul))return null;

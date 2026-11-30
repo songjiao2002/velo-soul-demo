@@ -25,9 +25,27 @@ function marker(frames,k,from,to){
   }
   return -1;
 }
+function monoPCM(wave){
+  if(wave.toString('ascii',0,4)!=='RIFF')throw Error('Invalid Android capture');
+  let channels;
+  for(let i=12;i+8<=wave.length;){
+    const key=wave.toString('ascii',i,i+4),n=wave.readUInt32LE(i+4),p=i+8;
+    if(key==='fmt '){
+      channels=wave.readUInt16LE(p+2);
+      if(![1,2].includes(channels)||wave.readUInt32LE(p+4)!==rate||wave.readUInt16LE(p+14)!==16)throw Error('Unexpected Android capture format');
+    }
+    if(key==='data'&&channels){
+      const size=Math.min(n,wave.length-p),length=Math.floor(size/(2*channels)),out=Buffer.alloc(2*length);
+      for(let s=0;s<length;s++)out.writeInt16LE(wave.readInt16LE(p+2*s*channels),s*2);
+      return out;
+    }
+    i=p+n+(n%2);
+  }
+  throw Error('No audio track in Android capture');
+}
 for(const row of rows){
   try{
-    const ref=fixtures[row.fixture],frames=bands(await readFile(path.join(dir,row.id+'.s16')));
+    const ref=fixtures[row.fixture],frames=bands(monoPCM(await readFile(path.join(dir,row.id+'.wav'))));
     const start=marker(frames,0,0,frames.length);
     if(start<0)throw Error('Start tone missing');
     const expected=start+ref.reference*1000/period;
