@@ -1,0 +1,32 @@
+{
+  "bell": {
+    "reference": 4.02,
+    "duration": 5.17,
+    "speech": true,
+    "snrDb": 10
+  },
+  "color": {
+    "reference": 5.22,
+    "duration": 6.37,
+    "speech": true,
+    "snrDb": 6
+  },
+  "correction": {
+    "reference": 4.78,
+    "duration": 5.93,
+    "speech": true,
+    "snrDb": 10
+  },
+  "engine": {
+    "reference": 2.5,
+    "duration": 5.0,
+    "speech": false,
+    "snrDb": null
+  },
+  "wind": {
+    "reference": 2.5,
+    "duration": 5.0,
+    "speech": false,
+    "snrDb": null
+  }
+}

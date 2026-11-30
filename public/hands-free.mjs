@@ -1,5 +1,6 @@
 import {VOICE_PRIVACY} from './voice-privacy.mjs';
 import {confirmedWords} from './turn-text.mjs';
+import {englishWords} from './local-english.mjs';
 import {readVoiceReply} from './chat-stream.mjs';
 import {newVoiceTurnId,serverVoiceTurnId} from './speech-cache.mjs';
 import {appFetch} from './app-network.mjs';
@@ -75,9 +76,11 @@ export class HandsFreeConversation {
   const valid=()=>this.active&&this.epoch===serial&&this.recognizer===r;
   let finalText='',submitted=false,started=false,primedAutoLanguage,draftStarts=0;
   let recognitionContext;
+  const earlierCloudPrefix=text=>this.draft?.local&&englishWords(this.draft.text).startsWith(englishWords(text)+' ');
   const prepare=(text,ticket)=>{
    if(!valid()||!text)return false;
    if(this.draft&&confirmedWords(this.draft.text)===confirmedWords(text))return true;
+   if(earlierCloudPrefix(text))return false;
    this.discardDraft();
    if((!ticket&&draftStarts>=2)||!this.prepareDraft(text,ticket,recognitionContext))return false;
    if(!ticket)draftStarts++;
@@ -87,6 +90,14 @@ export class HandsFreeConversation {
   r.onstart=()=>{if(valid()){started=true;this.clearTimer(this.timer);if(this.pendingOpening?.text){const opening=this.pendingOpening;this.pendingOpening=null;this.onOpening(opening.text,opening.language);this.output(opening.text,opening.language,serial,state=>{if(state==='playing')this.introduced.add(this.soul);});return;}this.setState('listening');this.timer=this.setTimer(()=>{if(valid()){this.disconnect();this.resumeAfter(serial);}},45000);}};
   r.onspeechstart=()=>{if(valid()){this.clearTimer(this.timer);this.setState('hearing');}};
   if(this.canPrepareFirstSpeech()){
+   if(this.language==='en'){
+    let triedLocal=false;
+    r.onlocalcandidate=text=>{
+     if(triedLocal||!valid()||this.draft||draftStarts>=2)return false;
+     if(!this.prepareDraft(text,null,recognitionContext))return false;
+     triedLocal=true;draftStarts++;this.draft.local=true;return true;
+    };
+   }
    r.getReplyContext=()=>{
     if(!valid())return;
     const {context,messages,image}=this.requestFor('',this.language).body;
@@ -109,7 +120,7 @@ export class HandsFreeConversation {
     if(result.isFinal)finals.push(text);else interim+=text;
    }
    finalText=finals.join(' ').trim();
-   if(interim&&this.draft&&confirmedWords(interim)!==confirmedWords(this.draft.text))this.discardDraft();
+   if(interim&&this.draft&&confirmedWords(interim)!==confirmedWords(this.draft.text)&&!earlierCloudPrefix(interim))this.discardDraft();
    if(this.language==='auto'&&interim&&substantialPreview(interim)){
     const language=replyLanguage(interim,this.language);
     if(primedAutoLanguage!==language){this.primeReplies(this.soul,language);primedAutoLanguage=language;}

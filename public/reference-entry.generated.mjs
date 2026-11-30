@@ -1589,7 +1589,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261129-mobile87";
+  var se = "20261129-mobile88";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1602,7 +1602,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261129-mobile87").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261129-mobile88").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

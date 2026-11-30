@@ -1,0 +1,7 @@
+Sherpaw ASR 0.3.0, Copyright 2025 Makito, Apache License 2.0.
+Unmodified runtime and WebAssembly from https://www.npmjs.com/package/@sherpaw/asr
+Sherpa-ONNX https://github.com/k2-fsa/sherpa-onnx (Apache License 2.0).
+ONNX Runtime https://github.com/microsoft/onnxruntime (MIT License).
+English 20M streaming Zipformer, int8, Apache License 2.0:
+https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/tree/d42f2d9f7ca24806fb667456a18a9f1b60f70d16
+The encoder, decoder and joiner filenames are shortened for the runtime.

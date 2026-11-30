@@ -1,0 +1,7 @@
+The English questions and the mid-sentence correction are project test utterances rendered with a Windows system voice.
+Environmental recordings from ESC-50, Karol J. Piczak and the original Freesound contributors:
+https://github.com/karolpiczak/ESC-50
+https://freesound.org/s/50455/ (engine), https://freesound.org/s/50661/ (engine), https://freesound.org/s/47714/ (wind).
+This research test set contains downsampled mixes of those recordings, under the ESC-50 CC BY-NC license:
+https://creativecommons.org/licenses/by-nc/3.0/
+Fixtures are only used by the optional emulator test. They are outside the web and app asset directories.

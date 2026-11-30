@@ -93,7 +93,8 @@ export const server = http.createServer(async (req, res) => {
     const entry=assets.files[pathname==='/'?'/index.html':pathname];
     const version=new URL(req.url,'http://localhost').searchParams.get('v');
     res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');
-    res.setHeader('Cache-Control',entry&&path.extname(file)!=='.html'&&version===assets.version?'public, max-age=31536000, immutable':/\.(mp3|wav|png)$/.test(file)?'public, max-age=86400':'no-cache');
+    const immutable=pathname.startsWith('/vendor/local-english-v1/')||(entry&&path.extname(file)!=='.html'&&version===assets.version);
+    res.setHeader('Cache-Control',immutable?'public, max-age=31536000, immutable':/\.(mp3|wav|png)$/.test(file)?'public, max-age=86400':'no-cache');
     if(entry){
       if(entry.br||entry.gzip)res.setHeader('Vary','Accept-Encoding');
       // Byte ranges always refer to the original file, including media playback.

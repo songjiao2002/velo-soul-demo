@@ -1,11 +1,17 @@
 name: Android device check
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      ride_voice:
+        description: Measure English free chat with riding noise and record the Android speaker
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +43,18 @@ jobs:
           free -h
           df -h /
           nohup vmstat 5 > runner-resources.txt 2>&1 &
+      - name: Prepare a recordable speaker for the emulator
+        if: inputs.ride_voice
+        run: |
+          if ! command -v parec >/dev/null || ! command -v pulseaudio >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y pulseaudio pulseaudio-utils
+          fi
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=velo rate=48000
+          pactl set-default-sink velo
+          pactl set-sink-volume velo 100%
+          pactl list short sources
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -49,12 +67,17 @@ jobs:
           cores: 2
           # Reopening the checkerboard camera crashes the host renderer in this runner.
           # Use the virtual-scene camera and ANGLE software backend; retain all assertions.
-          emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -memory 2560
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot ${{ inputs.ride_voice && '-audio pa' || '-noaudio' }} -no-boot-anim -camera-back virtualscene -memory 2560
           disable-animations: true
           script: |
             adb logcat -c
             adb logcat > android-device-logcat.txt &
-            cd android && bash gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1024m
+            bash qa/ride-voice/run-device.sh "${{ inputs.ride_voice }}"
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.ride_voice
+        with:
+          name: android-ride-voice-recordings
+          path: voice-emulator-results/
       - name: Record host state after device tests
         if: always()
         run: |

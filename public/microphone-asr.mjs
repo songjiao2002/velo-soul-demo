@@ -4,6 +4,7 @@ import {BUILD} from './build-version.mjs';
 import {rideIntent} from './ride-quick-replies.mjs';
 import {prepareStandby,StreamingTranscriber} from './asr-stream.mjs';
 import {loadSpeechDetectorFactory} from './speech-detector.mjs';
+import {LocalEnglish,englishWords,sameEnglishQuestion} from './local-english.mjs';
 import {isConversationLimit,conversationServiceError} from './conversation-limits.mjs';
 // A 150 Hz high-pass reduces mic offsets, wind rumble and mains hum.
 function createSpeechBand(rate) {
@@ -159,6 +160,10 @@ export class MicrophoneInput {
   samples(data,rate){if(!this.repair&&this.context?.state==='running'&&!this.stream?.getTracks().some(t=>t.muted))this.receiver?.samples(data,rate);}
   async attach(receiver){const serial=this.serial;await this.open();if(this.repair)await this.repair;if(serial!==this.serial)return;if(this.routeFailed)throw Error('audio-capture');if(receiver.active&&this.stream)this.receiver=receiver;}
   detach(receiver){if(this.receiver===receiver){this.receiver=null;this.onLevel(0);}}
+  prepareLocalEnglish(){
+    if(this.localEnglish||!globalThis.Worker||!globalThis.WebAssembly)return;
+    try{this.localEnglish=new LocalEnglish();}catch{/* Cloud recognition remains available. */}
+  }
   holdStandby(url,connection){
     this.takeStandby();
     const timer=this.setTimer(()=>this.takeStandby(),500);
@@ -173,6 +178,7 @@ export class MicrophoneInput {
   }
   dropGraph(){if(this.node?.port)this.node.port.onmessage=null;if(this.node)this.node.onaudioprocess=null;this.node?.disconnect();this.source?.disconnect();this.mute?.disconnect();this.node=this.source=this.mute=null;}
   release(){
+    this.localEnglish?.close();this.localEnglish=null;
     this.takeStandby();
     this.serial++;this.receiver=null;this.onLevel(0);this.clearTimer(this.muteTimer);this.muteTimer=null;
     for(const [id,resolve]of this.waits){this.clearTimer(id);resolve();}this.waits.clear();this.repair=null;
@@ -256,7 +262,10 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     start() {
       this.active = true;
-      input.attach(this).then(()=>this.prepareConnection()).catch(error => { if (this.active) this.fail(error.name === 'NotAllowedError' ? 'not-allowed' : error.message === 'unsupported' ? 'unsupported' : 'audio-capture'); });
+      input.attach(this).then(()=>{
+        if(this.active&&this.inputLanguage==='en'&&this.onlocalcandidate)input.prepareLocalEnglish?.();
+        this.prepareConnection();
+      }).catch(error => { if (this.active) this.fail(error.name === 'NotAllowedError' ? 'not-allowed' : error.message === 'unsupported' ? 'unsupported' : 'audio-capture'); });
     }
     serviceURL(standby=false){
       const url=speechSocketURL(location);
@@ -307,6 +316,35 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       this.part={chunks:this.chunks,rate:this.rate,overlap,startsTurn,hasFreshSpeech:startsTurn,preview:''};
       this.parts.push(this.part);
     }
+    startLocal(part){
+      if(this.inputLanguage!=='en'||!this.onlocalcandidate||!part.startsTurn)return;
+      const local=input.localEnglish;
+      part.local=local?.begin((text,final)=>{
+        if(!this.active||part.done||part.discarded||part!==this.part||this.earlyPart)return;
+        part.localText=text;part.localFinal=final;
+        this.considerLocal(part);
+        if(final)this.useLocalAgreement(part);
+      });
+      local?.write(part.local,this.chunks,this.rate);
+    }
+    considerLocal(part){
+      const text=part?.localText;
+      if(!text||part.localPrepared||this.earlyPart||this.parts.length!==1||this.clearVoiceMs<180||
+         (!this.finalizing&&this.backgroundPause<140)||text.length>512||text.split(/\s+/u).length<4)return;
+      const prior=englishWords(part.lastLive||''),candidate=englishWords(text);
+      if(prior&&prior!==candidate&&!candidate.startsWith(prior+' '))return;
+      part.localPrepared=Boolean(this.onlocalcandidate?.(text));
+    }
+    useLocalAgreement(part){
+      if(!this.active||!this.finalizing||!part.sealed||part.done||part.discarded||!part.startsTurn||
+         this.parts.length!==1||this.confirmedText||!part.localFinal||!part.lastLive||
+         !sameEnglishQuestion(part.localText,part.lastLive))return;
+      const remaining=300-(now()-part.liveSince);
+      clearTimer(part.localTimer);
+      if(remaining>0){part.localTimer=setTimer(()=>this.useLocalAgreement(part),remaining);return;}
+      part.stream?.close();part.controller?.abort();
+      this.completePart(part,part.lastLive);
+    }
     openStream(){
       const part=this.part;
       if(!part||part.stream)return;
@@ -330,7 +368,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
               // its final. Replace the waiting draft without reopening the mic.
               if(part.preparedText&&((part===this.earlyPart&&!this.part.hasFreshSpeech)||
                  (this.finalizing&&part===this.part)))this.preparePreview(part,text);
-              this.useFileResult(part);return;
+              this.useLocalAgreement(part);this.useFileResult(part);return;
             }
             if(part!==this.part)return;
             const earlier=part.preview.trim().toLowerCase();
@@ -466,12 +504,13 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
           this.backgroundPause=0;this.clearVoiceMs=0;this.lastClearVoice=0;
           if(localVoice)this.voiced=Math.max(40,Math.min(120,this.voiced));
           this.total = this.chunks.reduce((n, c) => n + c.length, 0) / rate * 1000; this.onspeechstart?.();
-          if(this.active){this.beginPart();this.openStream();}
+          if(this.active){this.beginPart();this.openStream();this.startLocal(this.part);}
           if(this.active)this.stream?.writeBuffered(this.chunks,rate);
         } else if (this.quiet > 8000 && !this.quietReported) { this.quietReported = true; this.onquiet?.(); }
         return;
       }
       this.chunks.push(audio); this.total += ms;
+      if(this.part.local)input.localEnglish?.write(this.part.local,[audio],rate);
       // During a provisional endpoint, the first syllable of a continuation
       // must pass the new-speech gate, including its motor-noise rejection.
       let freshOnset=continuing;
@@ -489,7 +528,9 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const speechProgress=watchOnset?freshOnset:continuing;
       if(speechProgress&&this.quiet>=80){
         this.previewEndPause=0;
-        if(!watchOnset&&(this.earlyPart||this.part.preparedText))this.onturncontinued?.();
+        if(!watchOnset&&(this.earlyPart||this.part.preparedText||this.part.localPrepared)){
+          this.onturncontinued?.();this.part.localPrepared=false;
+        }
       }
       this.quiet = speechProgress ? 0 : this.quiet + ms;
       if(speechProgress){
@@ -503,6 +544,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const nearBackground=audioOnly ? rms<=.0008&&midRms<=.00035
         : rms<=Math.max(.0015,this.noise*1.4)&&midRms<=Math.max(.00045,this.midNoise*1.4);
       this.backgroundPause=!speechProgress&&nearBackground?this.backgroundPause+ms:0;
+      this.considerLocal(this.part);
       // Stale words, a soft trailing syllable, or elevated street noise cannot shorten the pause.
       const preparing=this.considerPreview();
       const clearEnding=this.previewEndPause>0&&this.voiced-this.previewVoiced<=160&&this.backgroundPause>=this.endOfTurnPause();
@@ -531,6 +573,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         }
       }
       const previous=this.part;
+      input.localEnglish?.cancel(previous.local);
       this.chunks=carry;this.total=samples/this.rate*1000;
       if(!keepEndPause)this.previewEndPause=0;
       this.beginPart(samples>0,false);
@@ -549,7 +592,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     completePart(part,text){
       if(!this.active||part.discarded||part.done)return;
-      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
+      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);clearTimer(part.localTimer);
+      input.localEnglish?.cancel(part.local);
       part.chunks=[];part.done=true;part.text=text.trim();
       if(part.preparedText&&part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
       while(this.parts[0]?.done){
@@ -588,6 +632,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       this.ontranscribing?.(freshPreview?{text:this.part.preview}:undefined);
       clearTimer(this.captureTimer);this.captureTimer=null;
       const pending=this.parts.filter(part=>part.hasFreshSpeech);
+      if(this.part?.local){this.considerLocal(this.part);input.localEnglish?.finish(this.part.local);}
       const sealed=this.sealPart(this.part);
       // An early segment cut is not the end of the rider's turn. Hedge only
       // a single complete utterance after the mic has actually detached.
@@ -643,7 +688,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     discardParts(){
       for(const part of this.parts){
-        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
+        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);clearTimer(part.localTimer);
+        input.localEnglish?.cancel(part.local);
         part.discarded=true;part.stream?.close();part.controller?.abort();clearTimer(part.timer);part.chunks=[];
       }
       this.parts=[];this.part=null;this.earlyPart=null;this.confirmedText='';
