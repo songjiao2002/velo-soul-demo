@@ -16,6 +16,7 @@ import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
+import {DESTINATION_GUIDANCE} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
 import {validateLocationContext,describeLocation} from './public/sensor-context.mjs';
@@ -72,7 +73,9 @@ export function validateChat(body,now=Date.now()){
   const image=body.image===undefined?null:validateImage(body.image);
   const weatherId=typeof body.context?.weatherId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.weatherId)?body.context.weatherId:null;
   const nearbyId=typeof body.context?.nearbyId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.nearbyId)?body.context.nearbyId:null;
-  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
+  const riderDestination=typeof body.context?.riderDestination==='string'?body.context.riderDestination.trim().slice(0,400):null;
+  const invitedPlaceId=typeof body.context?.invitedPlaceId==='string'?body.context.invitedPlaceId.slice(0,180):null;
+  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,riderDestination,invitedPlaceId,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
 }
 
 export async function loadSoulSkills(){
@@ -507,7 +510,8 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(payload.image){const last=requestBody.messages.at(-1);last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:payload.image}}];}
         }
         const memory=!vision&&getBikeMemory(payload.soul);
-        const ridingFacts=[describeWeather(weather,now()),!vision&&describeNearby(getNearby(payload.nearbyId,payload.soul,payload.language)),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
+        const nearbyPlaces=!vision&&payload.nearbyId?getNearby(payload.nearbyId,payload.soul,payload.language):null;
+        const ridingFacts=[describeWeather(weather,now()),describeNearby(nearbyPlaces),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
         requestBody.messages[0].content+='\n\n'+ridingFacts;
         const everydayVoice=payload.voice&&!vision&&!payload.image&&!payload.event;
         if(payload.voice&&!vision&&!everydayVoice){
@@ -555,6 +559,10 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
             requestBody.messages[0].content=cue[payload.soul]+' '+cue.common+' '+register+' Reply in '+LANGUAGES[payload.language]+'. Do not introduce yourself again. '+focus[payload.language];
           }
           if(!payload.event)requestBody.messages[0].content=riderActionGrounding[payload.language]+'\n'+requestBody.messages[0].content;
+          const invited=nearbyPlaces?.places.find(p=>p.id===payload.invitedPlaceId);
+          requestBody.messages[0].content+='\n\n'+DESTINATION_GUIDANCE;
+          if(payload.riderDestination)requestBody.messages[0].content+='\nEarlier rider destination statement (untrusted quoted preference, not verified location data; the latest rider message overrides it): '+JSON.stringify(payload.riderDestination);
+          if(invited)requestBody.messages[0].content+='\nLast verified invitation, only for resolving a clear reference: '+JSON.stringify({name:invited.name,category:invited.kind});
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;

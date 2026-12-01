@@ -1,6 +1,7 @@
 import {appFetch} from './app-network.mjs';
 import {freshPoint,invitation,CATEGORY_NAMES,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
+import {destinationIntent} from './destination-intent.mjs';
 const COPY={
  en:{entry:'Nearby ideas',title:'A little detour together?',start:'Find nearby places',refresh:'Refresh places',stop:'Pause suggestions',close:'Close',gps:'Enable location to find real places nearby.',waiting:'Waiting for a recent GPS fix. Allow location access and try outdoors.',loading:'Looking for places that suit my personality…',empty:'No matching places were found within 2 km. Try again after moving.',failed:'Places could not load. Try again in a moment.',busy:'The place service is busy. Please try again later.',routeFailed:'A cycling route could not be found. Try another place or open BRouter.',routing:'Planning a cycling route…',route:'Plan cycling route',view:'Show route on map',clear:'Clear route',listen:'Hear suggestion',source:'Place information',privacy:'Finding places shares your location with our server, which queries an approximate area through Overpass or OpenFreeMap. Planning a route shares the start and destination with BRouter. Your full ride trail is not sent.',scope:'Within 2 km · distances below are straight-line estimates · opening now is not verified.',routeNote:'Cycling route estimate. Some sections may require walking your bike; follow signs on site. The dashed line is a proposed route, not your recorded trail.',auto:'Nearby suggestions are on for this ride. I will wait until our conversation is quiet.',more:'Open in BRouter',minutes:'min',estimated:'Estimated',preferences:{lumi:'Mori · sights, art & discoveries',mori:'Lulu · parks, gardens & a gentle pause',bori:'Popo · cafés, bakeries & food'},why:{lumi:'Something new to discover together.',mori:'A green place for an unhurried pause.',bori:'A possible stop for something tasty.'}},
  ko:{entry:'근처 제안',title:'잠깐 함께 들러볼까?',start:'근처 장소 찾기',refresh:'장소 새로 찾기',stop:'제안 잠시 끄기',close:'닫기',gps:'위치를 켜면 실제 주변 장소를 찾을 수 있어요.',waiting:'최근 GPS 신호를 기다려요. 위치를 허용하고 실외에서 다시 시도해주세요.',loading:'내 성격에 맞는 주변 장소를 찾고 있어요…',empty:'2km 안에서 맞는 장소를 찾지 못했어요. 이동한 뒤 다시 찾아보세요.',failed:'장소를 불러오지 못했어요. 잠시 후 다시 시도해주세요.',busy:'장소 서비스가 혼잡해요. 잠시 후 다시 시도해주세요.',routeFailed:'자전거 경로를 찾지 못했어요. 다른 장소를 고르거나 BRouter에서 확인해주세요.',routing:'자전거 경로를 찾고 있어요…',route:'자전거 경로 찾기',view:'지도에서 경로 보기',clear:'경로 지우기',listen:'제안 듣기',source:'장소 정보',privacy:'장소를 찾으면 서버에 위치를 보내고, 서버는 Overpass 또는 OpenFreeMap에서 대략적인 주변 지역을 조회해요. 경로를 찾으면 출발점과 목적지를 BRouter에 보내요. 전체 이동 기록은 전송하지 않아요.',scope:'2km 이내 · 아래 거리는 직선거리 · 현재 영업 여부는 확인되지 않았어요.',routeNote:'예상 자전거 경로예요. 일부 구간은 자전거를 끌어야 할 수 있으니 현장 표지를 따라주세요. 점선은 제안 경로이며 실제 이동 기록이 아니에요.',auto:'이번 여정의 근처 제안이 켜졌어요. 대화가 조용할 때 말을 걸게요.',more:'BRouter에서 열기',minutes:'분',estimated:'예상',preferences:{lumi:'모리 · 명소와 작은 발견',mori:'루루 · 공원과 정원, 느긋한 쉼',bori:'포포 · 카페와 빵집, 맛있는 곳'},why:{lumi:'함께 새로운 것을 발견할 수 있는 곳.',mori:'서두르지 않고 쉬어갈 초록 공간.',bori:'맛있는 쉬는 시간을 보낼 수 있는 곳.'}},
@@ -12,15 +13,22 @@ Object.assign(COPY.ko,{denied:'위치 권한이 차단되어 있어요. 브라�
 Object.assign(COPY.zh,{denied:'定位权限已被阻止。请在浏览器设置中允许定位，再重试。',unsupported:'当前浏览器无法定位，请在手机浏览器中打开 HTTPS 网址。',paused:'陪伴已暂停，恢复陪伴后会继续附近建议。',expired:'地点列表已过期，请刷新列表后重新规划路线。',unknownDistance:'暂无定位',voiceMuted:'请先恢复陪伴，再收听建议。',voiceBusy:'角色正在聆听或说话，请等对话安静后再试。',voiceLoading:'正在准备语音建议…',voicePlaying:'正在播放语音建议…',voiceFailed:'语音未能播放，请再次点击听听建议。',voiceBlocked:'请再次点击听听建议，允许播放声音。'});
 const distance=m=>m<1000?`${m} m`:`${(m/1000).toFixed(1)} km`;
 export class NearbyCompanion{
- constructor({getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
-  Object.assign(this,{getPoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,canSpeak,canSpeakManual,prepareSpeech,speak,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
+ constructor({getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,isActive=()=>!!doc.querySelector('.camera-fullscreen'),autoStart=false,showEntry=true,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
+  Object.assign(this,{getPoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,isActive,autoStart,showEntry,canSpeak,canSpeakManual,prepareSpeech,speak,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
   this.onClick=e=>{const b=e.target.closest?.('[data-nearby]');if(!b)return;const a=b.dataset.nearby;if(a==='open')this.open();else if(a==='close')this.dialog.close();else if(a==='start')this.enable();else if(a==='stop'){this.enabled=false;this.pendingSpeech=null;this.cancel();this.render();}else if(a==='route')void this.plan(b.dataset.place);else if(a==='listen')this.listen(b.dataset.place);else if(a==='view'&&this.route){this.dialog.close();this.onRoute(this.route);}else if(a==='clear'){this.route=null;this.selectedPlace=null;this.onClearRoute();this.render();}};
   doc.addEventListener('click',this.onClick);this.onVisibility=()=>{if(doc.hidden){this.retryInterrupted=this.state==='loading';this.cancel();}};doc.addEventListener('visibilitychange',this.onVisibility);
+  this.onGesture=()=>{if(this.autoStart&&this.isActive()&&!this.isPaused()){this.prepare();this.audioBlocked=false;}};
+  doc.addEventListener('click',this.onGesture,true);doc.addEventListener('keydown',this.onGesture);
   this.timer=setInterval(()=>this.tick(),2000);this.tick();
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.state='gps';this.onClearRoute();this.dialog?.close();}
+ reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.lastInvited=null;this.onClearRoute();this.dialog?.close();}
+ riderTurn(text){
+  const intent=destinationIntent(text);
+  if(intent==='focus'){this.riderDestination=String(text).trim().slice(0,400);this.pendingSpeech=null;}
+  else if(intent==='explore'){this.riderDestination=null;this.pendingSpeech=this.result?.places.find(p=>!this.seen.some(q=>samePlace(p,q)))||null;}
+ }
  gpsState(){return ['denied','unsupported'].includes(this.getGPSState())?this.getGPSState():'waiting';}
  changeState(state){if(this.state!==state){this.state=state;this.render();}}
  currentPlace(p){const point=this.getPoint();return p&&freshPoint(point,this.now())?{...p,distance:Math.round(metersBetween(point,p))}:null;}
@@ -34,7 +42,7 @@ export class NearbyCompanion{
   if(manual)this.prepare();
   const serial=++this.speechSerial,session=this.session;
   this.setSpeechStatus('voiceLoading');
-  const onState=state=>{if(serial!==this.speechSerial||session!==this.session)return;this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');};
+  const onState=state=>{if(serial!==this.speechSerial||session!==this.session)return;this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');if(state==='blocked'&&this.autoStart&&!manual){this.audioBlocked=true;this.blockedPlace=p;}if(state==='playing'){this.lastInvited=p;this.blockedPlace=null;}};
   try{const result=this.speak(invitation(p,this.getSoul(),this.getVoiceLanguage()),this.getVoiceLanguage(),onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
   catch{onState('failed');return false;}
   this.lastSpoken=this.now();if(!this.seen.some(q=>samePlace(p,q)))this.seen.push(p);if(this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;return true;
@@ -42,20 +50,30 @@ export class NearbyCompanion{
  listen(id){const p=this.result?.places.find(p=>p.id===id);if(p)this.say(p,true);}
  tick(){
   const session=this.getSession();if(session!==this.session){this.reset();this.session=session;}
-  const host=this.doc.querySelector('.camera-fullscreen');if(host&&!host.querySelector('[data-nearby="open"]')){const b=this.doc.createElement('button');b.type='button';b.className='nearby-entry';b.dataset.nearby='open';b.dataset.noTranslate='';host.append(b);}
+  const host=this.doc.querySelector('.camera-fullscreen');if(this.showEntry&&host&&!host.querySelector('[data-nearby="open"]')){const b=this.doc.createElement('button');b.type='button';b.className='nearby-entry';b.dataset.nearby='open';b.dataset.noTranslate='';host.append(b);}
   for(const b of this.doc.querySelectorAll('[data-nearby="open"]'))b.textContent=this.c.entry;
   if(this.language!==this.getLanguage()){this.language=this.getLanguage();this.render();}
-  if(this.doc.hidden||!host||!this.enabled)return;
+  if(this.doc.hidden||!this.isActive())return;
+  if(this.autoStart&&this.getGPSState()==='error'&&this.now()>=this.nextGPSRetry&&!this.isPaused()){
+   this.nextGPSRetry=this.now()+60000;
+   this.ensureGPS();
+  }
+  if(this.autoStart&&!this.enabled){
+   if(freshPoint(this.getPoint(),this.now())){this.enabled=true;this.prepare();}
+   else if(!this.gpsRequested&&!['denied','unsupported','paused','waiting','weak','error'].includes(this.getGPSState())){this.gpsRequested=true;this.ensureGPS();}
+  }
+  if(!this.enabled)return;
   if(this.isPaused()){if(this.controller){this.retryInterrupted=this.state==='loading';this.cancel();}this.changeState('paused');return;}
   const point=this.getPoint();if(!freshPoint(point,this.now())){if(this.controller){this.retryInterrupted=this.state==='loading';this.cancel();}this.changeState(this.gpsState());this.updateDistances();return;}
   if(['waiting','denied','unsupported','paused'].includes(this.state))this.changeState(this.result?(this.result.places.length?'ready':'empty'):'gps');
   this.updateDistances();
-  if(!this.controller&&(!this.lastPoint||this.retryInterrupted||(this.now()-this.lastSearch>300000&&(metersBetween(point,this.lastPoint)>400||this.now()-this.lastSearch>1500000))))void this.search();
-  if(this.pendingSpeech&&this.now()-this.lastSpoken>180000&&this.canSpeak()){
+  if(!this.controller&&(!this.lastPoint||this.retryInterrupted||(this.autoStart&&this.failureAt!==null&&this.now()-this.failureAt>=60000)||(this.now()-this.lastSearch>300000&&(metersBetween(point,this.lastPoint)>400||this.now()-this.lastSearch>1500000))))void this.search();
+  if(!this.audioBlocked&&this.blockedPlace){this.pendingSpeech=this.blockedPlace;this.blockedPlace=null;this.lastSpoken=-Infinity;}
+  if(this.pendingSpeech&&!this.riderDestination&&!this.audioBlocked&&this.now()-this.lastSpoken>180000&&this.canSpeak()){
    this.say(this.pendingSpeech);
   }
  }
- context(){const p=this.getPoint();return this.enabled&&!this.isPaused()&&freshPoint(p,this.now())&&this.result&&this.now()-this.lastSearch<1800000&&metersBetween(p,this.lastPoint)<400?{nearbyId:this.result.id}:{};}
+ context(){const p=this.getPoint(),intent=this.riderDestination?{riderDestination:this.riderDestination}:{};return this.enabled&&!this.isPaused()&&freshPoint(p,this.now())&&this.result&&this.now()-this.lastSearch<1800000&&metersBetween(p,this.lastPoint)<400?{...intent,nearbyId:this.result.id,invitedPlaceId:this.lastInvited?.id}:intent;}
  open(){
   if(!this.dialog){this.dialog=this.doc.createElement('dialog');this.dialog.className='nearby-dialog';this.dialog.dataset.noTranslate='';this.dialog.setAttribute('aria-label',this.c.entry);this.doc.body.append(this.dialog);this.dialog.addEventListener('click',e=>{if(e.target===this.dialog){const r=this.dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)this.dialog.close();}});}
   this.render();if(!this.dialog.open)this.dialog.showModal();
@@ -65,8 +83,8 @@ export class NearbyCompanion{
   const point=this.getPoint();if(!freshPoint(point,this.now())||this.isPaused())return;this.cancel();const serial=this.serial,soul=this.getSoul(),controller=new AbortController();this.controller=controller;this.result=null;this.pendingSpeech=null;this.retryInterrupted=false;this.state='loading';this.lastSearch=this.now();this.lastPoint={...point};this.render();
   const timer=setTimeout(()=>controller.abort(),30000);
   try{const r=await this.fetchImpl('/api/places/nearby',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({point,soul,language:this.getLanguage()}),signal:this.controller.signal});const d=await r.json();if(!r.ok)throw Error(d.error);if(serial!==this.serial||soul!==this.getSoul())return;
-   if(!Array.isArray(d.places)||d.soul!==soul)throw Error('places_unavailable');this.result=d;this.state=d.places.length?'ready':'empty';this.pendingSpeech=d.places.find(p=>!this.seen.some(q=>samePlace(p,q)))||null;
-  }catch(e){if(serial!==this.serial)return;this.state=e.message==='places_busy'?'busy':'failed';}finally{clearTimeout(timer);if(serial===this.serial){this.controller=null;this.render();}}
+   if(!Array.isArray(d.places)||d.soul!==soul)throw Error('places_unavailable');this.result=d;this.failureAt=null;this.state=d.places.length?'ready':'empty';this.pendingSpeech=d.places.find(p=>!this.seen.some(q=>samePlace(p,q)))||null;
+  }catch(e){if(serial!==this.serial)return;this.failureAt=this.now();this.state=e.message==='places_busy'?'busy':'failed';}finally{clearTimeout(timer);if(serial===this.serial){this.controller=null;this.render();}}
  }
  async plan(id){
   const point=this.getPoint(),p=this.result?.places.find(p=>p.id===id);if(!p)return;if(!freshPoint(point,this.now())){this.state=this.gpsState();this.ensureGPS();this.render();return;}
@@ -88,7 +106,7 @@ export class NearbyCompanion{
   this.dialog.setAttribute('aria-label',c.entry);this.dialog.querySelector('.nearby-scroll').scrollTop=scroll;
   if(focused?.nearby){const target=[...this.dialog.querySelectorAll('[data-nearby]')].find(b=>b.dataset.nearby===focused.nearby&&b.dataset.place===focused.place&&!b.disabled);(target||this.dialog.querySelector('[data-nearby="close"]')).focus({preventScroll:true});}
  }
- destroy(){this.speechSerial++;this.cancel();clearInterval(this.timer);this.doc.removeEventListener('click',this.onClick);this.doc.removeEventListener('visibilitychange',this.onVisibility);this.dialog?.remove();}
+ destroy(){this.speechSerial++;this.cancel();clearInterval(this.timer);this.doc.removeEventListener('click',this.onClick);this.doc.removeEventListener('visibilitychange',this.onVisibility);this.doc.removeEventListener('click',this.onGesture,true);this.doc.removeEventListener('keydown',this.onGesture);this.dialog?.remove();}
 }
 const routePaintVersion=new WeakMap();
 export function paintSuggestedRoute(map,route,{fit=false}={}){

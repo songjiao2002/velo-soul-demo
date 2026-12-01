@@ -21,4 +21,4 @@ import {placeFallback as livePlaceFallback} from './seoul-places.mjs';
 import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} from './weather-core.mjs';
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
-import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} from './nearby-ui.mjs';
+import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';

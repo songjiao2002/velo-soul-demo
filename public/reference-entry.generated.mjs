@@ -21,7 +21,7 @@ import {placeFallback as livePlaceFallback} from './seoul-places.mjs';
 import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} from './weather-core.mjs';
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
-import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} from './nearby-ui.mjs';
+import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
 (() => {
   var ir = Object.defineProperty;
   var yt = (i, e) => () => (i && (e = i(i = 0)), e);
@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile92";
+  var se = "20261202-mobile93";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile92").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile93").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4692,34 +4692,31 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
   };
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
-const referenceCameraSurface=Jo;
-Jo=function(...args){const labels=Zi[S()]||Zi.en;return referenceCameraSurface(...args)+`<div class="nearby-view-toggle" role="group" aria-label="${labels.title}" data-no-translate><button type="button" data-scene-mode="camera" aria-pressed="true">${labels.camera}</button><button type="button" data-scene-mode="map" aria-pressed="false">${labels.map}</button></div>`+Xs(S());};
 const referenceRideContext=qn;
 qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
+const referenceRiderTurn=Po;
+Po=function(turn){liveNearby?.riderTurn(turn.user);return referenceRiderTurn(turn);};
 const referenceCatalogInvitation=yl;
 yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
 window.addEventListener('velo:ready',()=>{
- let paintedMap=null,paintedRoute=null,fitRoute=false;
- const paint=()=>{
-  const map=Ue.map?.map,route=liveNearby?.route;
-  if(!map||Ue.mode!=='map'||!map.isStyleLoaded?.())return;
-  if(map!==paintedMap||route!==paintedRoute||fitRoute){
-   if(route)Ue.map.manualBrowse=true;
-   livePaintRoute(map,route,{fit:fitRoute});paintedMap=map;paintedRoute=route;fitRoute=false;
-  }
- };
  liveNearby=new LiveNearby({
   getPoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
-  getSession:()=>`${P}:${D}:${y?.id||''}`,ensureGPS:()=>{if(de===null)It();},getGPSState:()=>pe,isPaused:()=>cameraPaused||!Z,
+  getSession:()=>['welcome','camera','ride'].includes(D)?P:null,ensureGPS:()=>{if(de===null)It();},getGPSState:()=>pe,isPaused:()=>cameraPaused||!Z,
+  autoStart:true,showEntry:false,isActive:()=>['welcome','camera','ride'].includes(D),
   canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&(!M?.active||!me.openingPending())&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
   canSpeakManual:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||!M.isBusy()),
-  prepareSpeech:()=>ue.prepare(),speak:(line,language,onState)=>ze(line,language,P,onState),
-  onRoute:()=>{fitRoute=true;Ue.switch(document.querySelector('.camera-fullscreen'),'map');paint();},
-  onClearRoute:()=>{fitRoute=false;livePaintRoute(Ue.map?.map,null);paintedRoute=null;}
+  prepareSpeech:()=>ue.prepare(),speak:(line,language,onState)=>ze(line,language,P,onState)
  });
- const timer=setInterval(paint,500);
- document.addEventListener('velo:screen',()=>liveNearby.tick());
- window.addEventListener('pagehide',()=>{clearInterval(timer);liveNearby.destroy();},{once:true});
+ document.addEventListener('velo:screen',()=>{
+  // The screen renderer releases its previous GPS watch. Keep the encounter's
+  // spoken places and destination, then reconnect from the new screen.
+  if(liveNearby.isActive()&&pe==='off'){
+   liveNearby.gpsRequested=false;
+   liveNearby.enabled=false;
+  }
+  liveNearby.tick();
+ });
+ window.addEventListener('pagehide',()=>liveNearby.destroy(),{once:true});
 },{once:true});
 // The imported source retains its layout, rendering, navigation and interactions.
 // Camera and microphone must use the same pending Android permission queue.
@@ -4821,7 +4818,7 @@ kl=function(state){
 };
 const rideTextFallbackStates=new Set(['denied','unsupported','failed','network','audio_retry','start_timeout','audio_capture','not_configured','provider_auth','daily_limit','provider_quota','rate_limited','service_busy','provider_unavailable']);
 wt=class extends LiveConversation {
- constructor(options={}){super({...options,primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}});}
+ constructor(options={}){super({...options,onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}});}
 };
 Ds=liveIntroduction;Kt=liveIntroClip;
 Mi=(text,language='auto')=>liveReplyLanguage(text,language,P);

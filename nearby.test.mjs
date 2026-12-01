@@ -6,6 +6,7 @@ import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
 import {createChatService} from './chat-service.mjs';
 import {nearbyTiles,mapPlace,createMapPlaceLookup} from './map-places.mjs';
+import {destinationIntent} from './public/destination-intent.mjs';
 const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
 const fixture={elements:[
  {type:'node',id:1,lat:37.545,lon:127.040,tags:{name:'Test Museum','name:ko':'시험 박물관',tourism:'museum'}},
@@ -84,6 +85,55 @@ test('search opt-in and manual replay prepare browser audio synchronously before
 });
 test('automatic suggestions wait for quiet, deduplicate and stop with stale GPS',async t=>{
  const a=companion(async()=>Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.tick();assert.equal(a.spoken.length,0);a.allow();a.c.tick();assert.equal(a.spoken.length,1);a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyId,'test-search');a.now(time+31000);a.c.tick();assert.deepEqual(a.c.context(),{});
+});
+
+test('automatic mode requests GPS once, waits for permission, and needs no nearby UI or start action',async t=>{
+ let gps=null,permission='off',requests=0,active=false;
+ const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false,isActive:()=>active,getPoint:()=>gps,getGPSState:()=>permission,ensureGPS:()=>{requests++;permission='waiting';},canSpeak:()=>true});t.after(()=>a.c.destroy());
+ a.c.tick();assert.equal(requests,0);active=true;a.c.tick();a.c.tick();assert.equal(requests,1);assert.equal(a.calls,0);
+ permission='denied';a.c.tick();assert.equal(requests,1);assert.equal(a.calls,0);
+ permission='connected';gps=point;a.c.tick();await flush();a.c.tick();assert.equal(a.calls,1);assert.equal(a.c.enabled,true);assert.equal(a.spoken.length,1);assert.equal(a.c.dialog,undefined);
+ active=false;a.c.tick();assert.equal(a.spoken.length,1);
+});
+
+test('all three characters automatically select their own place category after GPS connects',async t=>{
+ for(const [soul,kind] of [['lumi','museum'],['mori','garden'],['bori','cafe']]){
+  const a=companion(async()=>Response.json({id:'auto',soul,places:rankPlaces(parsePlaces(fixture),point,soul)}),{autoStart:true,showEntry:false,getSoul:()=>soul,getSession:()=>soul,canSpeak:()=>true});t.after(()=>a.c.destroy());
+  await flush();a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.seen[0].kind,kind);
+ }
+});
+
+test('automatic playback blocked by the browser waits for an existing UI gesture before retrying',async t=>{
+ let count=0;const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false,canSpeak:()=>true,speak:(line,lang,state)=>{count++;state(count===1?'blocked':'playing');}});t.after(()=>a.c.destroy());
+ await flush();a.c.tick();a.c.tick();assert.equal(count,1);a.c.onGesture();a.c.tick();assert.equal(count,2);assert.equal(a.c.lastInvited.id,'node/3');a.c.tick();assert.equal(count,2);
+});
+
+test('an automatic session retries a failed GPS watch with backoff and respects a later denial',async t=>{
+ let point=null,gpsState='error',requests=0;
+ const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:[]}),{autoStart:true,showEntry:false,getPoint:()=>point,getGPSState:()=>gpsState,ensureGPS:()=>{requests++;}});t.after(()=>a.c.destroy());
+ a.c.tick();assert.equal(requests,1);a.now(time+60001);a.c.tick();assert.equal(requests,2);
+ gpsState='denied';a.now(time+120002);a.c.tick();assert.equal(requests,2);assert.equal(a.calls,0);
+});
+
+test('automatic lookup retries a provider outage with backoff and recovers without a button',async t=>{
+ let n=0;const a=companion(async()=>++n===1?new Response('{}',{status:503}):Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false});t.after(()=>a.c.destroy());
+ await flush();a.c.tick();assert.equal(n,1);a.now(time+60001);a.gps({...point,time:time+60001});a.c.tick();await flush();assert.equal(n,2);assert.equal(a.c.state,'ready');
+});
+
+test('rider destinations suspend competing invitations through refreshes and resume only for alternatives',async t=>{
+ for(const text of ['I want to go to Seoul Forest.','我想去首尔森林。','서울숲에 가고 싶어.','Take me there.'])assert.equal(destinationIntent(text),'focus');
+ for(const text of ['Is there a cafe nearby?','附近有什么咖啡馆？','근처에 카페 있어?'])assert.equal(destinationIntent(text),null);
+ const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false,canSpeak:()=>true});t.after(()=>a.c.destroy());await flush();
+ a.c.riderTurn('I want to go to Seoul Forest.');a.c.tick();assert.equal(a.spoken.length,0);await a.c.search();a.c.tick();assert.equal(a.spoken.length,0);assert.equal(a.c.context().riderDestination,'I want to go to Seoul Forest.');
+ a.c.riderTurn('Suggest somewhere else.');a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.riderDestination,null);
+});
+
+test('named destinations outrank personality and nearby candidates in text and voice prompts',async()=>{
+ let prompt;const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[{id:'known',name:'Test Cafe',kind:'cafe'}]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'Seoul Forest. I cannot confirm its location from these nearby cafes.'}}]});}});
+ for(const soul of ['lumi','mori','bori'])for(const voice of [false,true]){
+  await service.reply({soul,voice,language:'en',messages:[{role:'user',content:'I want to go to Seoul Forest, not a cafe.'}],context:{riderDestination:'I want to go to Seoul Forest.',invitedPlaceId:'forged'}});
+  assert.match(prompt,/RIDER DESTINATION PRIORITY/);assert.match(prompt,/Never replace it with another nearby place/);assert.match(prompt,/Earlier rider destination statement/);assert.doesNotMatch(prompt,/Last verified invitation/);
+ }
 });
 test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{
  let finish;const a=companion(async url=>url.endsWith('/route')?new Promise(r=>finish=r):Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();const job=a.c.plan('node/3');a.c.reset();finish(Response.json(parseRoute(routeFixture(),point,{lat:37.547,lon:127.042})));await job;assert.equal(a.c.route,null);

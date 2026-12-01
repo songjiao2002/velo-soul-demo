@@ -1,6 +1,6 @@
 # VELO SOUL
 
-Web update **20261202-mobile92** improves opt-in personality-based nearby places, spoken invitations and BRouter cycling-route previews. GPS recovery restores suggestions, nearby refreshes preserve the selected route, repeated map entries are merged, and manual invitations initialize audio on the first tap and report playback problems. Open **Nearby ideas / 근처 제안 / 附近建议** on the companion camera screen. See [data flow, location disclosure and provider limits](docs/NEARBY_PLACES.md). This supersedes the older nearby-search simulation notes below; nearby bicycle solicitation remains a concept. The installed Android package is unchanged.
+Web update **20261202-mobile93** starts personality-based nearby invitations after a bicycle QR opens and the rider grants location access. The original encounter and camera screens use the existing voice and GPS controls. A rider's stated destination takes priority over unsolicited detours. See [nearby suggestions and location use](docs/NEARBY_PLACES.md).
 
 Character release: **20261025-panda17b**. Existing printed QR links open the same public bicycle entrances. Mori, Popo and Lulu now use
 rotatable 3D geometry with two-band cel shading and warm illustrated outlines.
