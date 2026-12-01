@@ -149,6 +149,12 @@ test('text and voice receive a free in-character pick from verified candidates e
   assert.match(prompt,/地图条目只有名字|지도에서 확인한 것은|The map supplies names/);assert.match(prompt,/YOUR pick now/);assert.match(prompt,/Test Cafe/);assert.match(prompt,/Seoul Forest/);assert.doesNotMatch(prompt,/Declined Cafe|Last verified invitation/);
  }
 });
+test('a mapped invitation is checked before any generated sensory claim reaches voice or chat',async()=>{
+ const place=rankPlaces(parsePlaces(fixture),point,'bori')[0],frames=[];
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[place]}),fetchImpl:async()=>Response.json({choices:[{message:{content:'我刚路过 Test Cafe 时闻到了他们家的拿铁。我们去那里吧。'}}]})});
+ const result=await service.reply({soul:'bori',language:'zh',voice:true,context:{nearbyId:'00000000-0000-0000-0000-000000000002',riderDestination:'首尔森林'},messages:[{role:'user',content:'我们去哪里？'}]},{onDelta:part=>frames.push(part)});
+ assert.match(result.reply,/Test Cafe/);assert.match(result.reply,/要不要/);assert.doesNotMatch(result.reply,/闻到|拿铁/);assert.equal(frames.join(''),result.reply);
+});
 test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{
  let finish;const a=companion(async url=>url.endsWith('/route')?new Promise(r=>finish=r):Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();const job=a.c.plan('node/3');a.c.reset();finish(Response.json(parseRoute(routeFixture(),point,{lat:37.547,lon:127.042})));await job;assert.equal(a.c.route,null);
  const handlers=[],sources=new Map();let fit=0;const map={getStyle:()=>({}),isStyleLoaded:()=>false,once:(_,fn)=>handlers.push(fn),getSource:id=>sources.get(id),addSource:(id,source)=>sources.set(id,{...source,setData(data){this.data=data;}}),addLayer(){},fitBounds(){fit++;}};

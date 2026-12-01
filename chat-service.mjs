@@ -16,7 +16,8 @@ import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
-import {DESTINATION_GUIDANCE,asksForPlaceChoice} from './public/destination-intent.mjs';
+import {invitation} from './public/nearby-core.mjs';
+import {DESTINATION_GUIDANCE,asksForPlaceChoice,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
 import {validateLocationContext,describeLocation} from './public/sensor-context.mjs';
@@ -180,6 +181,15 @@ const placeFactsCopy={
  ko:'지도에서 확인한 것은 장소 이름, 분류, 직선거리뿐이다. 지도 이름을 그대로 말하고 내가 뭘 하고 싶은지 한마디로 덧붙인다. 메뉴, 평판, 나무, 작품 모습, 날씨나 가는 길을 보았다고 꾸미지 않는다. 목적지가 있어도 다른 곳에 먼저 들르자고 가볍게 제안할 수 있다. 수락하면 중간에 들르고, 거절하면 원래 목적지로 간다.',
  en:'The map supplies names, categories and straight-line distances only. Keep the map name. Make the reason a first-person wish: curiosity, a quiet break, or a craving for a coffee. You have no observation of the place or route. Do not invent signature drinks, reviews, sights, smells, trees, art details, weather or travel time. With a final goal you may offer a different stop first. On yes it is a stopover; on no carry on to the original goal.'
 };
+function groundedPlaceReply(reply, payload, places){
+  // A character may imagine how a visit might feel. Catch claims of actual
+  // observation or venue-specific offerings that a map label cannot support.
+  const unsupported=/闻到|聞到|我[刚瞅看]见|刚路过|听说|招牌(?:饮品|咖啡|甜点)|他们家(?:的|有)|能遇见小鹿|i (?:just )?(?:smell(?:ed)?|saw)|their (?:signature|famous)|known for (?:their|its)|(?:냄새|향)[가이]?\s*(?:나더라|났어|났는데)|방금.{0,12}(?:봤어|지나)|시그니처 (?:메뉴|라테|라떼)/iu;
+  if(!unsupported.test(reply))return reply;
+  const mentioned=places.find(place=>[place.name,...Object.values(place.names||{})].some(name=>name&&reply.toLowerCase().includes(name.toLowerCase())));
+  return invitation(mentioned||places[0],payload.soul,payload.language,Boolean(payload.riderDestination||destinationIntent(payload.messages.at(-1).content)==='focus'));
+}
+
 export function validateVision(body){
  const parsed=validateChat({soul:body?.soul,language:body?.language,context:body?.context,messages:[{role:'user',content:'Observe this camera frame.'}]});
  return {...parsed,image:validateImage(body?.image),location:validateLocationContext(body?.context?.location)};
@@ -580,13 +590,23 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;
         const remember=()=>{if(turnId&&!remembered){rememberTurnTone(turnId,payload);remembered=true;}};
-        if(onDelta&&!vision)requestBody.stream=true;
+        const lastLine=payload.messages.at(-1).content;
+        const choiceRequested=asksForPlaceChoice(lastLine);
+        const checkPlaceReply=Boolean(!vision&&!payload.event&&!payload.image&&availableStops?.places.length&&
+          (choiceRequested||destinationIntent(lastLine)==='focus')&&
+          detourPreference(lastLine)!=='direct'&&(!payload.directRide||choiceRequested)&&
+          !/\bnot\b|don't|do not|不想|不去|不要|不绕|别去|싫|말고|안 갈/iu.test(lastLine));
+        // For these short invitations, check the complete sentence before any
+        // fragment can reach the text stream or speech synthesis.
+        if(onDelta&&!vision&&!checkPlaceReply)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
-        const data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:forward&&!vision?response=>readProviderChat(response,forward,qwenFailure):undefined}),choice=data?.choices?.[0],reply=choice?.message?.content;
+        const data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:forward&&!vision&&!checkPlaceReply?response=>readProviderChat(response,forward,qwenFailure):undefined}),choice=data?.choices?.[0],reply=choice?.message?.content;
         if(typeof reply!=='string'||!reply.trim())throw new ChatError('invalid_response',502);
         if(vision)return parseObservation(reply,payload.soul,model);
+        const spoken=checkPlaceReply?groundedPlaceReply(reply,payload,availableStops.places):reply;
+        if(checkPlaceReply&&forward)await forward(spoken);
         remember();
-        return {reply:reply.trim(),soul:payload.soul,provider:'Qwen',model,truncated:choice.finish_reason==='length'};
+        return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model,truncated:choice.finish_reason==='length'};
       }finally{if(claim)activeTurns.delete(claim);}
 
     }
