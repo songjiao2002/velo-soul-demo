@@ -5,6 +5,7 @@ import {freshPoint,rankPlaces,invitation} from './public/nearby-core.mjs';
 import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
 import {createChatService} from './chat-service.mjs';
+import {nearbyTiles,mapPlace,createMapPlaceLookup} from './map-places.mjs';
 const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
 const fixture={elements:[
  {type:'node',id:1,lat:37.545,lon:127.040,tags:{name:'Test Museum','name:ko':'시험 박물관',tourism:'museum'}},
@@ -62,4 +63,19 @@ test('chat receives only server-verified candidate data, including ordinary voic
  const nearby=createNearbyService({now:()=>time,fetchImpl:async()=>Response.json(fixture)}),result=await nearby.search({point,soul:'bori'});let prompt;
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},now:()=>time,getNearby:(...args)=>nearby.resolve(...args),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'We could try Test Cafe.'}}]});}});
  for(const voice of [false,true]){await service.reply({soul:'bori',language:'en',voice,messages:[{role:'user',content:'Is there a cafe nearby?'}],context:{nearbyId:result.id,places:[{name:'Forged Shop'}]}});assert.match(prompt,/SERVER-VERIFIED NEARBY PLACES/);assert.match(prompt,/Test Cafe/);assert.doesNotMatch(prompt,/Forged Shop/);}
+});
+test('real-map fallback is coalesced, remains personality-specific and does not block cycling routes',async()=>{
+ let fallback=0,upstream=0;const service=createNearbyService({now:()=>time,tileLookup:async()=>{fallback++;return parsePlaces(fixture);},fetchImpl:async url=>{upstream++;return String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503});}});
+ const [food,relaxed]=await Promise.all(['bori','mori'].map(soul=>service.search({point,soul})));assert.equal(fallback,1);assert.equal(upstream,1);assert.equal(food.provider,'OpenFreeMap');assert.equal(food.places[0].kind,'cafe');assert.equal(relaxed.places[0].kind,'garden');
+ const route=await service.route({point,searchId:food.id,placeId:food.places[0].id});assert.equal(route.distance,900);assert.equal(upstream,2);
+});
+test('fallback map locations are bounded and unrelated or malformed POIs stay excluded',()=>{
+ for(const lat of [-84,-37,0,37,84])for(const lon of [-179.999,0,179.999]){const tiles=nearbyTiles({lat,lon});assert.ok(tiles.length>0&&tiles.length<=25);assert.ok(tiles.every(t=>t.x>=0&&t.x<2**t.z&&t.y>=0&&t.y<2**t.z));}
+ const feature={id:123,type:1,properties:{name:'Test Gallery',subclass:'art_gallery','name:ko':'시험 전시관'},toGeoJSON:()=>({geometry:{type:'Point',coordinates:[127.04,37.544]}})};
+ assert.equal(mapPlace(feature,{z:14,x:1,y:1}).kind,'gallery');assert.equal(mapPlace({...feature,properties:{name:'Hospital',subclass:'clinic'}},{z:14,x:1,y:1}),null);assert.equal(mapPlace({...feature,type:3},{z:14,x:1,y:1}),null);
+});
+test('map fallback caches decoded tiles and rejects metadata pointing outside its provider',async()=>{
+ let count=0;const lookup=createMapPlaceLookup({now:()=>time,fetchImpl:async url=>{count++;return url.endsWith('/planet')?Response.json({tiles:['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf']}):new Response(new Uint8Array([0]));},decode:()=>parsePlaces(fixture)});
+ assert.equal((await lookup(point)).length,3);const first=count;await lookup(point);assert.equal(count,first);
+ const unsafe=createMapPlaceLookup({fetchImpl:async()=>Response.json({tiles:['https://untrusted.test/{z}/{x}/{y}.pbf']})});await assert.rejects(unsafe(point),/invalid_map_source/);
 });

@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261201-mobile90";
+  var se = "20261201-mobile91";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261201-mobile90").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261201-mobile91").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

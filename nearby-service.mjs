@@ -28,12 +28,12 @@ async function jsonResponse(response,limit){
  if(!response.ok)throw new NearbyError([429,502,503,504].includes(response.status)?'places_busy':'places_unavailable',response.status===429?429:502);
  let size=0;const chunks=[];for await(const chunk of response.body){size+=chunk.length;if(size>limit)throw new NearbyError('response_too_large');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.env,timeoutMs=25000}={}){
+export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.env,timeoutMs=25000,tileLookup=null}={}){
  const cells=new Map(),searches=new Map(),pending=new Map();let active=0,day=-1,queries=0,routes=0,blockedUntil=0;
  const trim=()=>{for(const cache of [searches,cells])for(const [k,v]of cache)if(now()-v.at>1800000)cache.delete(k);while(cells.size>80)cells.delete(cells.keys().next().value);};
  const cleanup=setInterval(trim,60000);cleanup.unref?.();
- function claim(route=false){const d=Math.floor(now()/86400000);if(d!==day){day=d;queries=routes=0;}if(active>=2||now()<blockedUntil||(route?routes>=100:queries>=80))throw new NearbyError('places_busy',429);active++;if(route)routes++;else queries++;}
- async function request(url,options,limit){try{return await jsonResponse(await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{'User-Agent':'VeloSoulDemo/1.0 (+https://github.com/songjiao2002/velo-soul-demo)','Accept':'application/json',...options?.headers}}),limit);}catch(e){if(e.code==='places_busy')blockedUntil=now()+60000;throw e instanceof NearbyError?e:new NearbyError(e.name==='TimeoutError'?'places_timeout':'places_unavailable');}finally{active--;}}
+ function claim(route=false){const d=Math.floor(now()/86400000);if(d!==day){day=d;queries=routes=0;}if(active>=2||(!route&&!tileLookup&&now()<blockedUntil)||(route?routes>=100:queries>=80))throw new NearbyError('places_busy',429);active++;if(route)routes++;else queries++;}
+ async function request(url,options,limit,timeout=timeoutMs){try{return await jsonResponse(await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(timeout),headers:{'User-Agent':'VeloSoulDemo/1.0 (+https://github.com/songjiao2002/velo-soul-demo)','Accept':'application/json',...options?.headers}}),limit);}catch(e){if(e.code==='places_busy')blockedUntil=now()+60000;throw e instanceof NearbyError?e:new NearbyError(e.name==='TimeoutError'?'places_timeout':'places_unavailable');}}
  return {
   resolve(id,soul,language='en'){
    const s=searches.get(id);if(!s||now()-s.at>1800000||s.soul!==soul)return null;return {places:rankPlaces(s.places,s.point,soul,language),at:s.at};
@@ -47,18 +47,21 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
    if(!cached||now()-cached.at>1800000){
     let job=pending.get(key);
     if(!job){claim();const query=`[out:json][timeout:20][maxsize:8388608];(nwr(around:2300,${lat},${lon})[tourism~"^(museum|gallery|attraction|artwork|viewpoint)$"];nwr(around:2300,${lat},${lon})[leisure~"^(park|garden|nature_reserve)$"];nwr(around:2300,${lat},${lon})[amenity~"^(cafe|restaurant|ice_cream|food_court)$"];nwr(around:2300,${lat},${lon})[shop=bakery];nwr(around:2300,${lat},${lon})[historic];);out center tags;`;
-     job=request(env.OVERPASS_URL||'https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}).toString()},4000000).then(data=>{const c={at:now(),places:parsePlaces(data)};cells.set(key,c);return c;}).finally(()=>pending.delete(key));pending.set(key,job);
+     job=(async()=>{let places,provider='Overpass';try{if(now()<blockedUntil)throw new NearbyError('places_busy',429);places=parsePlaces(await request(env.OVERPASS_URL||'https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}).toString()},4000000,tileLookup?Math.min(timeoutMs,5500):timeoutMs));}
+      catch(error){if(!tileLookup)throw error;blockedUntil=now()+300000;try{places=await tileLookup({lat,lon});provider='OpenFreeMap';}catch{throw new NearbyError('places_unavailable');}}
+      const c={at:now(),places,provider};cells.set(key,c);return c;
+     })().finally(()=>{active--;pending.delete(key);});pending.set(key,job);
     }
     cached=await job;
    }
    const id=randomUUID(),places=rankPlaces(cached.places,p,soul,language);searches.set(id,{point:{lat:p.lat,lon:p.lon},soul,places:cached.places,at:now()});while(searches.size>300)searches.delete(searches.keys().next().value);
-   return {id,soul,places,fetchedAt:cached.at,provider:'OpenStreetMap',radius:2000};
+   return {id,soul,places,fetchedAt:cached.at,provider:cached.provider,radius:2000};
   },
   async route(body){
    const p=body?.point,s=searches.get(body?.searchId),to=s&&rankPlaces(s.places,s.point,s.soul).find(p=>p.id===body.placeId);
    if(!freshPoint(p,now())||!to||now()-s.at>1800000||metersBetween(p,to)>5000)throw new NearbyError('search_again',400);
    const url=new URL(env.BROUTER_URL||'https://brouter.de/brouter');url.search=new URLSearchParams({lonlats:`${p.lon.toFixed(5)},${p.lat.toFixed(5)}|${to.lon.toFixed(5)},${to.lat.toFixed(5)}`,profile:'trekking',alternativeidx:'0',format:'geojson'});claim(true);
-   try{return {...parseRoute(await request(url,{},2000000),p,to),destination:{id:to.id,name:to.name,lat:to.lat,lon:to.lon},from:{lat:p.lat,lon:p.lon},at:now()};}catch(e){if(e.code==='places_busy')throw e;throw new NearbyError('route_unavailable');}
+   try{return {...parseRoute(await request(url,{},2000000),p,to),destination:{id:to.id,name:to.name,lat:to.lat,lon:to.lon},from:{lat:p.lat,lon:p.lon},at:now()};}catch(e){if(e.code==='places_busy')throw e;throw new NearbyError('route_unavailable');}finally{active--;}
   }
  };
 }

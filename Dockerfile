@@ -2,7 +2,7 @@ FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY --chown=node:node qr-images.mjs native-origin.mjs asr-realtime.mjs scribe-realtime.mjs server.mjs static-assets.mjs chat-service.mjs first-speech.mjs diary-service.mjs diary-closing.mjs speech-stream.mjs weather-service.mjs nearby-service.mjs qr-cache.mjs bike-memory.mjs bike-reviews.mjs start.mjs ./
+COPY --chown=node:node qr-images.mjs native-origin.mjs asr-realtime.mjs scribe-realtime.mjs server.mjs static-assets.mjs chat-service.mjs first-speech.mjs diary-service.mjs diary-closing.mjs speech-stream.mjs weather-service.mjs nearby-service.mjs map-places.mjs qr-cache.mjs bike-memory.mjs bike-reviews.mjs start.mjs ./
 COPY --chown=node:node skills ./skills
 COPY --chown=node:node voice-delivery.mjs character-reactions.mjs qwen-transport.mjs scribe-transport.mjs recognition-drafts.mjs asr-preview.mjs ./
 COPY --chown=node:node assets/character-reactions ./assets/character-reactions

@@ -15,6 +15,7 @@ import {QrCache} from './qr-cache.mjs';
 import { createChatHandler } from './chat-service.mjs';
 import {createWeatherService,createWeatherHandler} from './weather-service.mjs';
 import {createNearbyService,createNearbyHandler} from './nearby-service.mjs';
+import {createMapPlaceLookup} from './map-places.mjs';
 import {loadAssetManifest,preferredEncoding,matchesETag} from './static-assets.mjs';
 
 // .env is local-only and excluded from Git/Docker; Railway injects environment variables.
@@ -22,7 +23,7 @@ const envPath=fileURLToPath(new URL('./.env',import.meta.url));
 if(existsSync(envPath))process.loadEnvFile(envPath);
 const weatherService=createWeatherService();
 const handleWeather=createWeatherHandler(weatherService);
-const nearbyService=createNearbyService();
+const nearbyService=createNearbyService({tileLookup:createMapPlaceLookup()});
 const handleNearby=createNearbyHandler(nearbyService);
 const bikeMemories=openBikeMemory();
 const handleMemory=createMemoryHandler(bikeMemories);
