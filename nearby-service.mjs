@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {allowedRequestOrigin} from './native-origin.mjs';
-import {freshPoint,rankPlaces,INTERESTS} from './public/nearby-core.mjs';
+import {freshPoint,rankPlaces,placeName,INTERESTS} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 export class NearbyError extends Error{constructor(code,status=502){super(code);this.code=code;this.status=status;}}
 const clean=s=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160):'';
@@ -36,7 +36,7 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
  async function request(url,options,limit,timeout=timeoutMs){try{return await jsonResponse(await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(timeout),headers:{'User-Agent':'VeloSoulDemo/1.0 (+https://github.com/songjiao2002/velo-soul-demo)','Accept':'application/json',...options?.headers}}),limit);}catch(e){if(e.code==='places_busy')blockedUntil=now()+60000;throw e instanceof NearbyError?e:new NearbyError(e.name==='TimeoutError'?'places_timeout':'places_unavailable');}}
  return {
   resolve(id,soul,language='en'){
-   const s=searches.get(id);if(!s||now()-s.at>1800000||s.soul!==soul)return null;return {places:rankPlaces(s.places,s.point,soul,language),at:s.at};
+   const s=searches.get(id);if(!s||now()-s.at>1800000||s.soul!==soul)return null;return {places:s.candidates.map(p=>({...p,name:placeName(p,language)})),at:s.at};
   },
   async search(body){
    const p=body?.point,soul=body?.soul,language=['en','ko','zh'].includes(body?.language)?body.language:'en';
@@ -54,11 +54,11 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
     }
     cached=await job;
    }
-   const id=randomUUID(),places=rankPlaces(cached.places,p,soul,language);searches.set(id,{point:{lat:p.lat,lon:p.lon},soul,places:cached.places,at:now()});while(searches.size>300)searches.delete(searches.keys().next().value);
+   const id=randomUUID(),places=rankPlaces(cached.places,p,soul,language);searches.set(id,{soul,candidates:places,at:now()});while(searches.size>300)searches.delete(searches.keys().next().value);
    return {id,soul,places,fetchedAt:cached.at,provider:cached.provider,radius:2000};
   },
   async route(body){
-   const p=body?.point,s=searches.get(body?.searchId),to=s&&rankPlaces(s.places,s.point,s.soul).find(p=>p.id===body.placeId);
+   const p=body?.point,s=searches.get(body?.searchId),to=s?.candidates.find(p=>p.id===body.placeId);
    if(!freshPoint(p,now())||!to||now()-s.at>1800000||metersBetween(p,to)>5000)throw new NearbyError('search_again',400);
    const url=new URL(env.BROUTER_URL||'https://brouter.de/brouter');url.search=new URLSearchParams({lonlats:`${p.lon.toFixed(5)},${p.lat.toFixed(5)}|${to.lon.toFixed(5)},${to.lat.toFixed(5)}`,profile:'trekking',alternativeidx:'0',format:'geojson'});claim(true);
    try{return {...parseRoute(await request(url,{},2000000),p,to),destination:{id:to.id,name:to.name,lat:to.lat,lon:to.lon},from:{lat:p.lat,lon:p.lon},at:now()};}catch(e){if(e.code==='places_busy')throw e;throw new NearbyError('route_unavailable');}finally{active--;}

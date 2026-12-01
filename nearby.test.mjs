@@ -42,14 +42,45 @@ test('nearby endpoints enforce origin, methods and bounded request bodies',async
  const post=(body,origin=base)=>fetch(base+'/api/places/nearby',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});
  assert.equal((await fetch(base+'/api/places/nearby')).status,405);assert.equal((await post({},'https://elsewhere.test')).status,403);assert.equal((await post({padding:'x'.repeat(2050)})).status,413);assert.equal(calls,0);assert.equal((await post({point,soul:'bori'})).status,200);assert.equal(calls,1);
 });
-function companion(fetchImpl){
+function companion(fetchImpl,options={}){
  let soul='bori',now=time,gps=point,allow=false,calls=0;const spoken=[];
  const doc={hidden:false,addEventListener(){},removeEventListener(){},querySelector(){return {querySelector:()=>true};},querySelectorAll(){return [];}};
- const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:line=>spoken.push(line),fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
+ const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:line=>spoken.push(line),...options,fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
  return {c,spoken,get calls(){return calls;},soul:value=>soul=value,gps:value=>gps=value,allow:()=>allow=true,now:value=>now=value};
 }
 test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
  let finish,signal;const a=companion((_,options)=>{signal=options.signal;return new Promise(r=>finish=r);});t.after(()=>a.c.destroy());a.c.tick();assert.equal(a.calls,0);a.gps(null);a.c.enable();assert.equal(a.calls,0);a.gps(point);a.c.tick();assert.equal(a.calls,1);a.soul('mori');a.c.tick();assert.equal(signal.aborted,true);finish(Response.json({id:'old',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));await flush();assert.equal(a.c.result,null);assert.deepEqual(a.c.context(),{});
+});
+test('GPS recovery restores results and refresh keeps an explicitly selected route',async t=>{
+ const data={id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};const a=companion(async()=>Response.json(data));t.after(()=>a.c.destroy());a.c.enable();await flush();
+ const route=parseRoute(routeFixture(),point,{lat:37.547,lon:127.042});a.c.route=route;a.c.selectedPlace=data.places[0];a.gps(null);a.c.tick();assert.equal(a.c.state,'waiting');a.gps(point);a.c.tick();assert.equal(a.c.state,'ready');assert.equal(a.calls,1);
+ await a.c.search();assert.equal(a.c.route,route);assert.equal(a.c.selectedPlace.id,'node/3');
+ a.now(time+1500001);a.gps({...point,time:time+1500001});a.c.tick();await flush();assert.equal(a.calls,3,'stationary sessions refresh before references expire');assert.equal(a.c.route,route);
+});
+test('paused or hidden sessions cancel search and resume interrupted work only once',async t=>{
+ let finish,paused=false;const a=companion(()=>new Promise(r=>finish=r),{isPaused:()=>paused});t.after(()=>a.c.destroy());a.c.enable();paused=true;a.c.tick();assert.equal(a.c.state,'paused');finish(Response.json({id:'old',soul:'bori',places:[]}));await flush();assert.equal(a.c.result,null);
+ paused=false;a.c.tick();assert.equal(a.calls,2);finish(Response.json({id:'new',soul:'bori',places:[]}));await flush();a.c.tick();assert.equal(a.calls,2);assert.equal(a.c.state,'empty');
+ const job=a.c.search();a.c.doc.hidden=true;a.c.onVisibility();finish(Response.json({id:'hidden',soul:'bori',places:[]}));await job;a.c.doc.hidden=false;a.c.tick();assert.equal(a.calls,4);finish(Response.json({id:'restored',soul:'bori',places:[]}));await flush();
+});
+test('manual speech uses current distance, reports playback failures and defers busy conversations',async t=>{
+ let state,paused=false;const lines=[];const a=companion(async()=>Response.json({id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{isPaused:()=>paused,speak:(line,lang,callback)=>{lines.push(line);state=callback;}});t.after(()=>a.c.destroy());a.c.enable();await flush();
+ a.c.listen('node/3');assert.equal(a.c.speechStatus,'voiceBusy');assert.equal(lines.length,0);a.allow();paused=true;a.c.listen('node/3');assert.equal(a.c.speechStatus,'voiceMuted');paused=false;
+ a.gps({...point,lat:37.547,lon:127.042});a.c.listen('node/3');assert.match(lines[0],/about 0 m/);state('blocked');assert.equal(a.c.speechStatus,'voiceBlocked');assert.equal(a.c.pendingSpeech,null);
+ a.c.listen('node/3');state('playing');assert.equal(a.c.speechStatus,'voicePlaying');state('ended');assert.equal(a.c.speechStatus,'');a.gps(null);a.c.listen('node/3');assert.equal(lines.length,2);assert.equal(a.c.state,'waiting');
+});
+test('duplicate map labels collapse without dropping separate branches or changing the selected route ID',async()=>{
+ const cafe=parsePlaces(fixture).find(p=>p.kind==='cafe'),duplicate={...cafe,id:'duplicate',lat:cafe.lat+.0002},branch={...cafe,id:'other-branch',lat:cafe.lat+.004};
+ const ranked=rankPlaces([cafe,duplicate,branch],point,'bori');assert.equal(ranked.length,2);assert.ok(ranked.some(p=>p.id==='other-branch'));
+ const service=createNearbyService({now:()=>time,tileLookup:async()=>[cafe,duplicate,branch],fetchImpl:async url=>String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503})});
+ const data=await service.search({point,soul:'bori',language:'ko'});assert.equal(service.resolve(data.id,'bori','en').places[0].id,data.places[0].id);assert.equal((await service.route({point,searchId:data.id,placeId:data.places[0].id})).distance,900);
+});
+test('a manual suggestion can play before an automatic greeting and a rejected automatic attempt stays pending',async t=>{
+ let accepted=false;const data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};
+ const a=companion(async()=>Response.json(data),{canSpeakManual:()=>true});t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.listen('node/3');assert.equal(a.spoken.length,1,'manual playback does not require automatic-greeting readiness');
+ const b=companion(async()=>Response.json(data),{canSpeak:()=>true,speak:()=>accepted});t.after(()=>b.c.destroy());b.c.enable();await flush();b.c.tick();assert.ok(b.c.pendingSpeech);accepted=true;b.c.tick();assert.equal(b.c.pendingSpeech,null);assert.equal(b.c.seen.length,1);
+});
+test('search opt-in and manual replay prepare browser audio synchronously before playback',async t=>{
+ const events=[],data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};const a=companion(async()=>Response.json(data),{canSpeakManual:()=>true,prepareSpeech:()=>{events.push('prepare');return Promise.resolve(true);},speak:(line,language,callback)=>{events.push('speak');callback('playing');}});t.after(()=>a.c.destroy());a.c.enable();assert.deepEqual(events,['prepare']);await flush();a.c.listen('node/3');assert.deepEqual(events,['prepare','prepare','speak']);assert.equal(a.c.speechStatus,'voicePlaying');
 });
 test('automatic suggestions wait for quiet, deduplicate and stop with stale GPS',async t=>{
  const a=companion(async()=>Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.tick();assert.equal(a.spoken.length,0);a.allow();a.c.tick();assert.equal(a.spoken.length,1);a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyId,'test-search');a.now(time+31000);a.c.tick();assert.deepEqual(a.c.context(),{});

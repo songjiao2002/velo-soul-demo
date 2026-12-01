@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261201-mobile91";
+  var se = "20261202-mobile92";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} fro
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261201-mobile91").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile92").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4710,9 +4710,10 @@ window.addEventListener('velo:ready',()=>{
  };
  liveNearby=new LiveNearby({
   getPoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
-  getSession:()=>`${P}:${y?.id||D}`,ensureGPS:()=>{if(de===null)It();},
-  canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!me.openingPending()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
-  speak:(line,language)=>ze(line,language),
+  getSession:()=>`${P}:${D}:${y?.id||''}`,ensureGPS:()=>{if(de===null)It();},getGPSState:()=>pe,isPaused:()=>cameraPaused||!Z,
+  canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&(!M?.active||!me.openingPending())&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
+  canSpeakManual:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||!M.isBusy()),
+  prepareSpeech:()=>ue.prepare(),speak:(line,language,onState)=>ze(line,language,P,onState),
   onRoute:()=>{fitRoute=true;Ue.switch(document.querySelector('.camera-fullscreen'),'map');paint();},
   onClearRoute:()=>{fitRoute=false;livePaintRoute(Ue.map?.map,null);paintedRoute=null;}
  });
