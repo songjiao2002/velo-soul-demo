@@ -120,19 +120,33 @@ test('automatic lookup retries a provider outage with backoff and recovers witho
  await flush();a.c.tick();assert.equal(n,1);a.now(time+60001);a.gps({...point,time:time+60001});a.c.tick();await flush();assert.equal(n,2);assert.equal(a.c.state,'ready');
 });
 
-test('rider destinations suspend competing invitations through refreshes and resume only for alternatives',async t=>{
- for(const text of ['I want to go to Seoul Forest.','我想去首尔森林。','서울숲에 가고 싶어.','Take me there.'])assert.equal(destinationIntent(text),'focus');
- for(const text of ['Is there a cafe nearby?','附近有什么咖啡馆？','근처에 카페 있어?'])assert.equal(destinationIntent(text),null);
- const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false,canSpeak:()=>true});t.after(()=>a.c.destroy());await flush();
- a.c.riderTurn('I want to go to Seoul Forest.');a.c.tick();assert.equal(a.spoken.length,0);await a.c.search();a.c.tick();assert.equal(a.spoken.length,0);assert.equal(a.c.context().riderDestination,'I want to go to Seoul Forest.');
- a.c.riderTurn('Suggest somewhere else.');a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.riderDestination,null);
+test('a named destination survives spontaneous detours, accepting or declining, and inviting another choice',async t=>{
+ const data={id:'choice',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};
+ const a=companion(async()=>Response.json(data),{autoStart:true,showEntry:false,canSpeak:()=>true});t.after(()=>a.c.destroy());await flush();
+ a.c.riderTurn('I want to go to Seoul Forest.');a.c.tick();
+ assert.equal(a.spoken.length,1);assert.match(a.spoken[0],/Test Cafe.*before we carry on/);
+ for(const text of ['Take me there.','先去那里吧','我们去哪里？','어디로 갈까?','Suggest somewhere else.']){
+  a.c.riderTurn(text);assert.equal(a.c.context().riderDestination,'I want to go to Seoul Forest.');
+ }
+ await a.c.search();a.c.tick();assert.equal(a.spoken.length,1);
+ a.c.riderTurn('取消目的地');assert.equal(a.c.riderDestination,null);
 });
-
-test('named destinations outrank personality and nearby candidates in text and voice prompts',async()=>{
- let prompt;const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[{id:'known',name:'Test Cafe',kind:'cafe'}]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'Seoul Forest. I cannot confirm its location from these nearby cafes.'}}]});}});
- for(const soul of ['lumi','mori','bori'])for(const voice of [false,true]){
-  await service.reply({soul,voice,language:'en',messages:[{role:'user',content:'I want to go to Seoul Forest, not a cafe.'}],context:{riderDestination:'I want to go to Seoul Forest.',invitedPlaceId:'forged'}});
-  assert.match(prompt,/RIDER DESTINATION PRIORITY/);assert.match(prompt,/Never replace it with another nearby place/);assert.match(prompt,/Earlier rider destination statement/);assert.doesNotMatch(prompt,/Last verified invitation/);
+test('a chat invitation, a pass, and a later request for ideas keep the rider in control',async t=>{
+ const data={id:'choice',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};
+ const a=companion(async()=>Response.json(data),{autoStart:true,showEntry:false,canSpeak:()=>true});t.after(()=>a.c.destroy());await flush();
+ a.c.riderTurn('我想去首尔森林');a.c.riderTurn('不要绕路');a.c.tick();assert.equal(a.spoken.length,0);
+ a.c.recordConversation({user:'我们去哪儿？',reply:'我想去 Test Cafe，先去看看？'});
+ assert.equal(a.c.directRide,false);assert.equal(a.c.context().invitedPlaceId,'node/3');
+ a.c.recordConversation({user:'这次不去。',reply:'好，我们继续去首尔森林。'});
+ assert.deepEqual(a.c.context().declinedPlaceIds,['node/3']);assert.equal(a.c.context().riderDestination,'我想去首尔森林');
+ a.now(time+200000);a.gps({...point,time:time+200000});await a.c.search();a.c.tick();assert.equal(a.spoken.length,0);
+});
+test('text and voice receive a free in-character pick from verified candidates even with an existing goal',async()=>{
+ let prompt;const id='00000000-0000-0000-0000-000000000002';
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[{id:'known',name:'Test Cafe',kind:'cafe'},{id:'skipped',name:'Declined Cafe',kind:'cafe'}]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'Test Cafe would be my pick.'}}]});}});
+ for(const [language,user] of [['en','Where should we go?'],['zh','我们去哪里？'],['ko','우리 어디로 갈까?']])for(const voice of [false,true]){
+  await service.reply({soul:'bori',voice,language,messages:[{role:'user',content:user}],context:{nearbyId:id,riderDestination:'Seoul Forest',invitedPlaceId:'unverified',declinedPlaceIds:['skipped']}});
+  assert.match(prompt,/YOUR pick now/);assert.match(prompt,/Test Cafe/);assert.match(prompt,/Seoul Forest/);assert.doesNotMatch(prompt,/Declined Cafe|Last verified invitation/);
  }
 });
 test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{

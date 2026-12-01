@@ -1,6 +1,6 @@
 # VELO SOUL
 
-Web update **20261202-mobile93** starts personality-based nearby invitations after a bicycle QR opens and the rider grants location access. The original encounter and camera screens use the existing voice and GPS controls. A rider's stated destination takes priority over unsolicited detours. See [nearby suggestions and location use](docs/NEARBY_PLACES.md).
+Web update **20261202-mobile94** starts personality-based nearby invitations after a bicycle QR opens and the rider grants location access. The original encounter and camera screens use the existing voice and GPS controls. Characters can propose optional stops before a stated destination and pick a nearby place when the rider asks where to go. See [nearby suggestions and location use](docs/NEARBY_PLACES.md).
 
 Character release: **20261025-panda17b**. Existing printed QR links open the same public bicycle entrances. Mori, Popo and Lulu now use
 rotatable 3D geometry with two-band cel shading and warm illustrated outlines.

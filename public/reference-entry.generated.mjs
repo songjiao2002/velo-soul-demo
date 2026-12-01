@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile93";
+  var se = "20261202-mobile94";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile93").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile94").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4695,7 +4695,7 @@ let liveNearby;
 const referenceRideContext=qn;
 qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
 const referenceRiderTurn=Po;
-Po=function(turn){liveNearby?.riderTurn(turn.user);return referenceRiderTurn(turn);};
+Po=function(turn){liveNearby?.recordConversation(turn);return referenceRiderTurn(turn);};
 const referenceCatalogInvitation=yl;
 yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
 window.addEventListener('velo:ready',()=>{

@@ -3,7 +3,7 @@ let liveNearby;
 const referenceRideContext=qn;
 qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
 const referenceRiderTurn=Po;
-Po=function(turn){liveNearby?.riderTurn(turn.user);return referenceRiderTurn(turn);};
+Po=function(turn){liveNearby?.recordConversation(turn);return referenceRiderTurn(turn);};
 const referenceCatalogInvitation=yl;
 yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
 window.addEventListener('velo:ready',()=>{

@@ -16,7 +16,7 @@ Each search gets an opaque, short-lived server reference. Qwen receives only can
 
 Stationary searches renew after 25 minutes. A provider failure retries after a minute while the session is active. Matching map labels within 75 m are merged.
 
-A stated destination pauses unsolicited detours. Asking for alternatives resumes invitations. The conversation can use the last verified invitation to resolve a reference such as “there”. For an unknown place or branch, it asks for clarification.
+A stated destination stays the final goal while the companion may invite the rider to one nearby stop. Going directly pauses detours. Asking “where should we go?” invites the character to pick a place. Accepting a stopover keeps the final goal. The conversation can use the last verified invitation to resolve a reference such as “there”. For an unknown place or branch, it asks for clarification.
 
 The cycling route API still accepts a server-issued candidate ID and search reference for a BRouter trekking preview. The original riding UI uses spoken invitations.
 
