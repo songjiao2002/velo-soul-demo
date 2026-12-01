@@ -21,6 +21,7 @@ import {placeFallback as livePlaceFallback} from './seoul-places.mjs';
 import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} from './weather-core.mjs';
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
+import {NearbyCompanion as LiveNearby,paintSuggestedRoute as livePaintRoute} from './nearby-ui.mjs';
 (() => {
   var ir = Object.defineProperty;
   var yt = (i, e) => () => (i && (e = i(i = 0)), e);
@@ -1590,7 +1591,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261130-mobile89";
+  var se = "20261201-mobile90";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1603,7 +1604,7 @@ import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAf
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261130-mobile89").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261201-mobile90").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4690,6 +4691,35 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
     }
   };
 // These bindings reconnect the published UI to the maintained production services.
+let liveNearby;
+const referenceCameraSurface=Jo;
+Jo=function(...args){const labels=Zi[S()]||Zi.en;return referenceCameraSurface(...args)+`<div class="nearby-view-toggle" role="group" aria-label="${labels.title}" data-no-translate><button type="button" data-scene-mode="camera" aria-pressed="true">${labels.camera}</button><button type="button" data-scene-mode="map" aria-pressed="false">${labels.map}</button></div>`+Xs(S());};
+const referenceRideContext=qn;
+qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
+const referenceCatalogInvitation=yl;
+yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
+window.addEventListener('velo:ready',()=>{
+ let paintedMap=null,paintedRoute=null,fitRoute=false;
+ const paint=()=>{
+  const map=Ue.map?.map,route=liveNearby?.route;
+  if(!map||Ue.mode!=='map'||!map.isStyleLoaded?.())return;
+  if(map!==paintedMap||route!==paintedRoute||fitRoute){
+   if(route)Ue.map.manualBrowse=true;
+   livePaintRoute(map,route,{fit:fitRoute});paintedMap=map;paintedRoute=route;fitRoute=false;
+  }
+ };
+ liveNearby=new LiveNearby({
+  getPoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
+  getSession:()=>`${P}:${y?.id||D}`,ensureGPS:()=>{if(de===null)It();},
+  canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!me.openingPending()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
+  speak:(line,language)=>ze(line,language),
+  onRoute:()=>{fitRoute=true;Ue.switch(document.querySelector('.camera-fullscreen'),'map');paint();},
+  onClearRoute:()=>{fitRoute=false;livePaintRoute(Ue.map?.map,null);paintedRoute=null;}
+ });
+ const timer=setInterval(paint,500);
+ document.addEventListener('velo:screen',()=>liveNearby.tick());
+ window.addEventListener('pagehide',()=>{clearInterval(timer);liveNearby.destroy();},{once:true});
+},{once:true});
 // The imported source retains its layout, rendering, navigation and interactions.
 // Camera and microphone must use the same pending Android permission queue.
 Ft=liveDeviceMedia;

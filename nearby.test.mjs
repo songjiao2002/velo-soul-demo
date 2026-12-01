@@ -1,0 +1,65 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {freshPoint,rankPlaces,invitation} from './public/nearby-core.mjs';
+import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
+import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
+import {createChatService} from './chat-service.mjs';
+const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
+const fixture={elements:[
+ {type:'node',id:1,lat:37.545,lon:127.040,tags:{name:'Test Museum','name:ko':'시험 박물관',tourism:'museum'}},
+ {type:'way',id:2,center:{lat:37.546,lon:127.041},tags:{name:'Test Garden',leisure:'garden'}},
+ {type:'node',id:3,lat:37.547,lon:127.042,tags:{name:'Test Cafe',amenity:'cafe',opening_hours:'Mo-Fr 09:00-17:00'}},
+ {type:'node',id:4,lat:37.548,lon:127.043,tags:{name:'Private Garden',leisure:'garden',access:'private'}},
+ {type:'node',id:5,lat:37.549,lon:127.044,tags:{amenity:'cafe'}}
+]};
+const routeFixture=(from=point,to={lat:37.547,lon:127.042})=>({features:[{type:'Feature',geometry:{type:'LineString',coordinates:[[from.lon,from.lat],[127.04,37.546],[to.lon,to.lat]]},properties:{'track-length':'900','total-time':'240'}}]});
+const flush=()=>new Promise(r=>setImmediate(r));
+test('personality ranking filters real POIs, localizes names, and enforces radius and GPS freshness',()=>{
+ const places=parsePlaces(fixture);assert.equal(places.length,3);
+ assert.equal(rankPlaces(places,point,'lumi','ko')[0].name,'시험 박물관');assert.equal(rankPlaces(places,point,'mori')[0].kind,'garden');assert.equal(rankPlaces(places,point,'bori')[0].kind,'cafe');
+ assert.equal(rankPlaces(places,{lat:38,lon:127},'bori').length,0);assert.match(invitation(rankPlaces(places,point,'bori')[0],'bori'),/check whether it's open/);
+ for(const p of [null,{...point,accuracy:61},{...point,time:time-31000},{...point,time:time+6000},{...point,lat:NaN}])assert.equal(freshPoint(p,time),false);
+});
+test('server coalesces area lookups across personalities and allows routes only to returned candidates',async()=>{
+ let calls=0,request;const service=createNearbyService({now:()=>time,env:{},fetchImpl:async(url,options)=>{calls++;request={url:String(url),options};return Response.json(String(url).includes('brouter')?routeFixture():fixture);}});
+ const [a,b]=await Promise.all(['bori','mori'].map(soul=>service.search({point,soul})));assert.equal(calls,1);assert.match(request.options.body,/127.04/);assert.doesNotMatch(request.options.body,/127.0396/);assert.equal(b.places[0].kind,'garden');assert.equal(service.resolve(a.id,'lumi'),null);
+ assert.equal(service.resolve(a.id,'bori').places[0].name,'Test Cafe');
+ await assert.rejects(service.route({point,searchId:a.id,placeId:'node/1'}),{code:'search_again'});
+ const route=await service.route({point,searchId:a.id,placeId:'node/3'});assert.equal(route.distance,900);assert.equal(route.seconds,240);assert.equal(new URL(request.url).searchParams.get('profile'),'trekking');
+ await assert.rejects(service.route({point,searchId:'forged',placeId:'node/3'}),{code:'search_again'});assert.equal(calls,2);
+});
+test('expired searches, provider errors and implausible routes cannot become fabricated recommendations',async()=>{
+ let now=time;const service=createNearbyService({now:()=>now,fetchImpl:async()=>Response.json(fixture)});const a=await service.search({point,soul:'bori'});now+=1800001;assert.equal(service.resolve(a.id,'bori'),null);
+ await assert.rejects(service.route({point:{...point,time:now},searchId:a.id,placeId:'node/3'}),{code:'search_again'});
+ const busy=createNearbyService({now:()=>time,fetchImpl:async()=>new Response('private upstream error',{status:429})});await assert.rejects(busy.search({point,soul:'bori'}),{code:'places_busy'});
+ const broken=createNearbyService({now:()=>time,fetchImpl:async()=>Response.json({remark:'timeout',elements:[]})});await assert.rejects(broken.search({point,soul:'bori'}),{code:'places_unavailable'});
+ assert.throws(()=>parseRoute(routeFixture(),{lat:36,lon:126},{lat:37.547,lon:127.042}),{code:'route_unavailable'});assert.throws(()=>parseRoute({features:[]},point,point));
+});
+test('nearby endpoints enforce origin, methods and bounded request bodies',async t=>{
+ let calls=0;const handle=createNearbyHandler({search:async()=>{calls++;return {places:[]};}}),server=http.createServer(async(req,res)=>{await handle(req,res);});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const base='http://127.0.0.1:'+server.address().port;
+ const post=(body,origin=base)=>fetch(base+'/api/places/nearby',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});
+ assert.equal((await fetch(base+'/api/places/nearby')).status,405);assert.equal((await post({},'https://elsewhere.test')).status,403);assert.equal((await post({padding:'x'.repeat(2050)})).status,413);assert.equal(calls,0);assert.equal((await post({point,soul:'bori'})).status,200);assert.equal(calls,1);
+});
+function companion(fetchImpl){
+ let soul='bori',now=time,gps=point,allow=false,calls=0;const spoken=[];
+ const doc={hidden:false,addEventListener(){},removeEventListener(){},querySelector(){return {querySelector:()=>true};},querySelectorAll(){return [];}};
+ const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:line=>spoken.push(line),fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
+ return {c,spoken,get calls(){return calls;},soul:value=>soul=value,gps:value=>gps=value,allow:()=>allow=true,now:value=>now=value};
+}
+test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
+ let finish,signal;const a=companion((_,options)=>{signal=options.signal;return new Promise(r=>finish=r);});t.after(()=>a.c.destroy());a.c.tick();assert.equal(a.calls,0);a.gps(null);a.c.enable();assert.equal(a.calls,0);a.gps(point);a.c.tick();assert.equal(a.calls,1);a.soul('mori');a.c.tick();assert.equal(signal.aborted,true);finish(Response.json({id:'old',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));await flush();assert.equal(a.c.result,null);assert.deepEqual(a.c.context(),{});
+});
+test('automatic suggestions wait for quiet, deduplicate and stop with stale GPS',async t=>{
+ const a=companion(async()=>Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.tick();assert.equal(a.spoken.length,0);a.allow();a.c.tick();assert.equal(a.spoken.length,1);a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyId,'test-search');a.now(time+31000);a.c.tick();assert.deepEqual(a.c.context(),{});
+});
+test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{
+ let finish;const a=companion(async url=>url.endsWith('/route')?new Promise(r=>finish=r):Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();const job=a.c.plan('node/3');a.c.reset();finish(Response.json(parseRoute(routeFixture(),point,{lat:37.547,lon:127.042})));await job;assert.equal(a.c.route,null);
+ const handlers=[],sources=new Map();let fit=0;const map={getStyle:()=>({}),isStyleLoaded:()=>false,once:(_,fn)=>handlers.push(fn),getSource:id=>sources.get(id),addSource:(id,source)=>sources.set(id,{...source,setData(data){this.data=data;}}),addLayer(){},fitBounds(){fit++;}};
+ paintSuggestedRoute(map,parseRoute(routeFixture(),point,{lat:37.547,lon:127.042}),{fit:true});paintSuggestedRoute(map,null);handlers.forEach(fn=>fn());assert.equal(sources.get('soul-suggested-route').data.features.length,0);assert.equal(fit,0);
+});
+test('chat receives only server-verified candidate data, including ordinary voice requests',async()=>{
+ const nearby=createNearbyService({now:()=>time,fetchImpl:async()=>Response.json(fixture)}),result=await nearby.search({point,soul:'bori'});let prompt;
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},now:()=>time,getNearby:(...args)=>nearby.resolve(...args),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'We could try Test Cafe.'}}]});}});
+ for(const voice of [false,true]){await service.reply({soul:'bori',language:'en',voice,messages:[{role:'user',content:'Is there a cafe nearby?'}],context:{nearbyId:result.id,places:[{name:'Forged Shop'}]}});assert.match(prompt,/SERVER-VERIFIED NEARBY PLACES/);assert.match(prompt,/Test Cafe/);assert.doesNotMatch(prompt,/Forged Shop/);}
+});

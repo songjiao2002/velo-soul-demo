@@ -1,4 +1,33 @@
 // These bindings reconnect the published UI to the maintained production services.
+let liveNearby;
+const referenceCameraSurface=Jo;
+Jo=function(...args){const labels=Zi[S()]||Zi.en;return referenceCameraSurface(...args)+`<div class="nearby-view-toggle" role="group" aria-label="${labels.title}" data-no-translate><button type="button" data-scene-mode="camera" aria-pressed="true">${labels.camera}</button><button type="button" data-scene-mode="map" aria-pressed="false">${labels.map}</button></div>`+Xs(S());};
+const referenceRideContext=qn;
+qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
+const referenceCatalogInvitation=yl;
+yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
+window.addEventListener('velo:ready',()=>{
+ let paintedMap=null,paintedRoute=null,fitRoute=false;
+ const paint=()=>{
+  const map=Ue.map?.map,route=liveNearby?.route;
+  if(!map||Ue.mode!=='map'||!map.isStyleLoaded?.())return;
+  if(map!==paintedMap||route!==paintedRoute||fitRoute){
+   if(route)Ue.map.manualBrowse=true;
+   livePaintRoute(map,route,{fit:fitRoute});paintedMap=map;paintedRoute=route;fitRoute=false;
+  }
+ };
+ liveNearby=new LiveNearby({
+  getPoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
+  getSession:()=>`${P}:${y?.id||D}`,ensureGPS:()=>{if(de===null)It();},
+  canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!me.openingPending()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
+  speak:(line,language)=>ze(line,language),
+  onRoute:()=>{fitRoute=true;Ue.switch(document.querySelector('.camera-fullscreen'),'map');paint();},
+  onClearRoute:()=>{fitRoute=false;livePaintRoute(Ue.map?.map,null);paintedRoute=null;}
+ });
+ const timer=setInterval(paint,500);
+ document.addEventListener('velo:screen',()=>liveNearby.tick());
+ window.addEventListener('pagehide',()=>{clearInterval(timer);liveNearby.destroy();},{once:true});
+},{once:true});
 // The imported source retains its layout, rendering, navigation and interactions.
 // Camera and microphone must use the same pending Android permission queue.
 Ft=liveDeviceMedia;

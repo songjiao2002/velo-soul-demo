@@ -14,6 +14,7 @@ import {currentSoulQR,QR_GENERATION} from './public/qr-links.mjs';
 import {QrCache} from './qr-cache.mjs';
 import { createChatHandler } from './chat-service.mjs';
 import {createWeatherService,createWeatherHandler} from './weather-service.mjs';
+import {createNearbyService,createNearbyHandler} from './nearby-service.mjs';
 import {loadAssetManifest,preferredEncoding,matchesETag} from './static-assets.mjs';
 
 // .env is local-only and excluded from Git/Docker; Railway injects environment variables.
@@ -21,10 +22,12 @@ const envPath=fileURLToPath(new URL('./.env',import.meta.url));
 if(existsSync(envPath))process.loadEnvFile(envPath);
 const weatherService=createWeatherService();
 const handleWeather=createWeatherHandler(weatherService);
+const nearbyService=createNearbyService();
+const handleNearby=createNearbyHandler(nearbyService);
 const bikeMemories=openBikeMemory();
 const handleMemory=createMemoryHandler(bikeMemories);
 const handleReviews=createReviewHandler(bikeMemories?new BikeReviewStore(bikeMemories.db):null);
-const handleChat=createChatHandler({getWeather:id=>weatherService.resolve(id),getBikeMemory:id=>bikeMemories?.latest(id)});
+const handleChat=createChatHandler({getWeather:id=>weatherService.resolve(id),getNearby:(...args)=>nearbyService.resolve(...args),getBikeMemory:id=>bikeMemories?.latest(id)});
 
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const assets=loadAssetManifest(new URL('./public/',import.meta.url));
@@ -55,7 +58,7 @@ export const server = http.createServer(async (req, res) => {
     // An invalid absolute request target must not reject this async listener.
     new URL(req.url, 'http://localhost');
     if(nativeCors(req,res))return;
-    if(await handleReviews(req,res)||await handleMemory(req,res)||await handleWeather(req,res)||await handleChat(req,res))return;
+    if(await handleReviews(req,res)||await handleMemory(req,res)||await handleWeather(req,res)||await handleNearby(req,res)||await handleChat(req,res))return;
     if (!['GET','HEAD'].includes(req.method)) {
       res.setHeader('Allow', 'GET, HEAD');
       return send(405, 'Method not allowed');

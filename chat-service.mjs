@@ -15,6 +15,7 @@ import {readFile} from 'node:fs/promises';
 import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
+import {describeNearby} from './nearby-service.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
 import {validateLocationContext,describeLocation} from './public/sensor-context.mjs';
@@ -70,7 +71,8 @@ export function validateChat(body,now=Date.now()){
   const location=validateLocationContext(body.context?.location,now);
   const image=body.image===undefined?null:validateImage(body.image);
   const weatherId=typeof body.context?.weatherId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.weatherId)?body.context.weatherId:null;
-  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
+  const nearbyId=typeof body.context?.nearbyId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.nearbyId)?body.context.nearbyId:null;
+  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
 }
 
 export async function loadSoulSkills(){
@@ -241,7 +243,7 @@ function commonSpeechKey(input,request,config,format,tone){
   return commonSpeech.has(input.text)?JSON.stringify([format,input.soul,input.language,config.baseURL,request,tone]):null;
 }
 
-export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,timeoutMs=30000,getWeather=()=>null,getBikeMemory=()=>null}={}){
+export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,timeoutMs=30000,getWeather=()=>null,getNearby=()=>null,getBikeMemory=()=>null}={}){
   const skills=loadSoulSkills(),diarySkills=loadDiarySkills();
   const endpoint=chatConfig(env);
   const transport=fetchImpl===globalThis.fetch&&endpoint.configured&&process.env.NODE_USE_ENV_PROXY!=='1'
@@ -505,7 +507,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(payload.image){const last=requestBody.messages.at(-1);last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:payload.image}}];}
         }
         const memory=!vision&&getBikeMemory(payload.soul);
-        const ridingFacts=[describeWeather(weather,now()),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
+        const ridingFacts=[describeWeather(weather,now()),!vision&&describeNearby(getNearby(payload.nearbyId,payload.soul,payload.language)),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
         requestBody.messages[0].content+='\n\n'+ridingFacts;
         const everydayVoice=payload.voice&&!vision&&!payload.image&&!payload.event;
         if(payload.voice&&!vision&&!everydayVoice){
