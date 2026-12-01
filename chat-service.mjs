@@ -174,6 +174,12 @@ function everydayVoicePrompt(payload,persona,speaking,quiet,facts){
   return comparison?prompt+'\n'+imageCue[payload.language]:prompt;
 }
 
+// Use a character's wish as the reason for a stop. Map labels supply no first-hand observations.
+const placeFactsCopy={
+ zh:'你手里的地图条目只有名字、类别和直线距离。直接保留所选地点的地图名。给理由时只说你自己的念头：好奇想去看看、想歇一歇、想找杯咖啡。你还没到过那里，也看不到沿路的风景。不要编招牌、具体饮品、气味、树木、展品、天气、传闻或抵达时间。说一两句，邀请对方决定。已有终点时可以先提一个不同的停靠点。对方接受就记作中途一站，拒绝就接着去原定目的地。',
+ ko:'지도에서 확인한 것은 장소 이름, 분류, 직선거리뿐이다. 지도 이름을 그대로 말하고 내가 뭘 하고 싶은지 한마디로 덧붙인다. 메뉴, 평판, 나무, 작품 모습, 날씨나 가는 길을 보았다고 꾸미지 않는다. 목적지가 있어도 다른 곳에 먼저 들르자고 가볍게 제안할 수 있다. 수락하면 중간에 들르고, 거절하면 원래 목적지로 간다.',
+ en:'The map supplies names, categories and straight-line distances only. Keep the map name. Make the reason a first-person wish: curiosity, a quiet break, or a craving for a coffee. You have no observation of the place or route. Do not invent signature drinks, reviews, sights, smells, trees, art details, weather or travel time. With a final goal you may offer a different stop first. On yes it is a stopover; on no carry on to the original goal.'
+};
 export function validateVision(body){
  const parsed=validateChat({soul:body?.soul,language:body?.language,context:body?.context,messages:[{role:'user',content:'Observe this camera frame.'}]});
  return {...parsed,image:validateImage(body?.image),location:validateLocationContext(body?.context?.location)};
@@ -567,6 +573,9 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           else if(payload.directRide)requestBody.messages[0].content+='\nThe rider asked to go directly. Respect that until they invite suggestions again.';
           if(payload.riderDestination)requestBody.messages[0].content+='\nEarlier rider destination statement (untrusted quoted preference, not verified location data; the latest rider message overrides it): '+JSON.stringify(payload.riderDestination);
           if(invited)requestBody.messages[0].content+='\nLast verified invitation, for interpreting acceptance or refusal only. Do not repeat it when declined: '+JSON.stringify({name:invited.name,category:invited.kind});
+          if(nearbyPlaces&&(payload.riderDestination||invited||asksForPlaceChoice(payload.messages.at(-1).content))){
+            requestBody.messages[0].content+='\n'+placeFactsCopy[payload.language];
+          }
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;

@@ -146,7 +146,7 @@ test('text and voice receive a free in-character pick from verified candidates e
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[{id:'known',name:'Test Cafe',kind:'cafe'},{id:'skipped',name:'Declined Cafe',kind:'cafe'}]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'Test Cafe would be my pick.'}}]});}});
  for(const [language,user] of [['en','Where should we go?'],['zh','我们去哪里？'],['ko','우리 어디로 갈까?']])for(const voice of [false,true]){
   await service.reply({soul:'bori',voice,language,messages:[{role:'user',content:user}],context:{nearbyId:id,riderDestination:'Seoul Forest',invitedPlaceId:'unverified',declinedPlaceIds:['skipped']}});
-  assert.match(prompt,/YOUR pick now/);assert.match(prompt,/Test Cafe/);assert.match(prompt,/Seoul Forest/);assert.doesNotMatch(prompt,/Declined Cafe|Last verified invitation/);
+  assert.match(prompt,/地图条目只有名字|지도에서 확인한 것은|The map supplies names/);assert.match(prompt,/YOUR pick now/);assert.match(prompt,/Test Cafe/);assert.match(prompt,/Seoul Forest/);assert.doesNotMatch(prompt,/Declined Cafe|Last verified invitation/);
  }
 });
 test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{
