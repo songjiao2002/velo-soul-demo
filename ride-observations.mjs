@@ -73,7 +73,81 @@ export function reviewRideObservation(payload) {
   return Boolean(payload.image) || (trafficSignal.test(text)&&/[?？]|\brang\b|响了|响过|울렸|울리네|뜻/u.test(text)) || /\b(?:saw|heard|smelled|sped past|listen for|nearly flew|what.{0,12}(?:see|hear|smell))\b|看到|看见|听到|听见|闻到|看得见|差点飞|보였|봤어|들렸|들었어|날아갈 뻔|보이니|보여\?/iu.test(text);
 }
 
-export function reviewSpokenObservation(reply,payload,{silent=false}={}) {
+// Claims about the rider's actions inside a creative answer need evidence
+// from a rider message. An earlier character's invented story cannot supply it.
+const creativeActions=[
+  {claim:/\byou (?:just |already |had )?(?:stopped|parked|pulled over)\b|你(?:刚才|刚刚|刚|曾经|已经)?(?:停过车|停了车|停下(?:来|车))|(?:네가|너는|넌|아까|방금).{0,15}(?:멈췄|멈춘|세웠|세운)/iu,
+   report:/\bi (?:just |already |had )?(?:stopped|parked|pulled over)\b|我(?:刚才|刚刚|刚|曾经|已经)?(?:停过车|停了车|停下(?:来|车))|(?:내가|나는|난|저는|차를|자전거를).{0,15}(?:멈췄|세웠)/iu},
+  {claim:/\b(?:handed|gave|passed|offered) you\b|\byou (?:received|were handed|were given)\b|(?:有人|店员|朋友|他|她).{0,10}(?:递|送|给).{0,5}你|你(?:收到|接过)|(?:누군가|점원|사람|친구).{0,35}(?:건네줬|건넸|건넨|건네준|줬|준)|(?:네가|너는).{0,18}(?:받았|받은)/iu,
+   report:/\b(?:handed|gave|passed|offered) me\b|\bi (?:received|was handed|was given)\b|(?:有人|店员|朋友|他|她).{0,10}(?:递|送|给).{0,5}我|我(?:收到|接过)|(?:나한테|내게|저에게|나에게).{0,28}(?:건네줬|건넸|줬)|(?:내가|나는|난|저는).{0,20}받았/iu,props:true},
+  {claim:/\byou(?:['’]ve| had| have)? (?:just |already )?(?:brought|packed|carried|tucked|put in your basket)\b|\byour (?:freshly baked |fresh |hot )?(?:sandwich|bread|loaf|baguette|coffee|drink|ticket)\b|\b(?:still warm|pulled|taken) from your (?:pocket|bag|basket)\b|你(?:刚刚|刚才|随身|亲手|今天|刚)?(?:带的|带来|带着|带了|带过|装进)|(?:네가|니가|너는|네|너의).{0,15}(?:가져온|가져왔|챙긴|챙겨 온|들고 온)|네 (?:샌드위치|빵|커피|음료)/iu,
+   report:/\bi(?:['’]ve| had| have)? (?:just |already )?(?:brought|packed|carried|have|put|got)\b|\bmy (?:basket|bag) (?:has|contains)\b|我(?:刚刚|刚才|随身|亲手|今天|刚)?(?:带的|带来|带着|带了|带过|装进)|我的?(?:车篮|篮子)里有|(?:내가|나는|난|저는|나|오늘).{0,25}(?:가져왔|챙겼|들고 왔)|내 바구니에.{0,20}있/iu,props:true}
+];
+const creativeProps=[/\bsandwich(?:es)?\b|三明治|샌드위치/iu,/\b(?:bread|loaf|baguette)\b|面包|法棍|빵|바게트/iu,/\b(?:drink|beverage)\b|饮料|음료/iu,/\bcoffee\b|咖啡|커피/iu,/\bticket\b|票|표|티켓/iu,/\bfreshly[- ]baked\b|刚出炉|现烤|갓 구운/iu];
+const uncertainReport=/[?？]|\b(?:if|imagine|pretend|never|didn['’]t|did not|wish|would)\b|如果|假如|要是|假装|想象|没(?:有)?|만약|상상|다면|라면|않|안 /iu;
+// A conditional must govern the rider action itself. “I'd name it after the
+// bread you brought” still asserts the rider brought bread.
+const conditionalAction=/\bif (?:someone|somebody|a friend|you) (?:had |were to )?(?:hand|give|gave|offer|receive|bring|brought|pack|carry|carried|stop|park|pull)\w*\b|(?:假如|如果|要是)(?:有人|你|朋友).{0,18}(?:递|给|送|带|停|收到)|(?:멈췄|세웠|건넸|받았|가져왔|챙겼)다면|(?:가져온|챙긴) 셈 치/iu;
+function unsupportedCreative(sentence,reports){
+  // Separate independent clauses so one hypothetical cannot license another
+  // asserted action later in the sentence.
+  return sentence.split(/[,，;；]|\bbut\b|但是|하지만/iu).some(clause=>{
+    if(conditionalAction.test(clause))return false;
+    return creativeActions.some(({claim,report,props})=>{
+      if(!claim.test(clause))return false;
+      const items=props?creativeProps.filter(pattern=>pattern.test(clause)):[];
+      return !reports.some(fact=>report.test(fact)&&(!props||(items.length&&items.every(item=>item.test(fact)))));
+    });
+  });
+}
+function reviewCreativeReply(reply,payload){
+  const reports=payload.messages.filter(m=>m.role==='user').flatMap(m=>m.content.split(/(?<=[.!?。！？])|[;；\n]/u)).filter(line=>!uncertainReport.test(line));
+  const sentences=reply.split(/(?<=[.!?。！？])\s*|\n+/u).filter(Boolean);
+  const kept=[];
+  for(const sentence of sentences){
+    if(!unsupportedCreative(sentence,reports)){kept.push(sentence);continue;}
+    const lead=sentence.split(/[,，—]\s*(?:because|after|since|for the|因为|毕竟|네가|니가|아까)/iu)[0].trim();
+    if(lead!==sentence&&lead.length>3&&!unsupportedCreative(lead,reports))kept.push(lead+(payload.language==='zh'?'。':'.'));
+  }
+  if(kept.length===sentences.length&&kept.every((line,i)=>line===sentences[i]))return reply;
+  if(kept.length)return kept.join(payload.language==='zh'?'':' ');
+  // An unsupported explanation needn't cost the rider the proposed name.
+  const history=payload.messages.filter(m=>m.role==='user').slice(-3);
+  const naming=history.some(m=>/\bnickname\b|\bname (?:my|our|this|it)\b|\bwhat would you call\b|名字|小名|昵称|外号|绰号|别名|별명|이름/iu.test(m.content));
+  const previous=payload.messages.filter(m=>m.role==='assistant').map(m=>m.content);
+  if(naming){
+    const quoted=reply.match(/[“「『‘"]([^”」』’"\r\n]{1,32})[”」』’"]/u)?.[1];
+    const unquoted=reply.match(/\b(?:call|name) (?:it|the basket) ([\p{L}][\p{L} '-]{0,29}?)\s*(?=[,.:!?—]|\s+(?:because|after|since|for|to celebrate)\b)/iu)?.[1]||
+      reply.match(/(?:就叫|叫它|我想叫它|我想叫)([^，。！？、“”]{1,10}?)(?=[，。！？、]|因为|毕竟)/u)?.[1]||
+      reply.match(/(?:^|[.?!]\s+)([가-힣][가-힣 \t]{0,14}?)(?:이?라고|이라) (?:부르|부를|이름)/u)?.[1];
+    const name=(quoted||unquoted||'').trim();
+    if(name&&!unsupportedCreative(name,reports)&&!/\b(?:you|because)\b|你带|네가|너는/iu.test(name)){
+      const suggested={en:`I’d call it “${name}”.`,ko:`내가 고른 별명은 ‘${name}’!`,zh:`我想叫它“${name}”。`}[payload.language];
+      if(!previous.includes(suggested))return suggested;
+    }
+    const names={
+      en:['Pocket Parade','Little Elsewhere','Crumb Club'],
+      ko:['주머니 행진곡','작은 딴길','빵꼬리'],
+      zh:['口袋游行','小岔路','面包尾巴']
+    }[payload.language];
+    const first={lumi:0,mori:1,bori:2}[payload.soul];
+    const options=names.map((_,i)=>names[(first+i)%names.length]).map(n=>({en:`How about “${n}”?`,ko:`‘${n}’ 어때?`,zh:`叫“${n}”怎么样？`}[payload.language]));
+    return options.find(line=>!previous.includes(line))||options.find(line=>line!==previous.at(-1));
+  }
+  // Preserve a concrete idea even if the entire line was an invented memory.
+  const prop=creativeProps.slice(0,5).findIndex(pattern=>pattern.test(reply));
+  const ideas={
+    en:['a paper sandwich with a bite cut out','a little loaf made of clay','an empty cup with a painted ripple','a coffee cup small enough for a thimble','a ticket that admits one bicycle','a tiny handwritten label'],
+    ko:['한입 베어 문 모양의 종이 샌드위치','찰흙으로 빚은 작은 빵','물결을 그려 넣은 빈 컵','골무만 한 커피잔','자전거 한 대용 입장권','손으로 쓴 조그만 표찰'],
+    zh:['缺了一口的纸三明治','捏成小面包的陶土','杯底画着涟漪的空杯子','顶针那么小的咖啡杯','一张只许自行车入场的门票','一枚手写的小标签']
+  };
+  const items=ideas[payload.language],start=prop<0?5:prop;
+  const options=items.map((_,i)=>items[(start+i)%items.length]).map(idea=>({en:`I’m picturing ${idea}.`,ko:`나라면 ‘${idea}’ 하나를 상상해 볼래.`,zh:`我想到的是${idea}。`}[payload.language]));
+  return options.find(line=>!previous.includes(line))||options.find(line=>line!==previous.at(-1));
+}
+
+export function reviewSpokenObservation(reply,payload,{silent=false,creative=false}={}) {
+  if(creative)reply=reviewCreativeReply(reply,payload);
   // Wordplay about a real bell gives no evidence of another rider's intent.
   const rider=payload.messages.at(-1)?.content||'';
   if(trafficSignal.test(rider)&&(definitiveSignal.test(reply)||(signalMeaning.test(rider)&&!imagined.test(reply)))){

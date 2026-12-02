@@ -173,6 +173,21 @@ const recentConversationGuide={
 };
 
 const namingRequest=/\bnickname\b|\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:(?:can|could|would) you )?(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?(?:名字|外号|外號)|叫什么名字好|별명|이름을?\s*(?:지어|붙여)|무슨 이름/iu;
+function creativeRideTurn(messages){
+  const subject=/\b(?:museum|exhibit(?:ion|ing)?|nickname|poem|verse|story)\b|博物馆|展品|小名|昵称|外号|绰号|诗句|박물관|전시|별명|시 한 줄|시구/iu;
+  const propose=/\b(?:suppose|pretend|imagine|if|would you|different idea)\b|假如|如果|假设|要是|会放|起个|取个|再想|만약|라면|다면|넣을래|전시할래|들려줘/iu;
+  const direct=text=>namingRequest.test(text)||isFictionalRideRequest(text)||(subject.test(text)&&propose.test(text));
+  const topic=/\b(?:it|this|that|exhibit(?:ing)?|name|idea|verse|line|one)\b|这个|那个|这么|不一样的名字|这句|这个名字|그 (?:말|이름|생각)|다른 (?:이름|시 한 줄|걸|건)/iu;
+  const continuation=/^(?:why\b|what makes\b|how (?:so|come)\b|what else\b|anything else\b|another\b|tell me more\b|give me (?:a different|another)\b|为什么|还有|换一个|再(?:来|想|说)|왜|어떤 이유|다른|또 뭐)/iu;
+  const standalone=/^(?:why|how so|what else(?: comes to mind)?|anything else|tell me more|为什么呢?|还有(?:呢|别的(?:吗)?)|换一个|再来一个|왜요?|어떤 이유로|또 뭐(?:가 있어)?)[.!?。！？\s]*$/iu;
+  const turns=messages.filter(m=>m.role==='user').slice(-3).reverse();
+  for(const turn of turns){
+    if(direct(turn.content))return true;
+    const text=turn.content.trim();
+    if(!standalone.test(text)&&!(text.length<=110&&continuation.test(text)&&topic.test(text)))return false;
+  }
+  return false;
+}
 
 const replayRequest=/^(?:please\s+)?(?:repeat (?:that|your (?:answer|last line))|say (?:that|it) again|再说(?:一次|一遍)|重复(?:一次|一遍)|다시\s*(?:말해|말해줘|들려줘))(?:\s*please)?[.!?。！？\s]*$/iu;
 const comparisonText=text=>text.normalize('NFKD').toLowerCase().replace(/[\s\p{P}]/gu,'');
@@ -615,6 +630,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         const nearbyPlaces=!vision&&payload.nearbyId?getNearby(payload.nearbyId,payload.soul,payload.language):null;
         const availableStops=nearbyPlaces&&{places:nearbyPlaces.places.filter(place=>!payload.declinedPlaceIds.includes(place.id))};
         const lastLine=payload.messages.at(-1).content;
+        const creative=!vision&&!payload.image&&!payload.event&&creativeRideTurn(payload.messages);
         // A second question can change the subject after the rider mentions a destination.
         const currentQuestion=/[?？]$/u.test(lastLine)?lastLine.slice(0,-1).split(/[.!?。！？\n]/u).at(-1).trim()||lastLine:lastLine;
         const routeIntent=namingRequest.test(currentQuestion)?null:destinationIntent(currentQuestion);
@@ -683,6 +699,11 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(payload.messages.some(message=>message.role==='assistant')){
             requestBody.messages[0].content+='\n'+recentConversationGuide[payload.language];
           }
+          if(creative)requestBody.messages[0].content+='\n'+{
+            en:'Invent the name, exhibit or story freely. Explain a name by its sound, shape or the idea behind it. Keep invented props and events inside the imagined scene. Only the rider can establish what they actually brought, were given, or did on this ride; earlier assistant lines cannot.',
+            ko:'별명이나 전시물, 이야기는 자유롭게 지어. 이름의 소리나 생김새, 발상에서 이유를 찾아봐. 지어낸 물건과 사건은 상상 속에 둬. 실제로 뭘 가져왔거나 받았거나 멈췄다는 건 라이더가 직접 말했을 때만 써. 네가 앞서 한 말은 근거가 아니야.',
+            zh:'名字、展品和故事可以自由想。取名理由可以来自读音、形状或联想。虚构的道具和情节只放在想象里。骑手实际带过、收到过什么，或在哪里停过，只有骑手亲口说过才算；你自己上一轮编的故事不能作证。'
+          }[payload.language];
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;
@@ -723,7 +744,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           !/\bnot\b|don't|do not|不想|不去|不要|不绕|别去|싫|말고|안 갈/iu.test(lastLine));
         // For these short invitations, check the complete sentence before any
         // fragment can reach the text stream or speech synthesis.
-        const reviewBeforeSpeech=checkPlaceReply||(!vision&&reviewRideObservation(payload));
+        const reviewBeforeSpeech=checkPlaceReply||creative||(!vision&&reviewRideObservation(payload));
         if(onDelta&&!vision&&!reviewBeforeSpeech)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
         const previous=!vision&&!reading&&!checkPlaceReply&&!payload.image&&!payload.event&&!replayRequest.test(lastLine)
@@ -758,7 +779,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         let spoken=reply;
         if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
-        else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload);
+        else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload,{creative});
         if((reviewBeforeSpeech||repeated)&&forward)await forward(spoken);
         remember();
         return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model,truncated:choice.finish_reason==='length'};

@@ -192,6 +192,81 @@ test('two identical model answers to an open follow-up produce a relevant new li
   assert.equal(...replies);
  }
 });
+test('creative exhibits, names and verse do not turn imagined props into rider memories, in text or speech',async()=>{
+ const cases=[
+  ['lumi','en',['Suppose this bike basket were a tiny museum. Which ordinary object would you exhibit first?','What makes that worth exhibiting?','Give me a different idea for the exhibit.'],
+   ['A chipped teacup.','The handle looks like a question mark.','A paper crown.'],
+   ['Someone actually handed you a drink when you stopped.','You parked, and someone gave you a drink.','The sandwich you brought fits inside.']],
+  ['mori','ko',['우리 자전거 바구니에 시 한 줄을 붙인다면 뭐라고 쓸래?','왜 그 말을 골랐어?','다른 시 한 줄도 들려줘.'],
+   ['빈 칸에도 이름이 있다.','빈 칸이라는 두 음절이 가벼워서.','한 칸만큼 쉬어 가자.'],
+   ['네가 가져온 갓 구운 빵이 떠올랐거든.','아까 네가 멈췄잖아.','네가 들고 온 샌드위치 때문이야.']],
+  ['bori','zh',['假如给我们的车篮起个和食物有关的小名，你想叫什么？','为什么喜欢这个名字？','再想一个不一样的名字。'],
+   ['我想叫它“云吞”。','这两个字念起来圆滚滚的。','“卷卷”怎么样？'],
+   ['灵感就来自你带的那袋刚出炉的面包。','还因为有人递给你一杯饮料。','你带的三明治刚好放得下。']]
+ ];
+ for(const [soul,language,prompts,good,bad] of cases){
+  const messages=[];
+  for(let i=0;i<prompts.length;i++){
+   messages.push({role:'user',content:prompts[i]});
+   for(const stream of [false,true]){
+    let calls=0;const deltas=[];
+    const service=createChatService({env,fetchImpl:async(_,opts)=>{
+     calls++;const body=JSON.parse(opts.body);assert.ok(!body.stream,'review before speech: '+prompts[i]);
+     assert.match(body.messages[0].content,/Only the rider can establish|라이더가 직접|骑手亲口/);
+     return success(good[i]+(language==='zh'?'':' ')+bad[i]);
+    }});
+    const result=await service.reply({soul,language,voice:stream,messages},stream?{onDelta:part=>deltas.push(part)}:{});
+    assert.equal(result.reply,good[i],prompts[i]);assert.equal(calls,1);
+    if(stream)assert.deepEqual(deltas,[good[i]]);
+   }
+   messages.push({role:'assistant',content:bad[i]});
+  }
+ }
+});
+test('creative answers retain rider-confirmed physical details and explicitly imagined events',async()=>{
+ const cases=[
+  ['en','I brought a sandwich.','Give my basket a nickname.','I’d name it after the sandwich you brought.'],
+  ['ko','난 빵을 가져왔어.','바구니에 별명을 붙여 줘.','네가 가져온 빵에서 따온 이름이야.'],
+  ['zh','我带了三明治。','给车篮起个小名。','就叫三角，灵感来自你带的三明治。'],
+  ['en','I only packed a scarf.','Give my basket a nickname.',"If someone handed you a drink, I'd give it a tiny umbrella."],
+  ['zh','没有带面包。','假如车篮变成博物馆，你会放什么？','要是有人递给你一杯饮料，我就把纸伞当展品。'],
+  ['ko','아직 아무것도 없어.','바구니에 별명을 붙여 줘.','네가 빵을 가져왔다면 빵집이라고 불러 볼래.']
+ ];
+ for(const [language,fact,prompt,answer] of cases){
+  const messages=[{role:'user',content:fact},{role:'assistant',content:'…'},{role:'user',content:prompt}];
+  const service=createChatService({env,fetchImpl:async()=>success(answer)});
+  assert.equal((await service.reply({soul:'bori',language,messages})).reply,answer);
+ }
+ const negative=createChatService({env,fetchImpl:async()=>success("Paper Moon. It's for the freshly baked bread you brought.")});
+ const run=async fact=>(await negative.reply({soul:'bori',language:'en',messages:[{role:'user',content:fact},{role:'assistant',content:'Noted.'},{role:'user',content:'Give my basket a nickname.'}]})).reply;
+ for(const fact of ['I brought a sandwich.','I brought bread.','If I brought freshly baked bread, would it fit?','I didn’t bring freshly baked bread.'])assert.equal(await run(fact),'Paper Moon.');
+});
+test('when a whole invented rationale is removed, keep its proposed nickname or choose another one on follow-up',async()=>{
+ const cases=[
+  ['en','Give my basket a nickname.',"I'd call it Cloud Crumb after the bread you brought.",'Cloud Crumb','You parked with the drink still warm from your pocket.','What else?'],
+  ['zh','给车篮起个小名。','灵感来自你带的三明治，所以叫它“卷卷”。','卷卷','灵感来自你带的三明治。','再想一个不一样的名字。'],
+  ['ko','바구니에 별명을 지어 줘.','네가 가져온 빵 때문에 ‘구름빵’이라고 부를래.','구름빵','네가 가져온 갓 구운 빵 때문이야.','다른 이름은?']
+ ];
+ for(const [language,start,draft,name,bad,again] of cases){
+  let generated=draft;
+  const service=createChatService({env,fetchImpl:async()=>success(generated)});
+  const messages=[{role:'user',content:start}];
+  const talk=async()=>(await service.reply({soul:'bori',language,messages})).reply;
+  let result=await talk();assert.ok(result.includes(name),result);assert.notEqual(result,draft);
+  messages.push({role:'assistant',content:result},{role:'user',content:again});generated=bad;
+  result=await talk();assert.notEqual(result,bad);
+  messages.push({role:'assistant',content:result},{role:'user',content:again});
+  const next=await talk();assert.notEqual(next,result);assert.notEqual(next,bad);
+ }
+});
+test('a factual subject change after a creative exchange does not inherit the creative filter',async()=>{
+ const service=createChatService({env,fetchImpl:async(_,opts)=>{
+  assert.doesNotMatch(JSON.parse(opts.body).messages[0].content,/Only the rider can establish/);
+  return success('Lubrication reduces friction.');
+ }});
+ const messages=[{role:'user',content:'Give my basket a nickname.'},{role:'assistant',content:'Little Bell.'},{role:'user',content:'Why do bicycle chains need lubrication?'}];
+ assert.equal((await service.reply({soul:'lumi',language:'en',messages})).reply,'Lubrication reduces friction.');
+});
 test('a rate limit on the optional rewrite preserves an on-topic answer and upstream cancellation is respected',async()=>{
  const old='The Moonbeam name is my pick.',messages=[{role:'user',content:'Can you name my bell?'},{role:'assistant',content:old},{role:'user',content:'What else comes to mind?'}];
  let calls=0;
