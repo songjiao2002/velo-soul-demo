@@ -3,7 +3,9 @@
 const senseClaims = [
   /\bI (?:(?:can|could|just|also) )*(?:hear|heard|smell|smelled|smelt) (?:a |an |the |your |those |that |fresh |music|birds|bells|bread)/iu,
   /(?:我(?:也|都|刚才|刚刚|刚|好像|仿佛|能|可以)*|我们(?:都|刚)?)\s*(?:听见|听到|闻到|嗅到)/u,
-  /(?:나도|내가|나한테|내 귀에|내 코에|방금|여기서)\s*.{0,25}(?:냄새가 나|향이 나|소리가 들|소리를 들|벨이 들)/u
+  /(?:나도|내가|나한테|내 귀에|내 코에|방금|여기서)\s*.{0,25}(?:냄새가 나|향이 나|소리가 들|소리를 들|벨이 들|들렸|들었어|들었다)/u,
+  /\bI (?:thought I |think I |also |just )?(?:heard|can hear) (?:it|that) too\b/iu,
+  /\bno (?:café chatter|traffic noise|bell sounds|bells) (?:here|around (?:us|you))\b|\bno caf[eé] chatter,? no bells\b/iu
 ];
 const sightClaims = [
   /\bI (?:(?:just|also|actually) )*(?:saw|watched|spotted|noticed|can see) (?:a |an |the |your |those |you (?:riding|passing|go by)|it (?:fly|fall))/iu,
@@ -22,6 +24,7 @@ const roadClaims = [
 ];
 const imagined = /\b(?:I imagine|I['’]m imagining|in my imagination|in (?:my|our) (?:story|daydream)|if I could|I wish I could)\b|(?:我想象|假如|要是我能|在(?:我|咱们)(?:想象|故事)里)|(?:상상해 보|상상 속|내가 만약)/iu;
 const trafficSignal=/\b(?:bell|horn|honking|honked|rang|rings?)\b|车铃|喇叭|铃声|벨|경적/iu;
+const signalMeaning=/\b(?:what .{0,45}(?:mean|meant|saying|trying to say)|was .{0,16} (?:a warning|a greeting))\b|什么意思|在说什么|想说什么|(?:무슨|어떤)\s*(?:뜻|신호|말)|뭐라고.{0,8}(?:한|말한)/iu;
 const definitiveSignal=/\b(?:not a warning|(?:only|just) (?:means? |meant )?(?:a )?(?:friendly )?(?:hello|greeting)|(?:means?|meant) (?:that )?(?:you can|it['’]s safe to) (?:go|cross))\b|不是(?:在)?警告|只是(?:在)?(?:打招呼|问好)|可以(?:放心|安全)通过|경고가 아니|경고는 아니|그냥 인사야|건너도 된다는 뜻/iu;
 const matches = (tests, text) => tests.some(pattern => pattern.test(text));
 
@@ -42,18 +45,26 @@ function unsupported(sentence, image) {
 
 export function reviewRideObservation(payload) {
   const text=payload.messages.at(-1)?.content || '';
-  return Boolean(payload.image) || (trafficSignal.test(text)&&/[?？]|什么意思|무슨 뜻/u.test(text)) || /\b(?:saw|heard|smelled|sped past|listen for|nearly flew|what.{0,12}(?:see|hear|smell))\b|看到|看见|听到|听见|闻到|看得见|差点飞|보였|봤어|들렸|들었어|날아갈 뻔|보이니|보여\?/iu.test(text);
+  return Boolean(payload.image) || (trafficSignal.test(text)&&/[?？]|\brang\b|响了|响过|울렸|울리네|뜻/u.test(text)) || /\b(?:saw|heard|smelled|sped past|listen for|nearly flew|what.{0,12}(?:see|hear|smell))\b|看到|看见|听到|听见|闻到|看得见|差点飞|보였|봤어|들렸|들었어|날아갈 뻔|보이니|보여\?/iu.test(text);
 }
 
 export function reviewSpokenObservation(reply,payload,{silent=false}={}) {
   // Wordplay about a real bell gives no evidence of another rider's intent.
-  if(trafficSignal.test(payload.messages.at(-1)?.content||'')&&definitiveSignal.test(reply)){
+  const rider=payload.messages.at(-1)?.content||'';
+  if(trafficSignal.test(rider)&&(definitiveSignal.test(reply)||(signalMeaning.test(rider)&&!imagined.test(reply)))){
     if(silent)return '';
-    return {
+    const line={
       en:"I can't tell what the other rider meant. If I gave the bell a voice, I'd imagine a little hello.",
       ko:'벨을 울린 뜻까지는 내가 알 수 없어. 벨에 목소리를 붙인다면 작은 인사처럼 상상할래.',
       zh:'我不知道对方为什么打铃。要给车铃配句台词，我倒觉得像是在说“嘿，你好呀”。'
     }[payload.language];
+    const alternate={
+      en:'Only the person ringing it knows. In my little version, the second ding answers the first one.',
+      ko:'왜 울렸는지는 울린 사람만 알겠지. 내 상상 속에서는 두 번째 소리가 첫 번째 소리에 대답하는 거야.',
+      zh:'打铃的人才知道原意。要当成小故事，我会想象第二声是在回答第一声。'
+    }[payload.language];
+    const previous=payload.messages.findLast(m=>m.role==='assistant'&&(m.content===line||m.content===alternate));
+    return previous?.content===line?alternate:line;
   }
   const sentences=reply.split(/(?<=[。！？.!?])(?=\s|\p{Script=Han}|\p{Script=Hangul})|\n+/u);
   const kept=sentences.filter(sentence=>!unsupported(sentence,Boolean(payload.image)));
