@@ -4,7 +4,7 @@ import {rideDiary as liveRideDiary,DIARY_COPY as liveDiaryLabels} from './journe
 import {CloudSpeechPlayer as LiveSpeech} from './cloud-speech.mjs';
 import {setMediaTempo as liveSetMediaTempo} from './speech-tempo.mjs';
 import {HandsFreeConversation as LiveConversation} from './hands-free.mjs';
-import {rideVoiceStatus,rideTextChatLabel,rideVoiceControlsMarkup,paintRideVoiceControls} from './ride-voice-controls.mjs';
+import {rideVoiceStatus,rideTextChatLabel,rideVoiceControlsMarkup,paintRideVoiceControls,showCameraReply,showCameraTranscript} from './ride-voice-controls.mjs';
 import {MicrophoneInput as LiveMicrophone,createMicrophoneRecognition as liveRecognition} from './microphone-asr.mjs';
 import {localEnglishEnabled,setLocalEnglishEnabled} from './local-english.mjs';
 import {ConversationAudioSession as LiveAudioSession} from './audio-session.mjs';
@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile94";
+  var se = "20261202-mobile95";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile94").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile95").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4802,11 +4802,6 @@ function bindRideMicTextChat(doc,win,open){
 }
 bindRideMicTextChat(document,window,openRideTextChat);
 kl=function(state){
- const caption=p('heardText');
- if(caption?.dataset.transcriptState==='interim'&&(!M?.active||['starting','listening','reconnecting','audio_reconnecting','speaking_no_interrupt'].includes(state))){
-   caption.textContent='';
-   delete caption.dataset.transcriptState;
- }
  referenceVoiceState(state);
  const status=p('cameraControlStatus');
  if(status&&!cameraPaused&&rideTextFallbackStates.has(state)){
@@ -5074,7 +5069,7 @@ window.addEventListener('velo:ready',()=>{
     He.setPlayback(xa, false), _e(document, "rest"), ue.stop(), xa.stop(), tl++, clearTimeout(el), document.body.classList.remove("voice-playing");
   }
   function Ca(i, e, t = P) {
-    if (M?.stop(), Ce(), Ma = t, G = { line: i, key: e, id: t }, p("cameraCaption") && (p("cameraCaption").textContent = Fe(i, W)), !Z) {
+    if (M?.stop(), Ce(), Ma = t, G = { line: i, key: e, id: t }, showCameraReply(p("cameraCaption"), Fe(i, W)), !Z) {
       hi("목소리를 쉬고 있어요.");
       return;
     }
@@ -6058,14 +6053,11 @@ window.addEventListener('velo:ready',()=>{
     });
   } }), gl = ua({ input: Yo, Socket: globalThis.WebSocket });
   M = new wt({ onTurn: Po, introduced: mi, getOpening: Ln, onOpening: (i) => {
-    p("cameraCaption") && (p("cameraCaption").textContent = i);
+    showCameraReply(p("cameraCaption"), i);
   }, Recognition: gl, releaseInput: () => Yo.release(), getContext: qn, speak: In, stopSpeech: Ce, onState: kl, onTranscript: (i, e = true) => {
-    p("cameraCaption") && (p("cameraCaption").textContent = "");
-    for (let t of ["heardText"]) {
-      let a = p(t);
-      a && (a.textContent = i, a.dataset.transcriptState = e ? "confirmed" : "interim");
-    }
-  }, onReply: (i) => {
+    showCameraTranscript(p("heardText"), i, e);
+  }, onReply: (i, playback) => {
+    showCameraReply(p("cameraCaption"), i, playback);
     p("rideQuote") && (p("rideQuote").dataset.noTranslate = "", p("rideQuote").textContent = i, p("quoteTitle").textContent = "VOICE · Qwen");
   } });
   document.addEventListener("change", (i) => {
@@ -6099,7 +6091,7 @@ window.addEventListener('velo:ready',()=>{
   bs({ getLanguage: S });
 
   function In(i, e, t = P, a = () => {}, speechOptions) {
-    if (Ce(), Ma = t, G = { line: i, key: null, id: t, dynamicLanguage: e }, p("cameraCaption") && (p("cameraCaption").textContent = i), !Z) {
+    if (Ce(), Ma = t, G = { line: i, key: null, id: t, dynamicLanguage: e }, showCameraReply(p("cameraCaption"), i, speechOptions, true), !Z) {
       a("unavailable");
       return;
     }

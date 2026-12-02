@@ -110,11 +110,6 @@ function bindRideMicTextChat(doc,win,open){
 }
 bindRideMicTextChat(document,window,openRideTextChat);
 kl=function(state){
- const caption=p('heardText');
- if(caption?.dataset.transcriptState==='interim'&&(!M?.active||['starting','listening','reconnecting','audio_reconnecting','speaking_no_interrupt'].includes(state))){
-   caption.textContent='';
-   delete caption.dataset.transcriptState;
- }
  referenceVoiceState(state);
  const status=p('cameraControlStatus');
  if(status&&!cameraPaused&&rideTextFallbackStates.has(state)){

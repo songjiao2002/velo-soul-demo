@@ -4,7 +4,7 @@ import {rideDiary as liveRideDiary,DIARY_COPY as liveDiaryLabels} from './journe
 import {CloudSpeechPlayer as LiveSpeech} from './cloud-speech.mjs';
 import {setMediaTempo as liveSetMediaTempo} from './speech-tempo.mjs';
 import {HandsFreeConversation as LiveConversation} from './hands-free.mjs';
-import {rideVoiceStatus,rideTextChatLabel,rideVoiceControlsMarkup,paintRideVoiceControls} from './ride-voice-controls.mjs';
+import {rideVoiceStatus,rideTextChatLabel,rideVoiceControlsMarkup,paintRideVoiceControls,showCameraReply,showCameraTranscript} from './ride-voice-controls.mjs';
 import {MicrophoneInput as LiveMicrophone,createMicrophoneRecognition as liveRecognition} from './microphone-asr.mjs';
 import {localEnglishEnabled,setLocalEnglishEnabled} from './local-english.mjs';
 import {ConversationAudioSession as LiveAudioSession} from './audio-session.mjs';

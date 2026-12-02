@@ -51,3 +51,20 @@ export function paintRideTalk(panel,language,active,state,audioIssue){
  panel.querySelector('[data-action="ride-text-chat"]').hidden=active||state==='off';
  panel.querySelector('[data-action="audio-unlock"]').hidden=!active||!audioIssue;
 }
+
+export function showCameraReply(bubble, text, playback, speechSegment = false) {
+ if (!bubble || !text?.trim()) return;
+ const turn = String(playback?.voiceTurnId ?? '');
+ // The text stream owns the complete reply. Playing one of its audio clips
+ // later must not shorten the caption to just that clip.
+ if (speechSegment && turn && bubble.dataset.replyTurn === turn) return;
+ bubble.dataset.replyTurn = speechSegment ? '' : turn;
+ if (bubble.textContent !== text) bubble.textContent = text;
+ bubble.parentElement.dataset.speaker = 'companion';
+}
+export function showCameraTranscript(bubble, text, confirmed) {
+ if (!bubble || !text?.trim()) return;
+ bubble.textContent = text;
+ bubble.dataset.transcriptState = confirmed ? 'confirmed' : 'interim';
+ bubble.parentElement.dataset.speaker = 'rider';
+}

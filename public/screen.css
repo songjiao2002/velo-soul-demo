@@ -1232,8 +1232,9 @@ html.mobile-layout { --screen-top: 0px; --screen-bottom: 10px; }
   border-radius: 18px;
   background: transparent;
 }
-body.voice-playing .camera-fullscreen #cameraCaption:not(:empty) { display: block; }
-body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:not(:empty))::before {
+.camera-fullscreen [data-speaker="companion"] #cameraCaption:not(:empty),
+.camera-fullscreen [data-speaker="rider"] #heardText:not(:empty) { display: block; }
+.camera-fullscreen .camera-live-caption[data-speaker]::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -1241,7 +1242,7 @@ body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:no
   border-radius: 18px;
   background: #f8f8f8;
 }
-body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:not(:empty))::after {
+.camera-fullscreen .camera-live-caption[data-speaker]::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -1265,7 +1266,7 @@ body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:no
   pointer-events: none;
 }
 .camera-control-status:empty { display: none; }
-.camera-fullscreen[data-companion-paused="true"] .camera-live-caption { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .camera-fullscreen .camera-control { transition: none; }
 }

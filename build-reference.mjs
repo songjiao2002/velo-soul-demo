@@ -12,6 +12,19 @@ replace('a.playbackRate = 1, a.onplaying', 'liveSetMediaTempo(a), a.onplaying');
 replace('on(this.bike, this.memory.theme, this.getLanguage() === "zh" ? "en" : this.getLanguage())','on(this.bike, this.memory.theme, this.getLanguage())');
 replace('W === "ko" ? Di.mori[0].line','W === "zh" ? "唔，骑得有点快啦。想慢一点就慢一点吧。" : W === "ko" ? Di.mori[0].line');
 replace('function In(i, e, t = P, a = () => {\n  }) {','function In(i, e, t = P, a = () => {}, speechOptions) {');
+replace('p("cameraCaption") && (p("cameraCaption").textContent = Fe(i, W))', 'showCameraReply(p("cameraCaption"), Fe(i, W))');
+replace('p("cameraCaption") && (p("cameraCaption").textContent = i), !Z', 'showCameraReply(p("cameraCaption"), i, speechOptions, true), !Z');
+replace('p("cameraCaption") && (p("cameraCaption").textContent = i);', 'showCameraReply(p("cameraCaption"), i);');
+replace(`    p("cameraCaption") && (p("cameraCaption").textContent = "");
+    for (let t of ["heardText"]) {
+      let a = p(t);
+      a && (a.textContent = i, a.dataset.transcriptState = e ? "confirmed" : "interim");
+    }
+  }, onReply: (i) => {
+    p("rideQuote")`, `    showCameraTranscript(p("heardText"), i, e);
+  }, onReply: (i, playback) => {
+    showCameraReply(p("cameraCaption"), i, playback);
+    p("rideQuote")`);
 replace('function ze(i, e, t = P, a = () => {\n  }) {','function ze(i, e, t = P, a = () => {}, speechOptions) {');
 replace(' : In(i, e, t, a);',' : In(i, e, t, a, speechOptions);');
 replace('source: Kt(i, t, e), onState: (n) => {','...speechOptions, source: speechOptions?.voiceTurnId ? undefined : Kt(i, t, e), onState: (n, failure) => {');
@@ -60,7 +73,20 @@ html=html.replace('<span id="voiceSelectLabel">','<span id="voiceSelectLabel" ro
 html=html.replace('<div class="settings-actions" data-no-translate>','<label class="settings-local-english" data-no-translate><input id="localEnglishChoice" type="checkbox"><span id="localEnglishLabel"></span></label><div class="settings-actions" data-no-translate>');
 html=html.replace(/<select id="voiceSelect"[^>]*>([\s\S]*?)<\/select>/,(_,options)=>'<select id="voiceSelect" aria-labelledby="voiceSelectLabel"><option value="auto">Auto</option>'+options+'<option value="zh" lang="zh">中文</option></select>');
 await writeFile(new URL('index.html',publicRoot),html);
-for(const file of ['boot.js','app.css','screen.css','interactions.js','character-toon.bundle.mjs'])await writeFile(new URL(file,publicRoot),normalize(await read('ride/'+file)));
+for (const file of ['boot.js','app.css','screen.css','interactions.js','character-toon.bundle.mjs']) {
+  let content = normalize(await read('ride/'+file));
+  if (file === 'screen.css') {
+    // Keep the reference balloon and tail visible for the latest text even
+    // after audio ends, is paused, or cannot play.
+    content = content
+      .replace('body.voice-playing .camera-fullscreen #cameraCaption:not(:empty)',
+        '.camera-fullscreen [data-speaker="companion"] #cameraCaption:not(:empty),\n.camera-fullscreen [data-speaker="rider"] #heardText:not(:empty)')
+      .replaceAll('body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:not(:empty))',
+        '.camera-fullscreen .camera-live-caption[data-speaker]')
+      .replace('.camera-fullscreen[data-companion-paused="true"] .camera-live-caption { display: none; }', '');
+  }
+  await writeFile(new URL(file,publicRoot), content);
+}
 await cp(new URL('ride/assets/',source),new URL('assets/',publicRoot),{recursive:true});
 for(const file of ['soul-blue.webp','soul-mint.webp','soul-orange.webp'])await copyFile(new URL('ride/'+file,source),new URL(file,publicRoot));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');

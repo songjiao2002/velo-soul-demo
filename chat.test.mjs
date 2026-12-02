@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {chatConfig,validateChat,createChatService,createChatHandler} from './chat-service.mjs';
-import {createSoulChat,detectInputLanguage,renderVoiceTranscript} from './public/soul-chat.mjs';
+import {createSoulChat,detectInputLanguage,renderVoiceTranscript,renderVoiceReply} from './public/soul-chat.mjs';
 import {outputLanguage} from './public/seoul-places.mjs';
 import {conversationMessages,CHAT_REQUEST_BYTES} from './public/conversation-limits.mjs';
 import {readProviderChat,readVoiceReply} from './public/chat-stream.mjs';
@@ -43,6 +43,26 @@ test('chat microphone streams live revisions into one message before the confirm
    assert.equal(row.querySelector('p').textContent,words[2]);
    assert.equal(row.dataset.transcriptState,'confirmed');
  }
+});
+
+test('streamed reply extends one bubble, keeps earlier lines, and leaves the reader’s scroll position alone',()=>{
+  const lines=[];
+  const log={scrollHeight:250,clientHeight:100,scrollTop:150,append(row){lines.push(row);row.parentElement=this;}};
+  function message(role,text){
+    const paragraph={textContent:text};
+    return {role,querySelector:()=>paragraph};
+  }
+  const rider=message('user','Seoul Forest, please.');
+  log.append(rider);
+  const first=renderVoiceReply(log,message,'The park');
+  log.scrollTop=12;
+  for (const text of ['The park path is quiet.', '', 'The park path is quiet.']) {
+    assert.equal(renderVoiceReply(log,message,text,first),first);
+    assert.equal(log.scrollTop,12);
+  }
+  const second=renderVoiceReply(log,message,'Want to stop here first?');
+  assert.deepEqual(lines,[rider,first,second]);
+  assert.equal(first.querySelector('p').textContent,'The park path is quiet.');
 });
 
 test('personality verbosity reaches voice, camera-context and automatic-scene prompts',async()=>{

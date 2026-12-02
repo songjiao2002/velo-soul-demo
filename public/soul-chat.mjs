@@ -8,7 +8,7 @@ import {MicrophoneInput,createMicrophoneRecognition} from './microphone-asr.mjs'
 import {CloudSpeechPlayer} from './cloud-speech.mjs';
 import {newVoiceTurnId,serverVoiceTurnId} from './speech-cache.mjs';
 import {HandsFreeConversation,HANDS_FREE_COPY} from './hands-free.mjs';
-import {detectInputLanguage,replyLanguage as chooseReplyLanguage,needsCamera} from './input-language.mjs';
+import {replyLanguage as chooseReplyLanguage,needsCamera} from './input-language.mjs';
 export {detectInputLanguage} from './input-language.mjs';
 import {SOULS} from './soul-core.mjs';
 import {getLanguage} from './i18n.mjs';
@@ -39,9 +39,27 @@ export function renderVoiceTranscript(log,makeMessage,text,confirmed=true){
   log.scrollTop=log.scrollHeight;
 }
 
+function isAtLatest(log) { return log.scrollHeight - log.scrollTop - log.clientHeight < 24; }
+
+export function renderVoiceReply(log, makeMessage, text, row) {
+  if (!text?.trim()) return row;
+  const follow = isAtLatest(log);
+  if (row?.parentElement === log) {
+    const paragraph = row.querySelector('p');
+    if (paragraph.textContent === text) return row;
+    paragraph.textContent = text;
+  } else {
+    row = makeMessage('assistant', text);
+    log.append(row);
+  }
+  if (follow) log.scrollTop = log.scrollHeight;
+  return row;
+}
+
 export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILanguage=getLanguage,getInputLanguage=getLanguage,onInputLanguage=()=>{},getContext=()=>({}),speakReply,stopSpeaking,canSpeak=()=>true,canPrepareFirstSpeech,primeReplies,prefetchSpeech,prepareSpeech=()=>{},introduced=new Set(),getOpening=()=>null,onVoiceStart=()=>{},onVoiceIdle=()=>{},onClose=()=>{}}={}){
   const speech=new CloudSpeechPlayer({audioSession});let autoRead=true,shareContext=true;
-  const histories={lumi:[],mori:[],bori:[]},lastReplyLanguages={};
+  const histories={lumi:[],mori:[],bori:[]};
+  const lastReplies=new Map();
   const dialog=document.createElement('dialog');dialog.className='soul-chat';dialog.dataset.noTranslate='';
   dialog.setAttribute('aria-labelledby','chatTitle');document.body.append(dialog);
   let inputLanguage='ko',replyLanguage='ko',recognizer=null;
@@ -52,8 +70,42 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
   function stopSpeech(){stopSpeaking?.();speech.cancelPrefetches();speech.stop();}
   function stopRecognition(){voiceSession.stop();clearTimeout(micTimer);if(recognizer){const r=recognizer;recognizer=null;r.abort();}microphone.release();}
   function cancel(){stopRecognition();epoch++;controller?.abort();controller=null;stopSpeech();}
-  function message(role,text){const row=document.createElement('div');row.className='chat-message '+role;const label=document.createElement('span');label.className='chat-speaker';label.textContent=role==='user'?({ko:'나',en:'You',zh:'我'}[language]):labels[language][soul];const body=document.createElement('p');body.textContent=text;row.append(label,body);return row;}
-  function paintHistory(){const log=find('#chatLog');log.replaceChildren();const history=histories[soul];if(!history.length)log.append(message('assistant',copy.welcome));else for(const m of history)log.append(message(m.role,m.content));log.scrollTop=log.scrollHeight;}
+  const speakerLabel = role => role==='user'?({ko:'나',en:'You',zh:'我'}[language]):labels[language][soul];
+  function message(role,text){const row=document.createElement('div');row.className='chat-message '+role;const label=document.createElement('span');label.className='chat-speaker';label.textContent=speakerLabel(role);const body=document.createElement('p');body.textContent=text;row.append(label,body);return row;}
+  // Keep the displayed conversation for this tab. Model context contains only
+  // successful complete turns and is intentionally bounded independently.
+  const chatLogs = new Map();
+  const streamingRows = new WeakMap();
+  function scrollLog(log) { log.scrollTop = log.scrollHeight; }
+  function appendLine(role, text) {
+    const log = find('#chatLog');
+    const follow = role === 'user' || isAtLatest(log);
+    const row = message(role, text);
+    log.append(row);
+    if (follow) scrollLog(log);
+    return row;
+  }
+  function setLastReply(text, lang, playback) {
+    latestReply = text;
+    replyLanguage = lang;
+    latestPlayback = playback;
+    lastReplies.set(soul, {text, language:lang, playback});
+  }
+  function mountLog() {
+    const container = find('#chatLog');
+    let log = chatLogs.get(soul);
+    if (log) {
+      container.replaceWith(log);
+      for (const row of log.children) {
+        row.querySelector('.chat-speaker').textContent = speakerLabel(row.classList.contains('user') ? 'user' : 'assistant');
+      }
+      log.firstElementChild.querySelector('p').textContent = copy.welcome;
+    } else {
+      log = container;
+      chatLogs.set(soul, log);
+      log.append(message('assistant', copy.welcome));
+    }
+  }
   function setStatus(text,isError=false){const el=find('#chatStatus');if(el){el.textContent=text;el.classList.toggle('error',isError);}}
   function retryHint(code,retryAfter){return ['service_busy','minute_limit','provider_rate_limited','rate_limited'].includes(code)?retryAfterLabel(language,retryAfter):'';}
   function controls(busy){find('#chatMic').disabled=busy;find('#chatSend').disabled=busy||!configured;find('#chatStop').hidden=!busy;find('#chatInput').disabled=busy;find('#chatClear').disabled=busy;find('#chatListen').disabled=busy||!latestReply;dialog.querySelectorAll('[data-starter]').forEach(b=>b.disabled=busy);}
@@ -61,36 +113,65 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     // Only static trusted UI labels are inserted as markup. User and model text always use textContent.
     dialog.innerHTML=`<header class="chat-head"><div class="avatar soul-chat-avatar">${soulPuppet(soul)}</div><div><span class="eyebrow">${s.en.toUpperCase()} · VOICE COMPANION</span><h2 id="chatTitle">${copy.title}</h2></div><button class="icon-btn" id="chatClose" aria-label="${copy.close}">×</button></header><div class="chat-intro"><p>${copy.subtitle}</p><span class="small">${copy.pause}</span></div>${weatherMarkup(language)}<details class="chat-settings"><summary>${{ko:"대화 설정",en:"Conversation settings",zh:"对话设置"}[language]}</summary><div class="chat-options"><label><input type="checkbox" id="chatAutoRead" ${autoRead?'checked':''}>${LIVE_COPY[language].auto}</label><label><input type="checkbox" id="chatShareContext" ${shareContext?'checked':''}>${LIVE_COPY[language].share}</label><span id="chatSensors" class="small"></span></div></details><div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-relevant="additions"></div><div class="chat-starters">${copy.starter.map((text,i)=>`<button type="button" data-starter="${i}">${text}</button>`).join('')}</div><form id="chatForm"><div class="chat-voice"><select id="chatInputLanguage" aria-label="${conversationLanguageLabel[language]}"><option value="auto">Auto · 자동 · 自动</option><option value="en">English</option><option value="ko">한국어</option><option value="zh">中文</option></select><button class="secondary" type="button" id="chatMic">${HANDS_FREE_COPY[language].start}</button></div><p class="continuous-hint">${{ko:"한 번 켜면 계속 대화해요. 말하고 잠시 쉬어주세요.",en:"Start once. Speak, pause, and keep the conversation going.",zh:"开启一次，持续交流。说完稍作停顿，我会回答并继续听。"}[language]}</p><meter id="chatMicLevel" min="0" max="1" value="0" aria-label="Microphone level"></meter><details class="chat-typing"><summary>${{ko:"글로 입력",en:"Type a message",zh:"用文字输入"}[language]}</summary><label for="chatInput" class="sr-only">${copy.placeholder}</label><textarea id="chatInput" rows="2" placeholder="${copy.placeholder}"></textarea><div class="chat-submit"><button type="button" class="text-button" id="chatClear">${copy.clear}</button><button type="button" class="secondary" id="chatStop" hidden>${copy.stop}</button><button type="submit" class="primary accent" id="chatSend" disabled>${copy.send}</button></div></details></form><p class="chat-status" id="chatStatus" role="status"></p><button id="chatAudioRetry" class="audio-retry" type="button" hidden>${{ko:"소리 켜고 다시 듣기",en:"Enable sound & replay",zh:"开启声音并重播"}[language]}</button><div class="chat-bottom">${audioDeviceButton(language)}<button type="button" class="text-button" id="chatListen" disabled>${copy.listen}</button><details><summary>${{ko:"개인정보 안내",en:"Privacy",zh:"数据使用说明"}[language]}</summary><p>${copy.privacy}</p><p>${VOICE_PRIVACY[language]}</p></details></div>`;
     find('#chatClose').onclick=()=>dialog.close();find('#chatForm').onsubmit=e=>{e.preventDefault();send();};
-    find('#chatStop').onclick=()=>{cancel();paintHistory();controls(false);setStatus(copy.cancelled);};
-    find('#chatClear').onclick=()=>{cancel();histories[soul]=[];latestReply='';paintHistory();controls(false);setStatus(configured?copy.ready:copy.not_configured,!configured);};
+    find('#chatStop').onclick=()=>{cancel();controls(false);setStatus(copy.cancelled);};
+    find('#chatClear').onclick=()=>{
+      cancel();
+      histories[soul]=[];
+      lastReplies.delete(soul);
+      latestReply='';
+      latestPlayback=undefined;
+      find('#chatLog').replaceChildren(message('assistant',copy.welcome));
+      controls(false);
+      setStatus(configured?copy.ready:copy.not_configured,!configured);
+    };
     find('#chatListen').onclick=readReply;find('#chatAudioRetry').onclick=readReply;find('#chatMic').onclick=recognize;find('#chatInputLanguage').value=inputLanguage;find('#chatInputLanguage').onchange=e=>{setInputLanguage(e.target.value);onInputLanguage(inputLanguage);};
     dialog.querySelectorAll('[data-starter]').forEach(b=>b.onclick=()=>{find('#chatInput').value=copy.starter[Number(b.dataset.starter)];find('#chatInput').focus();});
     find('#chatInput').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!find('#chatSend').disabled)send();}};
     find('#chatAutoRead').onchange=e=>{autoRead=e.target.checked;if(autoRead)readReply();else{voiceSession.stop();stopSpeech();}};
     find('#chatShareContext').onchange=e=>{shareContext=e.target.checked;};
     const sensors=getContext(false);find('#chatSensors').textContent=`GPS ${sensors.context?.location?'●':'○'} · CAMERA ${sensors.cameraConnected?'●':'○'}`;
-    paintHistory();setStatus(copy.checking);
+    mountLog();setStatus(copy.checking);
   }
-  async function open(id){if(!Object.hasOwn(SOULS,id))return;cancel();soul=id;language=getUILanguage();inputLanguage=getInputLanguage();copy=COPY[language]||COPY.ko;configured=false;latestReply=histories[soul].filter(m=>m.role==='assistant').at(-1)?.content||'';latestPlayback=voiceSession.playbackByMessage.get(histories[soul].at(-1));replyLanguage=lastReplyLanguages[soul]||detectInputLanguage(latestReply,language);onOpen();setUp();if(!dialog.open)dialog.showModal();const serial=epoch;controller=new AbortController();const statusController=controller;const timeout=setTimeout(()=>statusController.abort(),8000);
+  async function open(id){if(!Object.hasOwn(SOULS,id))return;cancel();soul=id;language=getUILanguage();inputLanguage=getInputLanguage();copy=COPY[language]||COPY.ko;configured=false;const previous=lastReplies.get(soul);
+    latestReply=previous?.text||'';
+    latestPlayback=previous?.playback;
+    replyLanguage=previous?.language||language;
+    onOpen();setUp();
+    if(!dialog.open)dialog.showModal();
+    scrollLog(find('#chatLog'));
+    const serial=epoch;controller=new AbortController();const statusController=controller;const timeout=setTimeout(()=>statusController.abort(),8000);
     try{const r=await appFetch('/api/chat/status',{signal:controller.signal,cache:'no-store'});if(!r.ok)throw new Error();const status=await r.json();if(serial!==epoch||!dialog.open)return;configured=status.configured===true;controls(false);setStatus(configured?copy.ready:copy.not_configured,!configured);}
     catch{if(serial===epoch&&dialog.open){controls(false);setStatus(copy.failed,true);}}
     finally{clearTimeout(timeout);if(serial===epoch)controller=null;}
   }
-  async function send(){const input=find('#chatInput'),text=input.value.trim();if(!text||!configured||controller)return;stopSpeech();stopRecognition();prepareSpeech();if(!speakReply)speech.prepare();const requestedLanguage=chooseReplyLanguage(text,inputLanguage,soul),voiceTurnId=newVoiceTurnId();const serial=++epoch,requestSoul=soul,requestCopy=copy;controller=new AbortController();const requestController=controller;const timer=setTimeout(()=>requestController.abort(),35000);controls(true);setStatus(copy.pending);find('#chatLog').append(message('user',text));find('#chatLog').scrollTop=find('#chatLog').scrollHeight;
-    try{const extra=shareContext?getContext(needsCamera(text)):{};const r=await appFetch(extra.image?'/api/chat/scene':'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({soul,language:requestedLanguage,voiceTurnId:serverVoiceTurnId(voiceTurnId),context:extra.context,image:extra.image,messages:conversationMessages(histories[soul],text)})});const data=await r.json();if(serial!==epoch||!dialog.open)return;if(!r.ok)throw conversationServiceError(data,r.headers,'failed');if(typeof data.reply!=='string'||data.soul!==requestSoul)throw new Error('failed');const answer={role:'assistant',content:data.reply};latestPlayback={voiceTurnId};voiceSession.playbackByMessage.set(answer,latestPlayback);histories[soul].push({role:'user',content:text},answer);histories[soul]=histories[soul].slice(-40);onTurn({soul,user:text,reply:data.reply});latestReply=data.reply;lastReplyLanguages[soul]=replyLanguage=requestedLanguage;input.value='';paintHistory();setStatus(data.truncated?copy.truncated:copy.ready);if(autoRead&&canSpeak())readReply();}
-    catch(error){if(serial!==epoch||!dialog.open)return;paintHistory();const code=requestController.signal.aborted?'timeout':error.message;const label=Object.hasOwn(requestCopy,code)?requestCopy[code]:copy.failed;setStatus(label+retryHint(code,error.retryAfter),true);}
+  async function send(){const input=find('#chatInput'),text=input.value.trim();if(!text||!configured||controller)return;stopSpeech();stopRecognition();prepareSpeech();if(!speakReply)speech.prepare();const requestedLanguage=chooseReplyLanguage(text,inputLanguage,soul),voiceTurnId=newVoiceTurnId();const serial=++epoch,requestSoul=soul,requestCopy=copy;controller=new AbortController();const requestController=controller;const timer=setTimeout(()=>requestController.abort(),35000);controls(true);setStatus(copy.pending);
+    const previous=find('#chatLog').lastElementChild;
+    const row=previous?.dataset.delivery==='unanswered' && previous.querySelector('p').textContent===text
+      ? previous : appendLine('user',text);
+    row.dataset.delivery='unanswered';
+    try{const extra=shareContext?getContext(needsCamera(text)):{};const r=await appFetch(extra.image?'/api/chat/scene':'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({soul,language:requestedLanguage,voiceTurnId:serverVoiceTurnId(voiceTurnId),context:extra.context,image:extra.image,messages:conversationMessages(histories[soul],text)})});const data=await r.json();if(serial!==epoch||!dialog.open)return;if(!r.ok)throw conversationServiceError(data,r.headers,'failed');if(typeof data.reply!=='string'||data.soul!==requestSoul)throw new Error('failed');const answer={role:'assistant',content:data.reply};setLastReply(data.reply,requestedLanguage,{voiceTurnId});voiceSession.playbackByMessage.set(answer,latestPlayback);histories[soul].push({role:'user',content:text},answer);histories[soul]=histories[soul].slice(-40);onTurn({soul,user:text,reply:data.reply});input.value='';delete row.dataset.delivery;appendLine('assistant',data.reply);setStatus(data.truncated?copy.truncated:copy.ready);if(autoRead&&canSpeak())readReply();}
+    catch(error){if(serial!==epoch||!dialog.open)return;const code=requestController.signal.aborted?'timeout':error.message;const label=Object.hasOwn(requestCopy,code)?requestCopy[code]:copy.failed;setStatus(label+retryHint(code,error.retryAfter),true);}
     finally{clearTimeout(timer);if(serial===epoch&&dialog.open){controller=null;controls(false);input.focus();}}
   }
-  const voiceSession=new HandsFreeConversation({Recognition,onTurn,introduced,getOpening,onOpening:(text,lang)=>{latestPlayback=undefined;latestReply=text;replyLanguage=lang;find('#chatLog').append(message('assistant',text));find('#chatListen').disabled=false;},releaseInput:()=>microphone.release(),getContext:withImage=>shareContext?getContext(withImage):{},stopSpeech,
+  const voiceSession=new HandsFreeConversation({Recognition,onTurn,introduced,getOpening,onOpening:(text,lang)=>{setLastReply(text,lang);appendLine('assistant',text);find('#chatListen').disabled=false;},releaseInput:()=>microphone.release(),getContext:withImage=>shareContext?getContext(withImage):{},stopSpeech,
     prefetchSpeech:prefetchSpeech||(speakReply?undefined:(text,language,soul,options)=>speech.preloadContinuation(text,{language,soul,...options})),
     primeReplies:primeReplies||((id,lang)=>speech.primeRideReplies(id,lang)),
     canPrepareFirstSpeech:()=>autoRead&&canSpeak()&&(speakReply?Boolean(canPrepareFirstSpeech?.()):speech.canPrepareFirstSpeech()),
     speak:(text,lang,id,onState,options)=>{if(speakReply)speakReply(text,lang,id,onState,options);else speech.speak(text,{...options,language:lang,soul:id,onState});},
     onState:state=>{
-      if(!voiceSession.active||['starting','listening','reconnecting','audio_reconnecting','speaking_no_interrupt'].includes(state))find('[data-transcript-state="interim"]')?.remove();
+      if(!voiceSession.active||state==='starting'){
+        const draft=find('[data-transcript-state="interim"]');
+        if(draft)draft.dataset.transcriptState='unconfirmed';
+      }
       if(state==='listening')setTimeout(onVoiceIdle,350);paintSoulExpression(dialog,state==='speaking'?'talking':['thinking','transcribing','synthesizing'].includes(state)?'thinking':['listening','hearing','quiet'].includes(state)?'listening':'rest');if(!voiceSession.active){chatWakeLock?.release().catch(()=>{});chatWakeLock=null;}if(!dialog.open)return;const c=HANDS_FREE_COPY[language];const button=find('#chatMic');if(button){button.textContent=voiceSession.active?c.stop:c.start;button.setAttribute('aria-pressed',String(voiceSession.active));}dialog.dataset.voiceState=state;setStatus(c[state]||c.failed);const retry=find('#chatAudioRetry');if(retry)retry.hidden=!voiceSession.audioIssue;},
     onTranscript:(text,confirmed)=>{if(dialog.open)renderVoiceTranscript(find('#chatLog'),message,text,confirmed);},
-    onReply:(text,playback)=>{latestPlayback=playback;latestReply=text;lastReplyLanguages[soul]=replyLanguage=chooseReplyLanguage(text,inputLanguage,soul);paintHistory();find('#chatListen').disabled=false;}
+    onReply:(text,playback)=>{
+      if (!dialog.open || !text?.trim()) return;
+      setLastReply(text,chooseReplyLanguage(text,inputLanguage,soul),playback);
+      const row=renderVoiceReply(find('#chatLog'),message,text,streamingRows.get(playback));
+      if (playback) streamingRows.set(playback,row);
+      find('#chatListen').disabled=false;
+    }
   });
   voiceSession.histories=histories;
   function recognize(){
@@ -107,7 +188,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     setStatus(state==='playing'?copy.speaking:['blocked','unavailable'].includes(state)?copy.unavailable:copy.ready);
   };if(speakReply)speakReply(latestReply,locale,soul,onState,latestPlayback);else speech.speak(latestReply,{...latestPlayback,language:locale,soul,onState});}
   dialog.addEventListener('close',()=>{cancel();onClose();});dialog.addEventListener('cancel',()=>{cancel();onClose();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open){cancel();paintHistory();controls(false);setStatus(copy.cancelled);}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open){cancel();controls(false);setStatus(copy.cancelled);}});
   function setInputLanguage(value){
     if(value===inputLanguage||!['auto','en','ko','zh'].includes(value))return;
     inputLanguage=value;
@@ -116,11 +197,11 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     if(voiceSession.active){voiceSession.setLanguage(value);return;}
     if(controller&&configured){
       ++epoch;controller.abort();controller=null;
-      paintHistory();controls(false);setStatus(copy.ready);
+      controls(false);setStatus(copy.ready);
     }
     stopSpeech();
   }
   function canAnnounceWeather(){return dialog.open&&shareContext&&autoRead&&!voiceSession.audioIssue&&voiceSession.active&&['listening','quiet'].includes(voiceSession.state)&&Date.now()-voiceSession.stateSince>250;}
-  function announceWeather(line,lang){if(!canAnnounceWeather())return false;const ok=voiceSession.announce(line,lang);if(ok){latestPlayback=undefined;latestReply=line;replyLanguage=lang;find('#chatLog').append(message('assistant',line));find('#chatListen').disabled=false;}return ok;}
-  return {forget(id){if(!Object.hasOwn(histories,id))return;if(soul===id){cancel();latestReply='';if(dialog.open)dialog.close();}histories[id]=[];introduced.delete(id);},voiceActive:()=>voiceSession.active,open,setInputLanguage,canAnnounceWeather,announceWeather,isOpen(){return dialog.open;},close(){cancel();if(dialog.open)dialog.close();}};
+  function announceWeather(line,lang){if(!canAnnounceWeather())return false;const ok=voiceSession.announce(line,lang);if(ok){setLastReply(line,lang);appendLine('assistant',line);find('#chatListen').disabled=false;}return ok;}
+  return {forget(id){if(!Object.hasOwn(histories,id))return;if(soul===id){cancel();latestReply='';if(dialog.open)dialog.close();}histories[id]=[];chatLogs.delete(id);lastReplies.delete(id);introduced.delete(id);},voiceActive:()=>voiceSession.active,open,setInputLanguage,canAnnounceWeather,announceWeather,isOpen(){return dialog.open;},close(){cancel();if(dialog.open)dialog.close();}};
 }

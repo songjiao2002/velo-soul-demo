@@ -3,9 +3,28 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {createShutterGesture,rememberScan,readScanHistory,mobileScanner,mobileDiaryEntry} from './public/mobile-flow.mjs';
-import {rideTalkPanel,paintRideTalk,rideVoiceStatus,rideTextChatLabel} from './public/ride-voice-controls.mjs';
+import {rideTalkPanel,paintRideTalk,rideVoiceStatus,rideTextChatLabel,showCameraReply,showCameraTranscript} from './public/ride-voice-controls.mjs';
 import {HANDS_FREE_COPY} from './public/hands-free.mjs';
 import {COMMUNICATION_LIMIT_COPY} from './public/conversation-limits.mjs';
+test('camera captions retain the full turn across audio segments, silence and interruptions',()=>{
+ const scene={dataset:{}};
+ const reply={dataset:{},parentElement:scene},rider={dataset:{},parentElement:scene};
+ for (const voiceTurnId of ['cloud-turn',17]) {
+   const playback={voiceTurnId};
+   showCameraReply(reply,'Want to stop for bread?',playback);
+   showCameraReply(reply,'bread?',playback,true);
+   showCameraTranscript(rider,' ',false);
+   assert.equal(scene.dataset.speaker,'companion');
+   assert.equal(reply.textContent,'Want to stop for bread?');
+   showCameraTranscript(rider,'Seoul Forest, please.',true);
+   showCameraReply(reply,'bread?',playback,true);
+   assert.equal(scene.dataset.speaker,'rider');
+   assert.equal(rider.textContent,'Seoul Forest, please.');
+   showCameraReply(reply,'There’s a café near the park.',undefined,true);
+   assert.equal(scene.dataset.speaker,'companion');
+   assert.equal(reply.textContent,'There’s a café near the park.');
+ }
+});
 test('shutter short press captures once, hold finishes once, cancellation does neither',()=>{
  let task,photo=0,finish=0;const gesture=createShutterGesture({capture:()=>photo++,finish:()=>finish++,setTimer:fn=>(task=fn,1),clearTimer:()=>task=null});
  gesture.begin();gesture.end();gesture.end();assert.equal(photo,1);assert.equal(finish,0);
