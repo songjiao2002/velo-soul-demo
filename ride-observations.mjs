@@ -109,8 +109,26 @@ function reviewCreativeReply(reply,payload){
     const lead=sentence.split(/[,，—]\s*(?:because|after|since|for the|因为|毕竟|네가|니가|아까)/iu)[0].trim();
     if(lead!==sentence&&lead.length>3&&!unsupportedCreative(lead,reports))kept.push(lead+(payload.language==='zh'?'。':'.'));
   }
-  if(kept.length===sentences.length&&kept.every((line,i)=>line===sentences[i]))return reply;
-  if(kept.length)return kept.join(payload.language==='zh'?'':' ');
+  if(kept.length){
+    const clean=kept.length===sentences.length&&kept.every((line,i)=>line===sentences[i])?reply:kept.join(payload.language==='zh'?'':' ');
+    // A narrator can invent a rider's inner life just as easily as a physical
+    // object. Keep that second person inside an explicitly fictional scene.
+    const narratesRider=kept.some(line=>{
+      if(!/\b(?:you|your|yours)\b|你|네가|네\s|너의|너는|넌/iu.test(line))return false;
+      if(conditionalAction.test(line)||creativeActions.some(action=>action.claim.test(line)&&!unsupportedCreative(line,reports)))return false;
+      if(/^\s*(?:would you|do you|could you|what would you|how would you|要不要|你想不想|你愿意|어때|어떨까)/iu.test(line))return false;
+      return true;
+    });
+    if(!narratesRider)return clean;
+    const frames={
+      en:['In my imagined version, it goes like this','Here’s how I’d write that scene','Picture this little story with me'],
+      ko:['내가 지어낸 장면은 이래','이야기로 쓰면 이렇게 들려','내 상상 속에서는 이런 장면이야'],
+      zh:['我脑海里的小故事是这样的','要写成故事，我会这样讲','我想象的是这么一幕']
+    }[payload.language];
+    const earlier=payload.messages.filter(m=>m.role==='assistant').map(m=>m.content);
+    const frame=frames.find(f=>!earlier.slice(-2).some(line=>line.startsWith(f)))||frames[0];
+    return payload.language==='zh'?frame+'：“'+clean+'”':frame+' — “'+clean+'”';
+  }
   // An unsupported explanation needn't cost the rider the proposed name.
   const history=payload.messages.filter(m=>m.role==='user').slice(-3);
   const naming=history.some(m=>/\bnickname\b|\bname (?:my|our|this|it)\b|\bwhat would you call\b|名字|小名|昵称|外号|绰号|别名|별명|이름/iu.test(m.content));

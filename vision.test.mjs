@@ -4,11 +4,21 @@ import http from 'node:http';
 import {SceneGate,frameSignature} from './public/vision-core.mjs';
 import {SoulVisionObserver,captureVisionFrame} from './public/soul-vision.mjs';
 import {validateVision,createChatService,createChatHandler} from './chat-service.mjs';
+import {reviewSpokenObservation} from './ride-observations.mjs';
 const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
 const body={soul:'lumi',language:'zh',image};
 const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,reply:'That purple car looks like a little grape on wheels!'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
 const upstream=v=>json({choices:[{message:{content:JSON.stringify(v)},finish_reason:'stop'}]});
+test('invented rider habits in creative replies stay inside a story with varied framing',()=>{
+ for(const [language,line] of [['en','Your thumb always rests there when you think.'],['ko','네 손이 늘 그 자리에 머물러.'],['zh','因为每次你往里塞点心，它就鼓起小肚子。']]){
+  const payload={language,messages:[{role:'user',content:'Imagine a story.'}]};
+  const imagined=()=>reviewSpokenObservation(line,payload,{creative:true});
+  const first=imagined();assert.ok(first.includes(line)&&first!==line);
+  payload.messages.push({role:'assistant',content:first},{role:'user',content:'Why?'});
+  const second=imagined();assert.ok(second.includes(line)&&first!==second);
+ }
+});
 
 test('vision accepts only bounded inline JPEG data, never remote URLs or arbitrary bodies',()=>{
  assert.equal(validateVision(body).language,'zh');
