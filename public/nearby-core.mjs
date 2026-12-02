@@ -53,23 +53,68 @@ const popoOffers={
   n=>`窝在车篮里还挺舒服的。不过，要是你想去「${n}」找点吃的，记得叫我。`
  ]
 };
-export const POPO_INVITATION_COUNT=popoOffers.en.length;
+const moriOffers={
+ en:[
+  (n,d,_,detour)=>`I’d love a closer look at ${n}.${d&&!detour?` It’s about ${d} away in a straight line.`:''} Fancy a little detour${detour?' before we carry on':''}?`,
+  n=>`${n} has me wondering. If we stop, shall we each pick one detail to show the other?`,
+  n=>`What do you imagine when you hear “${n}”? I’m tempted to go and see if we guessed right.`,
+  (n,d)=>`My vote goes to ${n}${d?`, about ${d} away in a straight line`:''}. Want to take a peek, or keep rolling?`,
+  n=>`I wonder what I’d miss on a quick visit to ${n}. Fancy taking a proper look?`,
+  n=>`${n} belongs on my “come back someday” list. Unless you’d like to explore it now?`
+ ],
+ ko:[
+  (n,d,_,detour)=>`‘${n}’에선 뭐가 제일 먼저 눈에 들어올까? ${d&&!detour?`직선으로 ${d}쯤이래. `:''}${detour?'가던 길 계속 가기 전에 잠깐':'우리 잠깐'} 들러 볼래?`,
+  n=>`지도에서 ‘${n}’ 이름을 보니 궁금해졌어. 들르게 되면 각자 눈에 띈 걸 하나씩 골라서 보여 줄까?`,
+  n=>`‘${n}’ 하면 뭐가 떠올라? 난 우리가 상상한 거랑 얼마나 비슷한지 보러 가고 싶어.`,
+  (n,d)=>`나라면 ‘${n}’에 한 표야. ${d?`직선으로 ${d} 정도래. `:''}잠깐 구경할까, 좀 더 달릴까?`,
+  n=>`‘${n}’에서 딱 한 가지만 자세히 볼 수 있다면 뭘 고르게 될까? 내키면 같이 찾아보자.`,
+  n=>`‘${n}’은 다음에 궁금한 곳으로 남겨 둬도 좋겠다. 아니면 이번에 한번 볼래?`
+ ],
+ zh:[
+  (n,d,_,detour)=>`我想凑近看看「${n}」。${d&&!detour?`直线大约 ${d}。`:''}要不要${detour?'先':''}绕过去瞧一眼？`,
+  n=>`「${n}」勾起了我的好奇心。要是停一停，我们各挑一个小细节指给对方看，好吗？`,
+  n=>`听见「${n}」这个名字，你会想到什么？我有点想去对对答案。`,
+  (n,d)=>`我投「${n}」一票。${d?`直线大约 ${d}。`:''}你想去探个究竟，还是再骑一段？`,
+  n=>`要是在「${n}」只能仔细看一样东西，我会挑什么呢？有兴趣的话一起去找找。`,
+  n=>`我想把「${n}」记在下次探险的清单上。除非你现在就想去？`
+ ]
+};
+const luluOffers={
+ en:[
+  (n,d,_,detour)=>`${n} is ${d&&!detour?`about ${d} away in a straight line`:'nearby'}. Fancy a quiet pause there${detour?' first':''}?`,
+  n=>`I’m happy to keep you company a little longer. If your legs fancy a rest, my pick is ${n}.`,
+  n=>`Could we have a minute at ${n}, just to ourselves? Another day would suit me too.`,
+  (n,d)=>`How does a breather at ${n} sound?${d?` It’s about ${d} away as the crow flies.`:''} There’s no hurry.`,
+  n=>`I like a ride with room to linger. If you feel that way too, we could stop at ${n}.`,
+  n=>`Shall we save ${n} for the way back? I’m enjoying riding along with you just now.`
+ ],
+ ko:[
+  (n,d,_,detour)=>`‘${n}’이 근처에 있어. ${d&&!detour?`직선으로 ${d}쯤이야. `:''}${detour?'먼저 잠깐':'잠깐'} 쉬어 갈래?`,
+  n=>`난 너랑 좀 더 달려도 좋아. 다리가 쉬고 싶다고 하면 ‘${n}’은 어때?`,
+  n=>`‘${n}’에서 우리끼리 잠깐 조용히 있어 볼까? 오늘 그냥 지나가도 괜찮아.`,
+  (n,d)=>`숨 한번 돌리고 싶으면 ‘${n}’에 들러도 좋겠다. ${d?`직선으로 ${d} 정도야. `:''}서두를 건 없어.`,
+  n=>`난 한 곳에 조금 오래 머무는 쪽이 좋아. 너도 그런 기분이면 ‘${n}’에 잠깐 들를래?`,
+  n=>`‘${n}’은 돌아오는 길로 남겨 둘까? 난 지금 이렇게 나란히 달리는 것도 좋아.`
+ ],
+ zh:[
+  (n,d,_,detour)=>`「${n}」${d&&!detour?`离这里直线大约 ${d}`:'就在附近'}。想${detour?'先':''}去那儿安静地歇一会儿吗？`,
+  n=>`我还想陪你慢慢骑一段。要是腿想放个假，我会选「${n}」。`,
+  n=>`想去「${n}」留一分钟给我们自己吗？今天先路过也好。`,
+  (n,d)=>`要是想缓口气，「${n}」怎么样？${d?`直线大约 ${d}。`:''}咱们不赶时间。`,
+  n=>`我喜欢在一个地方多待一会儿。你也有这个兴致的话，可以在「${n}」停一停。`,
+  n=>`把「${n}」留到回程再去，好不好？我还挺喜欢现在这样陪着你骑。`
+ ]
+};
+const soulOffers={lumi:moriOffers,mori:luluOffers,bori:popoOffers};
+export const invitationCount=soul=>soulOffers[soul]?.en.length||0;
+export const POPO_INVITATION_COUNT=invitationCount('bori');
 export function invitation(place,soul,language='en',withDestination=false,variation=0){
- const n=placeName(place,language),d=place.distance<1000?`${place.distance} m`:`${(place.distance/1000).toFixed(1)} km`;
- if(soul==='bori'){
-  const offers=popoOffers[language]||popoOffers.en;
-  const thoughts=popoThoughts[language]||popoThoughts.en;
-  return offers[variation%offers.length](n,Number.isFinite(place.distance)?d:null,thoughts[place.kind]||thoughts.restaurant,withDestination);
- }
- if(withDestination){
-  const offers={
-   en:{lumi:`I’d love a closer look at ${n}. Feel like a little detour before we carry on?`,mori:`${n} is nearby. Fancy a quiet pause there first?`},
-   ko:{lumi:`근처에 ${n}이래. 난 거기가 좀 궁금한데, 가던 길 계속 가기 전에 살짝 들러 볼까?`,mori:`${n} 근처야. 먼저 잠깐 느긋하게 쉬었다 갈래?`},
-   zh:{lumi:`附近有个地方叫「${n}」，我有点好奇。要不要先绕过去瞧瞧？`,mori:`「${n}」就在附近。想先去那儿歇一会儿，再接着走吗？`}
-  };
-  return (offers[language]||offers.en)[soul];
- }
- const lines={en:{lumi:`${n} is about ${d} away in a straight line. I'm curious what we might discover there. Fancy a little detour?`,mori:`There's ${n}, about ${d} away in a straight line. We could take a gentle break there, if you feel like it.`},ko:{lumi:`직선거리로 약 ${d}에 ${n}이 있대. 어떤 작은 발견이 기다릴지 궁금해. 잠깐 들러볼까?`,mori:`직선거리로 약 ${d}에 ${n}이 있대. 쉬고 싶으면 천천히 들러도 좋겠어.`},zh:{lumi:`${n}离这里直线大约${d}。我有点好奇那里有什么新发现，想绕过去看看吗？`,mori:`${n}离这里直线大约${d}。如果你想歇一歇，我们可以慢慢过去。`}};
- return (lines[language]||lines.en)[soul];
+ const catalog=soulOffers[soul];
+ if(!catalog)return;
+ const name=placeName(place,language),offers=catalog[language]||catalog.en;
+ let distance=null;
+ if(Number.isFinite(place.distance)&&place.distance>=0)distance=place.distance<1000?`${place.distance} m`:`${(place.distance/1000).toFixed(1)} km`;
+ const thoughts=popoThoughts[language]||popoThoughts.en;
+ return offers[variation%offers.length](name,distance,thoughts[place.kind]||thoughts.restaurant,withDestination);
 }
 export function routeLink(from,to){const u=new URL('https://brouter.de/brouter-web/');u.hash='map=15/'+from.lat+'/'+from.lon+'&lonlats='+[from,to].map(p=>p.lon+','+p.lat).join(';')+'&profile=trekking';return u.href;}

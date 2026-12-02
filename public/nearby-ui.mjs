@@ -1,5 +1,5 @@
 import {appFetch} from './app-network.mjs';
-import {freshPoint,invitation,CATEGORY_NAMES,POPO_INVITATION_COUNT,routeLink,samePlace} from './nearby-core.mjs';
+import {freshPoint,invitation,CATEGORY_NAMES,invitationCount,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
 import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop} from './destination-intent.mjs';
 const COPY={
@@ -13,7 +13,7 @@ Object.assign(COPY.ko,{denied:'위치 권한이 차단되어 있어요. 브라�
 Object.assign(COPY.zh,{denied:'定位权限已被阻止。请在浏览器设置中允许定位，再重试。',unsupported:'当前浏览器无法定位，请在手机浏览器中打开 HTTPS 网址。',paused:'陪伴已暂停，恢复陪伴后会继续附近建议。',expired:'地点列表已过期，请刷新列表后重新规划路线。',unknownDistance:'暂无定位',voiceMuted:'请先恢复陪伴，再收听建议。',voiceBusy:'角色正在聆听或说话，请等对话安静后再试。',voiceLoading:'正在准备语音建议…',voicePlaying:'正在播放语音建议…',voiceFailed:'语音未能播放，请再次点击听听建议。',voiceBlocked:'请再次点击听听建议，允许播放声音。'});
 const distance=m=>m<1000?`${m} m`:`${(m/1000).toFixed(1)} km`;
 const fieldSourceLabel={en:'Seoul Forest guide · source',ko:'서울숲 장소 목록 · 출처',zh:'首尔林地点资料来源'};
-const POPO_OFFER_KEY='velo.popo.nextNearbyLine';
+const nearbyLineKeys={lumi:'velo.mori.nextNearbyLine',mori:'velo.lulu.nextNearbyLine',bori:'velo.popo.nextNearbyLine'};
 export class NearbyCompanion{
  constructor({getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,isActive=()=>!!doc.querySelector('.camera-fullscreen'),autoStart=false,showEntry=true,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
   Object.assign(this,{getPoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,isActive,autoStart,showEntry,canSpeak,canSpeakManual,prepareSpeech,speak,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
@@ -25,7 +25,7 @@ export class NearbyCompanion{
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.popoOfferStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.declinedPlaces=[];this.onClearRoute();this.dialog?.close();}
+ reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.declinedPlaces=[];this.onClearRoute();this.dialog?.close();}
  riderTurn(text){
   const intent=destinationIntent(text);
   if(intent==='focus')this.riderDestination=String(text).trim().slice(0,400);
@@ -70,22 +70,21 @@ export class NearbyCompanion{
   const onState=state=>{if(serial!==this.speechSerial||session!==this.session)return;this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');if(state==='blocked'&&this.autoStart&&!manual){this.audioBlocked=true;this.blockedPlace=p;}if(state==='playing'){this.lastInvited=p;this.blockedPlace=null;}};
   const soul=this.getSoul(),language=this.getVoiceLanguage();
   const placeIndex=this.seen.findIndex(other=>samePlace(p,other));
-  if(soul==='bori'&&this.popoOfferStart==null){
-   this.popoOfferStart=0;
+  const count=invitationCount(soul),storageKey=nearbyLineKeys[soul];
+  if(this.offerStart==null){
+   this.offerStart=0;
    try{
-    const saved=Number(this.doc.defaultView?.localStorage.getItem(POPO_OFFER_KEY));
-    if(Number.isInteger(saved)&&saved>=0&&saved<POPO_INVITATION_COUNT)this.popoOfferStart=saved;
+    const saved=Number(this.doc.defaultView?.localStorage.getItem(storageKey));
+    if(Number.isInteger(saved)&&saved>=0&&saved<count)this.offerStart=saved;
    }catch{}
   }
-  const variation=(this.popoOfferStart||0)+(placeIndex<0?this.seen.length:placeIndex);
+  const variation=(this.offerStart||0)+(placeIndex<0?this.seen.length:placeIndex);
   const line=invitation(p,soul,language,Boolean(this.riderDestination),variation);
   try{const result=this.speak(line,language,onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
   catch{onState('failed');return false;}
   if(placeIndex<0){
    this.seen.push(p);
-   if(soul==='bori'){
-    try{this.doc.defaultView?.localStorage.setItem(POPO_OFFER_KEY,String((variation+1)%POPO_INVITATION_COUNT));}catch{}
-   }
+   try{this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));}catch{}
   }
   this.lastSpoken=this.now();if(this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;return true;
  }

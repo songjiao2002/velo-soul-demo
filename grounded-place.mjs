@@ -1,4 +1,4 @@
-import {CATEGORY_NAMES,invitation,placeName,POPO_INVITATION_COUNT} from './public/nearby-core.mjs';
+import {CATEGORY_NAMES,invitation,invitationCount,placeName} from './public/nearby-core.mjs';
 import {destinationIntent} from './public/destination-intent.mjs';
 
 const placeSearch=[
@@ -144,7 +144,7 @@ export function groundedPlaceReply(reply,payload,places,question=payload.message
  const name=placeName(stop,language);
  const hasDestination=Boolean(payload.riderDestination||destinationIntent(messages.at(-1).content)==='focus');
  const useShortOffer=hasDestination||!Number.isFinite(stop.distance);
- const count=soul==='bori'?POPO_INVITATION_COUNT:1;
+ const count=invitationCount(soul);
  const offers=Array.from({length:count},(_,index)=>invitation(stop,soul,language,useShortOffer,index));
  const picks=simplePicks[language](name);
  const recent=recentReplies(messages);

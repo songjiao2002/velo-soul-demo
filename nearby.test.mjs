@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {freshPoint,rankPlaces,invitation,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {freshPoint,rankPlaces,invitation,invitationCount,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
@@ -120,23 +120,26 @@ function companion(fetchImpl,options={}){
 test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
  let finish,signal;const a=companion((_,options)=>{signal=options.signal;return new Promise(r=>finish=r);});t.after(()=>a.c.destroy());a.c.tick();assert.equal(a.calls,0);a.gps(null);a.c.enable();assert.equal(a.calls,0);a.gps(point);a.c.tick();assert.equal(a.calls,1);a.soul('mori');a.c.tick();assert.equal(signal.aborted,true);finish(Response.json({id:'old',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));await flush();assert.equal(a.c.result,null);assert.deepEqual(a.c.context(),{});
 });
-test('Popo varies automatic place invitations while riding to Seoul Forest and resumes the rotation on the next scan',async t=>{
- for(const language of ['en','ko']){
-  const places=['Aster','Indigo','Fern','Elm','Linden'].map((name,index)=>({
-   name,id:'node/'+index,kind:'cafe',lat:point.lat+.005*index,lon:point.lon
+test('each soul varies automatic invitations with or without a destination, replays a stop and resumes on the next scan',async t=>{
+ for(const soul of ['lumi','mori','bori'])for(const language of ['en','ko','zh'])for(const hasDestination of [true,false]){
+  assert.ok(invitationCount(soul)>=5);
+  const places=Array.from({length:invitationCount(soul)},(_,index)=>({
+   name:'Place '+index,id:'node/'+index,kind:INTERESTS[soul][0],lat:point.lat+.005*index,lon:point.lon
   }));
   let current=0;
-  const lookup=async()=>Response.json({id:'search'+current,soul:'bori',places:[places[current]]});
-  const options={autoStart:true,showEntry:false,canSpeak:()=>true,getLanguage:()=>language};
+  const lookup=async()=>Response.json({id:'search'+current,soul,places:[places[current]]});
+  const options={autoStart:true,showEntry:false,canSpeak:()=>true,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=>language};
   const a=companion(lookup,options);t.after(()=>a.c.destroy());
   const storage=new Map();
   a.c.doc.defaultView={localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}};
-  const destination=language==='ko'?'서울숲에 가고 싶어.':'I want to go to Seoul Forest.';
-  a.c.riderTurn(destination);await flush();a.c.tick();
+  const destination={en:'I want to go to Seoul Forest.',ko:'서울숲에 가고 싶어.',zh:'想去首尔森林。'}[language];
+  if(hasDestination)a.c.riderTurn(destination);
+  await flush();a.c.tick();
   const lines=[a.spoken.at(-1)];
   a.c.listen(places[0].id);assert.equal(a.spoken.at(-1),lines[0]);
   const nextRide=companion(lookup,{...options,document:a.c.doc});t.after(()=>nextRide.c.destroy());
-  nextRide.c.riderTurn(destination);await flush();nextRide.c.tick();
+  if(hasDestination)nextRide.c.riderTurn(destination);
+  await flush();nextRide.c.tick();
   assert.notEqual(nextRide.spoken[0],lines[0]);
   for(current=1;current<places.length;current++){
    const stamp=time+current*310000;
@@ -147,7 +150,7 @@ test('Popo varies automatic place invitations while riding to Seoul Forest and r
   }
   const wording=lines.map((line,i)=>{assert.ok(line.includes(places[i].name));return line.replace(places[i].name,'<place>');});
   assert.equal(new Set(wording).size,places.length);
-  assert.equal(a.c.context().riderDestination,destination);
+  assert.equal(a.c.context().riderDestination,hasDestination?destination:undefined);
   assert.equal(a.c.route,null);
  }
 });
