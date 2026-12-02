@@ -22,3 +22,4 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
+import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver} from './soul-vision.mjs';

@@ -72,8 +72,42 @@ test('a conversation starting during analysis suppresses the camera reply',async
 });
 test('camera sampling uses only the video image at a bounded resolution',()=>{
  const old=globalThis.document,video={readyState:4,videoWidth:1080,videoHeight:1920};let drawn,canvas;
- globalThis.document={createElement:()=>canvas={getContext:()=>({drawImage:(...args)=>drawn=args}),toDataURL:(type,q)=>{assert.equal(type,'image/jpeg');assert.equal(q,.65);return image;}}};
+ globalThis.document={createElement:()=>canvas={getContext:()=>({drawImage:(...args)=>drawn=args,getImageData:()=>({data:[110,40,20,255,245,240,210,255]})}),toDataURL:(type,q)=>{assert.equal(type,'image/jpeg');assert.equal(q,.65);return image;}}};
  try{assert.equal(captureVisionFrame(video),image);assert.equal(canvas.width,360);assert.equal(canvas.height,640);assert.equal(drawn[0],video);}finally{globalThis.document=old;}
+});
+
+test('a covered lens stays quiet, then a clear frame can be observed without restarting',async()=>{
+ let visible=false,calls=0,next;
+ const states=[],observer=new SoulVisionObserver({capture:()=>visible?image:undefined,
+  fetchImpl:async url=>{if(url.endsWith('/status'))return json({configured:true});calls++;return json(observed);},
+  setTimer:f=>(next=f,1),clearTimer:()=>{},onState:s=>states.push(s)});
+ await observer.start('lumi','en');
+ assert.equal(calls,0);assert.equal(states.at(-1),'quiet');
+ visible=true;await next();
+ assert.equal(calls,1);assert.equal(states.at(-1),'reply');
+ observer.stop();
+});
+
+test('reading a sign uses the supplied frame, keeps the printed language and abstains on illegible text',async()=>{
+ for(const [soul,language,question] of [
+  ['lumi','en','Read the single word on this sign.'],
+  ['mori','ko','간판에 적힌 영어 단어 하나만 그대로 읽어 줘.'],
+  ['bori','zh','请只读出牌子上写的那个英文单词。']
+ ]){
+  let visible='BAKERY',calls=0;
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_,options)=>{
+   const request=JSON.parse(options.body);calls++;
+   assert.equal(request.response_format.type,'json_object');
+   assert.equal(request.messages.length,2);
+   return json({choices:[{message:{content:JSON.stringify({text:visible})}}]});
+  }});
+  const payload={soul,language,voice:true,messages:[{role:'user',content:question}]},chunks=[];
+  const missing=await service.reply(payload);assert.equal(missing.model,'ride-facts');assert.equal(calls,0);
+  const result=await service.reply({...payload,image},{onDelta:t=>chunks.push(t)});
+  assert.equal(result.reply,'BAKERY');assert.deepEqual(chunks,['BAKERY']);
+  visible=null;const unclear=await service.reply({...payload,image});
+  assert.match(unclear.reply,/make out|어려워|看不清/);
+ }
 });
 test('vision HTTP uses the background budget and leaves rider chat available',async t=>{
  const handler=createChatHandler({env:{DASHSCOPE_API_KEY:'test',QWEN_MAX_DAILY_REQUESTS:'1'},fetchImpl:async()=>upstream(observed)});

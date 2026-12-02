@@ -48,8 +48,71 @@ test('a rider’s account is attributed, previous assistant claims and unrelated
  assert.match(respond({messages,language:'en'}),/you said “Last ride we went to Seoul Forest.”/);
  const unrelated={exchanges:[{user:'I like light blue.'}]};
  assert.equal(respond(ask(messages.at(-1).content,'en','bori',{deviceMemory:unrelated})),respond(ask(messages.at(-1).content)));
- const saved={exchanges:[{user:'We visited a riverside café.'}]};
+ const saved={soul:'mori',exchanges:[{user:'We visited a riverside café.'}]};
  assert.match(respond(ask(messages.at(-1).content,'en','mori',{deviceMemory:saved})),/A rider on this device said .*can’t tell which ride/);
+});
+
+function turns(...lines){return lines.map((content,i)=>({role:i%2?'assistant':'user',content}));}
+test('short follow-ups keep their subject across languages and do not turn shop hours into weather',()=>{
+ const first='月亮咖啡馆今天开门吗？',answer='我没有这家店的营业时间。';
+ const weather={code:0,temperatureC:32,observedAt:Date.now(),fetchedAt:Date.now()};
+ for(const [soul,language,follow,expected] of [
+  ['lumi','en','那明天呢？',/opening hours/],
+  ['bori','ko','How about tomorrow?',/영업시간/],
+  ['mori','zh','그럼 내일은?',/营业时间/]
+ ]){
+  const messages=turns(first,answer,follow,'No hours available.', 'Are you sure?');
+  assert.match(respond({soul,language,messages:messages.slice(0,3)},{weather,places}),expected);
+  assert.match(respond({soul,language,messages},{weather,places}),expected);
+  assert.equal(respond({soul,language,messages:turns('Let’s pick a day for a picnic.','Sounds fun.',follow)}),null);
+ }
+ assert.equal(respond({soul:'bori',language:'zh',messages:turns(first,answer,'给这家店起个外号。','要不就叫月亮杯。','真的？')}),null);
+ assert.equal(respond({soul:'mori',language:'en',messages:turns(first,answer,'How about a story instead?')}),null);
+});
+test('a previous companion claim is not evidence; a rider report is identified as such',()=>{
+ const assistantClaim='Moon Cafe is open until ten.';
+ for(const question of ['你刚才说它开到十点，你确定吗？','You said it was open until ten. Are you sure?','아까 열 시까지 영업한다고 했지? 확실해?']){
+  const result=respond({soul:'bori',language:'en',messages:turns('Let’s chat.',assistantClaim,question)},{places});
+  assert.match(result,/opening hours/);
+  assert.doesNotMatch(result,/ten|10/);
+ }
+ const riderReport='The sign at Moon Cafe says it closes at ten.';
+ const messages=turns(riderReport,'Thanks for the note.','Are you sure about that?');
+ const reported=respond({soul:'mori',language:'zh',messages});
+ assert.ok(reported.includes(riderReport));
+ assert.match(reported,/你.*说/);
+ assert.match(reported,/营业时间|核实/);
+});
+test('other companions’ stored exchanges cannot become this character’s last ride',()=>{
+ const deviceMemory={soul:'lumi',exchanges:[{user:'We visited Blue Pier.'}]};
+ for(const soul of ['mori','bori']){
+  const question=ask('Where did we go on our last ride?','en',soul,{deviceMemory});
+  assert.doesNotMatch(respond(question),/Blue Pier/);
+ }
+ const currentMemory={soul:'bori',exchanges:[{user:'We visited Moon Cafe.'}]};
+ for(const question of ['Where did I go on my last ride with Lulu?','你记得我上次和露露骑车去了哪里吗？','지난번 루루랑 어디 갔지?']){
+  assert.doesNotMatch(respond(ask(question,'en','bori',{deviceMemory:currentMemory})),/Moon Cafe/);
+ }
+});
+test('map distances resolve a full branch name, retain ambiguous matches, and never resolve invented aliases',()=>{
+ const places=[
+  {id:'1',name:'Moon Cafe',names:{zh:'月亮咖啡'},distance:30},
+  {id:'2',name:'Moon Cafe Riverside',names:{zh:'月亮咖啡江边店'},distance:950},
+  {id:'3',name:'Moon Cafe',names:{zh:'月亮咖啡'},distance:460}
+ ];
+ for(const question of ['How far is Moon Cafe?','离月亮咖啡有多远？']){
+  const answer=respond(ask(question),{places});
+  assert.match(answer,/more than one map listing/);assert.doesNotMatch(answer,/30|460|950/);
+ }
+ assert.match(respond(ask('How far is Moon Cafe Riverside?'),{places}),/950 m/);
+ assert.match(respond(ask('离月亮咖啡江边店有多远？','zh'),{places}),/950 米/);
+ assert.match(respond(ask('How far is Moon Cafeteria?'),{places}),/don’t have a verified distance/);
+ assert.match(respond(ask('How far are Moon Cafe and Moon Cafe Riverside?'),{places}),/more than one/);
+ const ambiguous=respond(ask('How far is Moon Cafe?'),{places});
+ const clarification=turns('How far is Moon Cafe?',ambiguous,'我说的是「月亮咖啡江边店」。');
+ assert.match(respond({messages:clarification,soul:'bori',language:'ko'},{places}),/950m/);
+ const messages=turns('Tell me a story about Moon Cafe Riverside.','I call it The Lantern.','How far is The Lantern?');
+ assert.match(respond({language:'en',soul:'bori',messages},{places}),/don’t have a verified distance/);
 });
 test('imagination, general knowledge, rider observations and destination choice remain conversational',()=>{
  for(const text of [

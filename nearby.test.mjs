@@ -250,6 +250,46 @@ test('nearby place requests distinguish an invitation from ordinary conversation
  for(const ask of ['Is there a cafe nearby?','Any parks around here?','附近有什么咖啡店？','哪里有附近的公园？','근처에 카페 있어?','이 주변에 공원 추천해 줘.'])assert.ok(asksForNearbyPlace(ask),ask);
  for(const other of ['I like the cafe nearby.','Is the nearby cafe open?','附近有个咖啡店，我刚路过。','附近那家咖啡店几点关门？','근처에 카페가 있어서 좋아.','근처 카페 영업시간 알아?'])assert.equal(asksForNearbyPlace(other),false,other);
 });
+test('category and straight-line distance outrank persona, map ordering and the model’s venue choice',()=>{
+ const sameName=[{id:'far',name:'Echo',kind:'cafe',distance:480},{id:'near',name:'Echo',kind:'cafe',distance:72}];
+ const park={id:'park',name:'Echo Park',kind:'park',distance:5};
+ const artMuseum={id:'art',name:'Hill Art Museum',kind:'museum',distance:320};
+ const cases=[
+  ['en','Where is the nearest café?','Where can we find the closest art museum?',/straight line/,/cycling routes/,/no verified distances/],
+  ['ko','가장 가까운 카페는 어디야?','가장 가까운 미술관',/직선/,/자전거 경로/,/거리 정보가 없어/],
+  ['zh','最近咖啡馆','最近的美术馆在哪里？',/直线/,/骑行路线/,/没有可核实的距离/]
+ ];
+ for(const soul of ['lumi','mori','bori'])for(const [language,ask,art,straight,route,unknown] of cases){
+  const answer=(question,places)=>groundedPlaceReply('Definitely Echo Park, the fastest ride.',{soul,language,messages:[{role:'user',content:question}]},places);
+  assert.ok(asksForNearbyPlace(ask),ask);assert.ok(asksForNearbyPlace(art),art);
+  const mixed=[park,...sameName,{id:'missing',name:'Echo Garden',kind:'cafe'}];
+  const nearest=answer(ask,mixed);
+  assert.match(nearest,/Echo/);assert.match(nearest,/72/);assert.match(nearest,straight);assert.match(nearest,route);
+  assert.doesNotMatch(nearest,/480|Echo Park|Echo Garden|fastest/);
+  const missing=answer(ask,[park,artMuseum]);assert.doesNotMatch(missing,/Echo|Hill|fastest/);assert.match(missing,/café|카페|咖啡馆/);
+  const noDistance=answer(ask,[park,{id:'c',name:'Echo East',kind:'cafe'}]);
+  assert.match(noDistance,/Echo East/);assert.match(noDistance,unknown);assert.doesNotMatch(noDistance,/NaN|undefined|\d/);
+  const artChoices=[park,{id:'generic',name:'History Museum',kind:'museum',distance:1},artMuseum];
+  assert.match(answer(art,artChoices),/Hill Art Museum/);assert.doesNotMatch(answer(art,[park]),/Echo/);
+  const otherOrigin={en:'Which café is closest to Seoul Forest?',ko:'서울숲에서 가장 가까운 카페?',zh:'离首尔森林最近的咖啡馆？'}[language];
+  const differentOrigin=answer(otherOrigin,mixed);
+  assert.match(differentOrigin,/other starting point|다른 지점|另一个地点/);assert.doesNotMatch(differentOrigin,/Echo|72|480/);
+ }
+ const payload={soul:'lumi',language:'en',messages:[{role:'user',content:'Where should we go?'}]};
+ assert.equal(groundedPlaceReply('How about Echo West?',payload,[sameName[0],{...sameName[1],name:'Echo West'}]),'How about Echo West?');
+});
+test('once all matching places have been declined no other category is substituted or the rejected name repeated',async()=>{
+ const cafe={name:'Rejected Café',id:'c',kind:'cafe',distance:10};
+ const park={name:'Wrong Category',id:'p',kind:'park',distance:1};
+ for(const soul of ['lumi','mori','bori']){
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[cafe,park]}),fetchImpl:async()=>Response.json({choices:[{message:{content:'Wrong Category?'}}]})});
+  for(const declinedPlaceIds of [['c'],['c','p']]){
+   const frames=[];
+   const {reply}=await service.reply({soul,language:'en',messages:[{role:'user',content:'Where is the nearest café?'}],context:{nearbyId:'00000000-0000-0000-0000-000000000002',declinedPlaceIds}},{onDelta:delta=>frames.push(delta)});
+   assert.match(reply,/verified match.*café/);assert.doesNotMatch(reply,/Rejected|Wrong Category/);assert.equal(frames.join(''),reply);
+  }
+ }
+});
 test('open choices without a verified place rotate character wishes without promoting unverified names from history',()=>{
  for(const language of ['en','ko','zh'])for(const soul of ['lumi','mori','bori']){
   const messages=[{role:'assistant',content:'Unverified Rose Pavilion'},{role:'user',content:'Your pick?'}];

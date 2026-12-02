@@ -1,27 +1,68 @@
-import {invitation,placeName,POPO_INVITATION_COUNT} from './public/nearby-core.mjs';
+import {CATEGORY_NAMES,invitation,placeName,POPO_INVITATION_COUNT} from './public/nearby-core.mjs';
 import {destinationIntent} from './public/destination-intent.mjs';
 
 const placeSearch=[
  {
   near:/\b(?:near(?:by| (?:me|us|here))|nearest|closest|around (?:here|me|us)|in (?:the|this) area)\b/iu,
   place:/\b(?:places?|spots?|stops?|caf[eé]s?|coffee ?shops?|baker(?:y|ies)|restaurants?|ice cream|food courts?|parks?|gardens?|nature reserves?|viewpoints?|galler(?:y|ies)|museums?|sights?|attractions?|artworks?|landmarks?)\b/iu,
-  request:/^(?:any|which|where(?:['’]s| is| are)|what(?:['’]s| is| are)|(?:please )?(?:recommend|suggest|find))\b|\b(?:is there|are there|can you (?:recommend|suggest|find)|looking for|do you know)\b/iu
+  request:/^(?:any|which|where(?:['’]s| is| are| can| do| could)|what(?:['’]s| is| are)|(?:please )?(?:recommend|suggest|find))\b|\b(?:is there|are there|can you (?:recommend|suggest|find)|looking for|do you know)\b/iu
  },
  {
-  near:/附近|周[边围]|这一带|离(?:这里|我|我们)最近/u,
+  near:/附近|周[边围]|这一带|最近/u,
   place:/地方|景点|名胜|咖啡|餐[厅馆]|饭[店馆]|面包店|公园|花园|美术馆|博物馆|画廊|冰淇淋|小吃|美食|观景/u,
   request:/有(?:没有|什么|哪些|哪家|哪儿)|有.{1,25}(?:吗|么|嘛|[？?])|哪[儿里家个些]|推荐|找(?:找|个|一家)|想找/u
  },
  {
-  near:/근처|주변|이\s*동네|가까운|제일\s*가까/u,
+  near:/근처|주변|이\s*동네|가까운|(?:제일|가장)\s*가까/u,
   place:/곳|장소|명소|카페|커피숍|식당|음식점|맛집|빵집|공원|정원|전망대|미술관|박물관|갤러리|아이스크림/u,
   request:/있(?:어(?:요)?|을까(?:요)?|나요|나|니)[.?!？！\s]*$|어디|추천(?:해|할)|찾아\s*줘|찾고\s*있/u
  }
 ];
+const soughtCategories={
+ artMuseum:/\bart museums?\b|美术馆|美術館|미술관/iu,
+ cafe:/\bcaf[eé]s?(?![\p{L}\p{N}])|\bcoffee\s?shops?\b|咖啡(?:馆|店|厅)?|카페|커피숍/iu,
+ bakery:/\bbaker(?:y|ies)\b|面包店|빵집|베이커리/iu,
+ restaurant:/\brestaurants?\b|餐[厅馆]|饭[店馆]|식당|음식점|맛집/iu,
+ ice_cream:/\bice[ -]cream(?: shops?)?\b|冰淇淋(?:店)?|아이스크림(?:\s*가게)?/iu,
+ food_court:/\bfood courts?\b|美食广场|푸드\s*코트/iu,
+ museum:/\bmuseums?\b|博物馆|박물관/iu,
+ gallery:/\bgaller(?:y|ies)\b|画廊|갤러리|화랑/iu,
+ park:/\bparks?\b|公园|공원/iu,
+ garden:/\bgardens?\b|花园|庭园|정원/iu,
+ nature_reserve:/\bnature reserves?\b|自然保护区|자연\s*보호\s*구역/iu,
+ viewpoint:/\b(?:viewpoints?|lookouts?)\b|观景[点台]|전망대/iu,
+ historic:/\b(?:historic sites?|monuments?|memorials?)\b|古迹|历史遗迹|유적지|기념물/iu,
+ artwork:/\b(?:public art|artworks?|sculptures?)\b|公共艺术|雕塑|공공\s*미술|조각상/iu,
+ attraction:/\b(?:sights?|attractions?|landmarks?)\b|景点|名胜|명소/iu
+};
+const nearestWord=/\b(?:nearest|closest)\b|最近|(?:제일|가장)\s*가까(?:운|이)/iu;
+function categoriesIn(text){
+ // An art museum is more specific than the map's generic museum classification.
+ const rest=text.replace(soughtCategories.artMuseum,'');
+ return Object.entries(soughtCategories).filter(([kind,pattern])=>pattern.test(kind==='museum'?rest:text)).map(([kind])=>kind);
+}
+function categoryMatches(place,kind){
+ if(kind!=='artMuseum')return place.kind===kind;
+ return ['museum','gallery'].includes(place.kind)&&[place.name,...Object.values(place.names||{})].some(name=>soughtCategories.artMuseum.test(name));
+}
+function shortNearest(text,kinds){
+ if(!kinds.length||!nearestWord.test(text))return false;
+ let rest=text.replace(nearestWord,'');
+ for(const kind of kinds)rest=rest.replace(soughtCategories[kind],'');
+ return /^(?:the|的|离我|离我们|哪里|在哪[里儿]?|은|는|가|이|어디|[?？.!\s])*$/iu.test(rest);
+}
+function otherDistanceOrigin(text){
+ if(/\b(?:closest|nearest)\b[^.?!]{0,60}\b(?:to|near|around)\s+(?!(?:me|us|here|(?:my|our) (?:current )?(?:location|position))\b)[\p{L}\p{N}]/iu.test(text))return true;
+ if(/(?:距离?|离)(?!(?:我(?:们)?(?:现在的位置)?|这(?:里|儿)|当前位置|我所在的位置)\s*最近)[^，。！？\s]{1,32}最近/u.test(text))return true;
+ const origin=text.match(/([\p{L}\d]+?)(?:에서|에)\s*(?:제일|가장)\s*가까/u)?.[1];
+ return Boolean(origin&&!['여기','이곳','현위치','현재위치'].includes(origin));
+}
 
 export function asksForNearbyPlace(text=''){
  if(/\b(?:hours|open|opens|opened|opening|close|closes|closed|rating|rated|menu|prices?)\b|营业|几点|开门|关门|评分|菜单|价格|영업|몇\s*시|문\s*(?:연|열|닫)|평점|메뉴|가격/iu.test(text))return false;
- return placeSearch.some(({near,place,request})=>near.test(text)&&place.test(text)&&request.test(text));
+ const kinds=categoriesIn(text);
+ return shortNearest(text,kinds)||(kinds.length>0&&nearestWord.test(text)&&otherDistanceOrigin(text)&&/[?？]\s*$/u.test(text))||
+  placeSearch.some(({near,place,request})=>near.test(text)&&(kinds.length||place.test(text))&&request.test(text));
 }
 
 const simplePicks={
@@ -33,6 +74,11 @@ const noVerifiedPlace={
  en:"I don't have a verified place to suggest here yet.",
  ko:'아직 이 근처에서 확인된 장소가 없어.',
  zh:'我这边还没查到可以推荐的附近地点。'
+};
+const categoryCopy={
+ en:{artMuseum:'art museum',join:' or ',missing:label=>"I don't have a verified match for “"+label+"” in the places checked here.",nearest:(name,d)=>'Of the matching map entries with a distance, '+name+' is closest in a straight line, about '+d+' m. I haven’t compared cycling routes.',unknown:name=>'The map lists '+name+', but the matching entries have no verified distances. I can’t tell which is closest.'},
+ ko:{artMuseum:'미술관',join:' 또는 ',missing:label=>'지금 확인한 장소 중에는 ‘'+label+'’에 맞는 곳이 없어.',nearest:(name,d)=>'거리 정보가 있는 후보 중에서는 ‘'+name+'’까지 직선으로 약 '+d+'m라서 가장 가까워. 자전거 경로는 비교하지 않았어.',unknown:name=>'지도에 ‘'+name+'’이 있어. 그런데 조건에 맞는 장소들의 거리 정보가 없어서 어디가 제일 가까운지는 몰라.'},
+ zh:{artMuseum:'美术馆',join:'或',missing:label=>'这次查到的地点里，没有能确认是「'+label+'」的。',nearest:(name,d)=>'这次查到且有距离的匹配地点里，「'+name+'」的直线距离最近，约 '+d+' 米。实际骑行路线还没比较过。',unknown:name=>'地图上查到「'+name+'」，但匹配地点都没有可核实的距离，我没法判断哪一个最近。'}
 };
 const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/[‘’]/g,"'").trim();
 const unmappedIdeas={
@@ -66,14 +112,34 @@ export function unmappedRideIdea({language,soul,messages}){
  return leastRecentlySaid(unmappedIdeas[language][soul],recentReplies(messages));
 }
 
-export function groundedPlaceReply(reply,payload,places){
+export function groundedPlaceReply(reply,payload,places,question=payload.messages.at(-1).content){
  const {language,soul,messages}=payload;
- if(!places?.length)return noVerifiedPlace[language];
+ const nearbyRequest=asksForNearbyPlace(question);
+ const kinds=nearbyRequest?categoriesIn(question):[];
+ const candidates=(places||[]).filter(place=>!kinds.length||kinds.some(kind=>categoryMatches(place,kind)));
+ const copy=categoryCopy[language];
+ if(!candidates.length){
+  const label=kinds.map(kind=>CATEGORY_NAMES[language][kind]||copy[kind]).join(copy.join);
+  return label?copy.missing(label):noVerifiedPlace[language];
+ }
+ if(nearbyRequest&&nearestWord.test(question)){
+  if(otherDistanceOrigin(question))return {
+   en:'These distances are measured from your last location. I can’t tell which place is closest to that other starting point.',
+   ko:'지금 있는 거리는 마지막으로 확인한 네 위치를 기준으로 한 거야. 다른 지점에서 어느 곳이 제일 가까운지는 알 수 없어.',
+   zh:'这些直线距离是从你上次定位的位置算的。我没法据此判断哪一家离你说的另一个地点最近。'
+  }[language];
+  const measured=candidates.filter(place=>Number.isFinite(place.distance)&&place.distance>=0);
+  if(!measured.length)return copy.unknown(placeName(candidates[0],language));
+  const closest=measured.reduce((best,place)=>place.distance<best.distance?place:best);
+  return copy.nearest(placeName(closest,language),Math.round(closest.distance));
+ }
  const input=normalize(reply);
  // A model may choose a map entry. Its other text supplies no facts about that entry.
- const mentioned=places.find(place=>[place.name,...Object.values(place.names||{})]
-  .some(alias=>alias&&input.includes(normalize(alias))));
- const stop=mentioned||places[0];
+ // Match the most specific alias so "Aster" cannot swallow "Aster Garden".
+ const matches=candidates.flatMap(place=>[place.name,...Object.values(place.names||{})]
+  .filter(alias=>alias&&input.includes(normalize(alias))).map(alias=>({place,length:normalize(alias).length})));
+ matches.sort((a,b)=>b.length-a.length);
+ const stop=matches[0]?.place||candidates[0];
  const name=placeName(stop,language);
  const hasDestination=Boolean(payload.riderDestination||destinationIntent(messages.at(-1).content)==='focus');
  const useShortOffer=hasDestination||!Number.isFinite(stop.distance);

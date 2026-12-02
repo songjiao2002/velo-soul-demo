@@ -80,6 +80,70 @@ test('only bounded completed exchanges of the current character and selected pho
  const payload=diaryPayload(record,'ko');assert.equal(payload.conversation.length,8);assert.equal(payload.photos.length,3);assert.equal(payload.conversation.at(-1).user,'line 29');assert.doesNotMatch(JSON.stringify(payload),/PRIVATE NOTE|37\.123456|previous rider/);
  await assert.rejects(generateRideDiary(record,'ko',{fetchImpl:async()=>Response.json({rideId:'other',soul:'bori',language:'ko',title:'x',body:'x'})}));
 });
+test('a destination, a refused offer and an old camera comment never establish a diary visit',async()=>{
+ for(const [soul,language] of [['lumi','en'],['mori','ko'],['bori','zh']]){
+  const user='I want to go to Seoul Forest. I never said we visited Bean Cafe. No detours today.';
+  const impression='We smelled fresh coffee as we entered Bean Cafe.';
+  const calls=[];
+  const service=createChatService({env,fetchImpl:async(_,options)=>{
+   const request=JSON.parse(options.body);calls.push(request);
+   if(request.messages[0].content.startsWith('PHOTO_EVIDENCE'))return Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:['we visited Bean Cafe'],impressions:[impression]})}}]});
+   return answer();
+  }});
+  const result=await service.diary({...input(soul,language),photos:[],conversation:[{user,reply:'Maybe a coffee stop first?'}],observations:[{scene:'cafe',impression}]});
+  assert.equal(result.provider,'Local');assert.ok(diaryFormat(result.body,language).valid);
+  assert.doesNotMatch(result.body,/Bean Cafe|Seoul Forest|smelled/);
+  assert.doesNotMatch(JSON.stringify(calls),/We smelled fresh coffee|Maybe a coffee stop first/);
+ }
+});
+test('a full-length invented arrival or sensory scene never survives as a completed diary',async()=>{
+ for(const [soul,claim] of [['lumi','We arrived at Seoul Forest, but I wish we had stayed longer.'],['bori','I smelled fresh coffee at Bean Cafe.'],['mori','The rider visited Bean Cafe.']]){
+  const good=rideDiary({soul:'lumi'},'en').body;
+  const bad=good.replace(/^.*?\./,claim);
+  assert.ok(diaryFormat(bad,'en').valid);
+  const service=createChatService({env,fetchImpl:async(_,options)=>JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE')?photoAnswer():answer('en',bad)});
+  const result=await service.diary(input(soul));
+  assert.equal(result.provider,'Local');assert.ok(diaryFormat(result.body,'en').valid);
+  assert.ok(!result.body.includes(claim));
+ }
+});
+test('a mixed source keeps its real observation without upgrading a denied visit, a photo or generated camera text',async()=>{
+ const requests=[];
+ const user='I never visited Bean Cafe. That blue door looks like the sea.';
+ const service=createChatService({env,fetchImpl:async(_,options)=>{
+  const request=JSON.parse(options.body);
+  requests.push(request);
+  if(request.messages[0].content.startsWith('PHOTO_EVIDENCE'))return Response.json({choices:[{message:{content:JSON.stringify({facts:['A blue door.','We smelled freshly ground beans.'],quotes:['visited Bean Cafe','That blue door looks like the sea.'],impressions:['I heard their coffee grinder.']})}}]});
+  return answer();
+ }});
+ const result=await service.diary({...input(),conversation:[{user,reply:'A detour would be fun.'}],observations:[{scene:'cafe',impression:'I heard their coffee grinder.'}]});
+ assert.equal(result.provider,'Qwen');
+ const evidence=JSON.parse(requests[1].messages[1].content.split('\n').at(-1));
+ assert.deepEqual(evidence.visiblePhotoDetails,['A blue door.']);assert.deepEqual(evidence.riderExcerpts,['That blue door looks like the sea.']);
+ assert.doesNotMatch(JSON.stringify(requests),/coffee grinder|A detour would be fun|visited Bean Cafe/);
+});
+test('a documented stop stays attributed to the rider; a translated paragraph cannot invent a visit',async()=>{
+ const user='I stopped at Bean Cafe.';
+ const afterword=rideDiary({soul:'lumi'},'en').body.replace(/^.*?\./,'The rider said they stopped at Bean Cafe.');
+ const service=createChatService({env,fetchImpl:async(_,options)=>{
+  const system=JSON.parse(options.body).messages[0].content;
+  return system.startsWith('PHOTO_EVIDENCE')?Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:[user]})}}]}):answer('en',afterword);
+ }});
+ const real=await service.diary({...input(),photos:[],conversation:[{user,reply:'Welcome back.'}]});
+ assert.equal(real.provider,'Qwen');assert.equal(real.body,afterword);
+ for(const [language,fabrication] of [['ko','우리는 서울숲에 도착했어.'],['zh','我们去了首尔森林。']]){
+  const translate=()=>Response.json({choices:[{message:{content:JSON.stringify({title:'Memory',paragraphs:[fabrication,'⋯','⋯']})}}]});
+  const other=createChatService({env,fetchImpl:async(_,options)=>{
+   const system=JSON.parse(options.body).messages[0].content;
+   if(system.startsWith('PHOTO_EVIDENCE'))return photoAnswer();
+   return system.startsWith('Translate')?translate():answer();
+  }});
+  const fallback=await other.diary(input('lumi',language));
+  assert.equal(fallback.provider,'Local');assert.doesNotMatch(fallback.body,/서울숲|首尔森林/);
+  assert.equal(fallback.baseDiary.language,'en');
+  await assert.rejects(other.diary({...input('lumi',language),sourceDiary:{title:'Memory',body:'A blue window.\n\nA thought.\n\nA wish.'}}),{code:'invalid_diary_evidence'});
+ }
+});
 test('diary HTTP endpoint supports native and same-origin use while rejecting foreign sites and oversized bodies',async t=>{
  const handler=createChatHandler({env,fetchImpl:async(_,options)=>JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE')?photoAnswer():answer()}),server=http.createServer((req,res)=>handler(req,res));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const base='http://127.0.0.1:'+server.address().port;
  const send=(origin,body=input())=>fetch(base+'/api/diary',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});

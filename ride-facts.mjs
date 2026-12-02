@@ -109,6 +109,8 @@ const copy={
   location:'I don’t have a reliable location to name this spot.',
   speed:'I don’t have a current speed reading.',speedEstimate:n=>'GPS reports about '+n+' km/h.',
   distance:'I don’t have a verified distance to that place.',
+  ambiguous:'That could refer to more than one map listing. Which branch or full place name do you mean?',
+  otherRide:'I don’t have that companion’s ride record.',
   memory:'I don’t have a record that tells me that about our last ride.',
   earlier:s=>'Earlier in this chat, you said “'+s+'”',
   saved:s=>'A rider on this device said “'+s+'” I can’t tell which ride it was.',
@@ -127,6 +129,7 @@ const copy={
   forecast:'그 시간대의 예보는 확인할 수 없어.',wind:'그 바람 정보는 확인할 수 없어.',
   estimate:s=>'이 지역의 추정 날씨는 '+s.replace(' · ',', 기온은 약 ')+'야.',windEstimate:n=>'이 지역의 추정 풍속은 시속 약 '+n+'km야.',
   distance:'그곳까지 얼마나 먼지 확인할 만한 정보가 없어.',memory:'지난 라이딩에 대해 그걸 확인할 수 있는 기록이 없어.',
+  ambiguous:'지도에서 어느 곳을 말하는지 하나로 정할 수 없어. 어느 지점인지, 전체 이름을 알려 줄래?',otherRide:'그 친구와 달린 기록은 나에게 없어.',
   earlier:s=>'이 대화에서 아까 네가 “'+s+'”라고 했어.',saved:s=>'이 기기의 이전 대화에 “'+s+'”라는 말이 남아 있어. 어느 라이딩 때인지는 알 수 없어.',
   position:(name,d)=>'GPS 기준으로 '+name+'까지 직선거리 약 '+d+'m야.',
   listing:(name,d)=>'지도에 '+name+'이라는 곳이 있어.'+(Number.isFinite(d)?' 직선거리로 약 '+d+'m야.':'')
@@ -140,6 +143,7 @@ const copy={
   forecast:'我没有那个时段的天气预报。',wind:'我没有这项风况数据。',
   estimate:s=>'这片区域的天气估计是'+s.replace(' · ','，气温约 ')+'。',windEstimate:n=>'这片区域的估计风速约为每小时 '+n+' 公里。',
   location:'我没有能确认当前位置的定位信息。',distance:'我没有查到去那个地方的距离。',memory:'我手里的记录确认不了上次骑行的这件事。',
+  ambiguous:'地图上有不止一个可能的地点。你说的是哪家分店，或者它的全名是什么？',otherRide:'我没有你和那位伙伴一起骑行的记录。',
   speed:'我没有现在的骑行速度读数。',speedEstimate:n=>'定位显示我们的速度约为每小时 '+n+' 公里。',
   earlier:s=>'你刚才在这段对话里说过：“'+s+'”',saved:s=>'这台设备以前留下过一句：“'+s+'” 我不能确定是哪次骑行。',
   position:(name,d)=>'定位显示我们离「'+name+'」直线大约 '+d+' 米。',
@@ -161,16 +165,26 @@ const general=/\b(?:in general|usually|do you see (?:the point|what i mean)|can 
 const quoting=/\b(?:translate|how do you say|what did i (?:say|tell you)|i (?:told|just told|just said) you)\b|怎么翻译|翻译一下|我刚才说的|我刚告诉你的|번역|아까\s*내가\s*(?:말한|한\s*말)/u;
 const riderReport=/\b(?:i|we) (?:went|saw|visited|ate|had|heard|stopped|told|rode)\b|(?:上次|上回).{0,10}(?:我|我们|咱们)|(?:我们|我).{0,12}(?:去了|看到|见到|吃了|骑到|聊了)|(?:지난번|저번|지난\s*라이딩).{0,28}(?:갔어|먹었어|봤어|들렀어|탔어)/u;
 const pastRide=/\b(?:last (?:ride|time)|previous ride)\b|上次|上回|지난번|저번|지난\s*(?:번|라이딩)/u;
-function memoryReply(payload,c){
- const question=payload.messages.at(-1).content;
+const withCompanion={
+ lumi:/\b(?:(?:with|to|tell|told) mori|mori and i)\b|(?:和|跟|与|告诉)\s*(?:莫里|mori)|모리(?:랑|와|하고|에게|한테)/iu,
+ mori:/\b(?:(?:with|to|tell|told) lulu|lulu and i)\b|(?:和|跟|与|告诉)\s*(?:露露|lulu)|루루(?:랑|와|하고|에게|한테)/iu,
+ bori:/\b(?:(?:with|to|tell|told) popo|popo and i)\b|(?:和|跟|与|告诉)\s*(?:波波|popo)|포포(?:랑|와|하고|에게|한테)/iu
+};
+const rememberedConversation=/\bwhat did (?:i|we) (?:tell|say to|discuss|talk about|talk to)\b|(?:聊|说|讲)(?:了|过)?什么|무슨\s*(?:얘기|이야기)|뭐라고\s*(?:했|말했)/u;
+function otherCompanion(text,soul){
+ return Object.keys(withCompanion).find(id=>id!==soul&&withCompanion[id].test(text));
+}
+function memoryReply(payload,c,question){
+ const mentioned=otherCompanion(question,payload.soul);
  const categories=[/where|哪|어디/iu,/eat|ate|drink|먹|吃|喝/iu,/see|saw|봤|보았|看到|看见/iu];
  const specific=categories.findIndex(test=>test.test(question));
  const evidence=[/\b(?:went|visited|stopped|rode) (?:at |to |in |by )?\S|去了|去过|骑到|에\s*(?:갔|들렀)/iu,/\b(?:ate|drank|ordered)\b|吃了|喝了|먹었|마셨/iu,/\bsaw\b|看到|看见|봤어|보았/iu];
  const openQuestion=/what (?:do you remember|happened|did we do)|(?:做了什么|还记得.{0,8}(?:什么|哪些))|뭐\s*했|무슨\s*일/iu.test(question);
- const matches=text=>text?.length<=220&&!/[?？]/u.test(text)&&(evidence[specific]?evidence[specific].test(text):openQuestion);
+ const matches=text=>text?.length<=220&&!/[?？]/u.test(text)&&otherCompanion(text,payload.soul)===mentioned&&(evidence[specific]?evidence[specific].test(text):openQuestion);
  const prior=payload.messages.slice(0,-1).filter(m=>m.role==='user').findLast(m=>pastRide.test(normalized(m.content))&&riderReport.test(normalized(m.content))&&matches(m.content));
  if(prior)return c.earlier(prior.content);
- const saved=payload.deviceMemory?.exchanges?.findLast(e=>matches(e.user));
+ if(mentioned)return c.otherRide;
+ const saved=payload.deviceMemory&&payload.deviceMemory.soul===payload.soul&&payload.deviceMemory.exchanges?.findLast(e=>matches(e.user));
  return saved?c.saved(saved.user):c.memory;
 }
 
@@ -182,11 +196,81 @@ function weatherReply(kind,text,language,weather,now,c){
   return c.windEstimate(Math.round(weather.windKmh));
  }
  if(kind==='forecast'){
-  const specificTime=/\b(?:tomorrow|tonight|morning|afternoon|evening|next week|at \d+)\b|明天|后天|今晚|下午|早上|点钟|\d+\s*点|내일|모레|다음\s*주|오후|\d+\s*시/u;
+  const specificTime=/\b(?:tomorrow|tonight|morning|afternoon|evening|weekends?|saturdays?|sundays?|next week|at \d+)\b|明天|后天|今晚|下午|早上|周末|星期[一二三四五六日天]|周[一二三四五六日天]|点钟|\d+\s*点|내일|모레|주말|토요일|일요일|다음\s*주|오후|\d+\s*시/u;
   const hours=weather.nextHours?.filter(h=>h.at>now&&h.at<=now+2*3600000&&WEATHER_CODES.has(h.code));
   return !hours?.length||specificTime.test(text)?c.forecast:null;
  }
  return c.estimate(weatherSummary(weather,language));
+}
+
+// Old assistant lines can identify what is being challenged, never establish the answer.
+const checkPhrase=/\b(?:are you (?:really )?sure|is that (?:still )?(?:true|right|confirmed|accurate)|can you (?:verify|confirm) that)\b|(?:你|你能)?(?:真的)?(?:确定吗|肯定吗|能确认吗|能核实吗)|真的吗|是这样吗|확실(?:해|한\s*거야|한가요)|정말이야|그게\s*맞아/u;
+const shortCheck=/^(?:really|are you (?:really )?sure(?: about (?:it|that))?|is that (?:true|right|confirmed)|can you (?:confirm|verify) that|你?(?:真的)?确定吗|真的(?:吗)?|是这样吗|확실해(?:요)?|정말(?:이야|이에요)?|그게\s*맞아)[ ?.!,。]*$/u;
+const timeFollow=/^(?:(?:(?:and|then)[, ]+)?(?:(?:how|what) about )?(?:tomorrow|tonight|today|on (?:saturdays?|sundays?|weekends?)|later today)|(?:那|那么|那要是|那如果)?(?:明天|明晚|今晚|今天|周末|星期[一二三四五六日天]|周[一二三四五六日天])(?:呢|的话呢)?|(?:(?:그럼|그러면)\s*)?(?:내일|오늘|오늘\s*밤|주말|토요일|일요일)(?:은|에는|엔|요|은요)?)[ ?.!,。]*$/u;
+const reportedFacts={
+ hours:/\b(?:open (?:until|till|from|at)|(?:opens?|closes?|closed|shuts?) at|opening hours)\b|(?:开到|营业到|营业至).{0,10}(?:点|时)|(?:\d+|[一二两三四五六七八九十]+)点.{0,5}(?:关门|开门|打烊)|营业时间|(?:[가-힣\d]+\s*시까지\s*(?:영업|열)|[가-힣\d]+\s*시에\s*(?:문을?\s*)?(?:닫|열))|영업시간/u,
+ price:/\b(?:costs?|priced at) (?:[$£€₩]|\d)|(?:价格是|售价|卖|要)\s*\d+\s*(?:元|韩元|块)|\d[\d,]*\s*원(?:이|에|이라고)/u,
+ rating:/\b(?:rated|rating (?:is|of)) \d|评分(?:是|为)?\s*\d|(?:평점|별점)(?:이|은)?\s*\d/u,
+ menu:/\b(?:the (?:menu|sign) (?:says|lists)|on (?:their|the) menu|their signature (?:drink|dish))\b|菜单(?:上|里)(?:写|有)|招牌(?:菜|饮品)(?:是|有)|메뉴판에.{0,18}(?:있|써|적)/u,
+ hearing:/\bi (?:could hear|heard)\b|我(?:刚才)?听(?:到了?|见)|(?:내가|방금).{0,10}들었/u,
+ sight:/\bi (?:could see|saw)\b|我(?:刚才)?看(?:到了?|见)|(?:내가|방금).{0,12}(?:봤어|봤다)/u
+};
+const futureFields=new Set(['hours','menu','price','rating','weather','wind','forecast']);
+function directKind(text){
+ if(requests.memory.some(pattern=>pattern.test(text)))return 'memory';
+ return Object.keys(requests).find(key=>requests[key].some(pattern=>pattern.test(text)));
+}
+function reportedKind(text){
+ return Object.keys(reportedFacts).find(key=>reportedFacts[key].test(text));
+}
+const earlierClaim=/\b(?:you (?:said|told me|claimed)|(?:mori|popo|lulu) (?:said|claimed))\b|(?:你|莫里|波波|露露).{0,6}说|(?:네가|너가|아까).{0,35}(?:했지|말했|했잖)/u;
+function followUpFact(messages,text){
+ const timed=timeFollow.test(text),check=checkPhrase.test(text);
+ const challenged=check&&reportedKind(text);
+ if(challenged)return {kind:challenged,subject:text};
+ if(!timed&&!shortCheck.test(text)&&!(check&&earlierClaim.test(text)))return null;
+ for(let i=messages.length-3;i>=0;i-=2){
+  const raw=messages[i].content,previous=normalized(raw);
+  if(timeFollow.test(previous)||shortCheck.test(previous))continue;
+  if(isFictionalRideRequest(previous)||general.test(previous)||quoting.test(previous))return null;
+  const asked=directKind(previous),report=reportedKind(previous);
+  const kind=asked||report||(!timed&&reportedKind(normalized(messages[i+1].content)));
+  if(!kind||(timed&&!futureFields.has(kind)))return null;
+  const riderReport=!asked&&report&&raw.length<=220&&!/[?？]/u.test(raw)&&!earlierClaim.test(previous);
+  return {kind:timed&&['weather','wind'].includes(kind)?'forecast':kind,subject:previous,report:riderReport&&!timed?raw:null};
+ }
+ return null;
+}
+
+function placeMatches(places,text){
+ const spans=[];
+ const latinOrDigit=/[\p{Script=Latin}\d]/u;
+ for(const place of places||[]){
+  for(const candidate of [place.name,...Object.values(place.names||{})]){
+   if(typeof candidate!=='string'||!candidate.trim())continue;
+   const name=normalized(candidate);
+   for(let start=text.indexOf(name);start!==-1;start=text.indexOf(name,start+name.length)){
+    const end=start+name.length;
+    if(latinOrDigit.test(name[0])&&latinOrDigit.test(text[start-1]||'')||
+       latinOrDigit.test(name.at(-1))&&latinOrDigit.test(text[end]||''))continue;
+    spans.push({place,start,end});
+   }
+  }
+ }
+ // Keep both entries with exactly the same name. A shorter name inside a
+ // fully specified branch name does not identify a second destination.
+ const full=spans.filter(s=>!spans.some(o=>o.start<=s.start&&o.end>=s.end&&(o.start<s.start||o.end>s.end)));
+ return [...new Set(full.map(s=>s.place))];
+}
+
+const branchQuestions=new Set(Object.values(copy).map(c=>c.ambiguous));
+function clarifiedPlaceKind(messages,text,places){
+ if(!branchQuestions.has(messages.at(-2)?.content))return null;
+ const name=text.replace(/^(?:i mean |the one called |我说的是|我是说|내가 말한 곳은\s*)/u,'').replace(/^[“「"']|[ .?!。！？”」"']+$/gu,'');
+ const matches=places?.some(p=>[p.name,...Object.values(p.names||{})].some(n=>typeof n==='string'&&normalized(n)===name));
+ if(!matches)return null;
+ const earlier=directKind(normalized(messages.at(-3)?.content||''));
+ return ['hours','menu','price','rating','distance'].includes(earlier)?earlier:null;
 }
 
 // Call before opening any text or audio stream. A string is a complete reply.
@@ -197,9 +281,13 @@ export function groundedRideFactReply(payload,{weather,places=[],now=Date.now()}
  if(!raw||payload.event)return null;
  const text=normalized(raw),c=copy[payload.language]||copy.en;
  if(isFictionalRideRequest(text)||general.test(text)||quoting.test(text))return null;
- if(requests.memory.some(pattern=>pattern.test(text)))return memoryReply(payload,c);
- const kind=Object.keys(requests).find(key=>key!=='memory'&&requests[key].some(pattern=>pattern.test(text)));
+ if(rememberedConversation.test(text)&&otherCompanion(text,payload.soul))return memoryReply(payload,c,text);
+ const follow=followUpFact(payload.messages,text);
+ const kind=follow?.kind||directKind(text)||clarifiedPlaceKind(payload.messages,text,places);
  if(!kind)return null;
+ const subject=follow?.subject||text;
+ if(kind==='memory')return memoryReply(payload,c,subject);
+ if(follow?.report&&c[kind])return c.earlier(follow.report)+' '+c[kind];
  if(['sight','hearing','smell'].includes(kind)&&
    (/^(?:我|我们)(?:刚才|刚刚|现在)?(?:看到|听到|闻到).{1,60}(?:都|就|所以).{1,60}[。！!.]?$/u.test(text)||
     /(?:들려서|보여서).{0,26}(?:멈췄어|했어|같아|좋아)[.! ]*$/u.test(text)))return null;
@@ -214,8 +302,10 @@ export function groundedRideFactReply(payload,{weather,places=[],now=Date.now()}
  }
  if(kind==='speed')return Number.isFinite(payload.location?.speedKmh)?c.speedEstimate(payload.location.speedKmh):c.speed;
  if(['hours','menu','price','rating','distance'].includes(kind)){
-  const place=places?.find(p=>[p.name,...Object.values(p.names||{})].some(n=>typeof n==='string'&&n.trim()&&text.includes(normalized(n))));
-  if(kind==='distance'&&!place&&/\b(?:earth|moon|sun|mars|marathon|light[- ]year|kilometre|kilometer)\b|地球|月球|太阳|马拉松|지구|달까지|마라톤/u.test(text))return null;
+  const matches=placeMatches(places,subject);
+  if(matches.length>1)return c.ambiguous;
+  const [place]=matches;
+  if(kind==='distance'&&!place&&/\b(?:earth|the moon|the sun|mars)(?: (?:from (?:earth|the sun|the moon|mars|us)|away))?[ ?.!]*$|\b(?:marathon|light[- ]year|kilometre|kilometer)\b|(?:地球|月球|太阳)(?:有)?(?:多远|多少公里)|马拉松|지구까지|달까지|마라톤/u.test(text))return null;
   if(place&&(kind!=='distance'||Number.isFinite(place.distance))){
    const line=c.listing(place.names?.[payload.language]||place.name,place.distance);
    return kind==='distance'?line:line+' '+c[kind];

@@ -8,6 +8,8 @@ const normalize=text=>text.replaceAll('\r\n','\n').replaceAll('/ride/','/').repl
 let js=await read('app.pretty.js');
 function replace(before,after){if(js.split(before).length!==2)throw Error('Reference anchor changed: '+before.slice(0,100));js=js.replace(before,after);}
 replace('  var Ao = ',(await read('live-adapter.js'))+'\n  var Ao = ');
+replace('new ya({ capture: () => gn(p("cameraVideo"))','new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"))');
+replace('o.image = gn(p("cameraVideo"));','o.image = liveCameraFrame(p("cameraVideo"));');
 replace('a.playbackRate = 1, a.onplaying', 'liveSetMediaTempo(a), a.onplaying');
 replace('on(this.bike, this.memory.theme, this.getLanguage() === "zh" ? "en" : this.getLanguage())','on(this.bike, this.memory.theme, this.getLanguage())');
 replace('W === "ko" ? Di.mori[0].line','W === "zh" ? "唔，骑得有点快啦。想慢一点就慢一点吧。" : W === "ko" ? Di.mori[0].line');

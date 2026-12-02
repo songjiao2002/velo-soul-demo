@@ -33,6 +33,25 @@ test('a combined GPS and camera chat uses the vision model and bounded recent co
  assert.equal(request,cameraRequest,'a stale GPS fix must not launch a model guess');
 });
 
+test('streamed follow-ups say only the grounded answer and cannot borrow another character’s stored ride',async()=>{
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'local-unit-key'},fetchImpl:async()=>assert.fail('a factual follow-up reached the model')});
+ const transcript=(...items)=>items.map((content,index)=>({role:index%2?'assistant':'user',content}));
+ const now=Date.now(),memory={soul:'bori',lastSeen:now,visits:1,exchanges:[{at:now,user:'We visited Blue Pier.',reply:'That was fun.'}]};
+ const cases=[
+  ['bori','ko',transcript('Is Moon Cafe open now?','It closes at ten.','那明天呢？'),/영업시간/],
+  ['mori','zh',transcript('Tell me about the place.','It closes at ten.','You said it was open until ten. Is that true?'),/营业时间/],
+  ['lumi','en',transcript('지난번에 포포랑 어디 갔지?'),/companion’s ride record/]
+ ];
+ for(const [soul,language,messages,expected] of cases){
+  const chunks=[];
+  const result=await service.reply({soul,language,messages,context:{deviceMemory:memory},voice:true},{onDelta:line=>chunks.push(line)});
+  assert.equal(result.model,'ride-facts');
+  assert.deepEqual(chunks,[result.reply]);
+  assert.match(result.reply,expected);
+  assert.doesNotMatch(result.reply,/Blue Pier|ten|十点|열 시/iu);
+ }
+});
+
 function rig(){const tasks=new Map(),states=[],spoken=[];let count=0,voices=[],listener;
  const synth={getVoices:()=>voices,resume(){},cancel(){},speak:u=>spoken.push(u),addEventListener:(_,fn)=>{listener=fn;},removeEventListener:()=>{listener=null;}};
  const player=new SoulSpeechPlayer({synth,Utterance:class{constructor(text){this.text=text;}},onState:s=>states.push(s),setTimer:fn=>{tasks.set(++count,fn);return count;},clearTimer:id=>tasks.delete(id)});

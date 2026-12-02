@@ -22,6 +22,7 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
+import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver} from './soul-vision.mjs';
 (() => {
   var ir = Object.defineProperty;
   var yt = (i, e) => () => (i && (e = i(i = 0)), e);
@@ -1591,7 +1592,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile99";
+  var se = "20261202-mobile100";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1605,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile99").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile100").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -6134,7 +6135,7 @@ window.addEventListener('velo:ready',()=>{
       he(nt[S()].camera);
       return;
     }
-    We(), M?.active || Ce(), ae?.stop(), ae = new ya({ capture: () => gn(p("cameraVideo")), getContext: () => qn(false).context, canObserve: () => !me.openingPending() && !document.hidden && ee === "live" && !V.isOpen() && !Pe && !M?.isBusy() && !document.body.classList.contains("voice-playing"), onState: (i) => {
+    We(), M?.active || Ce(), ae?.stop(), ae = new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo")), getContext: () => qn(false).context, canObserve: () => !me.openingPending() && !document.hidden && ee === "live" && !V.isOpen() && !Pe && !M?.isBusy() && !document.body.classList.contains("voice-playing"), onState: (i) => {
       let e = nt[S()];
       p("visionToggle") && (p("visionToggle").textContent = ae?.active ? e.stop : e.start, p("visionToggle").setAttribute("aria-pressed", String(!!ae?.active))), p("visionStatus") && (p("visionStatus").textContent = e[i] || e.failed);
     }, onReply: (i, e) => {
@@ -6150,7 +6151,7 @@ window.addEventListener('velo:ready',()=>{
     n && (e.weatherId = n);
     let s = ee === "live" && !!ae?.active, o = { context: e, cameraConnected: s };
     if (i && s) try {
-      o.image = gn(p("cameraVideo"));
+      o.image = liveCameraFrame(p("cameraVideo"));
     } catch {
     }
     return o;

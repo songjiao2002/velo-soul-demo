@@ -16,7 +16,20 @@ export function captureVisionFrame(video){
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)throw new Error('camera');
  const canvas=document.createElement('canvas'),scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
- canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+ const context=canvas.getContext('2d',{willReadFrequently:true});
+ context.drawImage(video,0,0,canvas.width,canvas.height);
+ const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+ // Sample per-channel contrast so even an isoluminant coloured sign survives.
+ // Near-uniform frames cannot support a scene description.
+ const low=[255,255,255],high=[0,0,0];
+ const step=4*Math.max(1,Math.floor(pixels.length/(4*2000)));
+ for(let i=0;i<pixels.length;i+=step){
+  for(let channel=0;channel<3;channel++){
+   low[channel]=Math.min(low[channel],pixels[i+channel]);
+   high[channel]=Math.max(high[channel],pixels[i+channel]);
+  }
+ }
+ if(high.every((v,i)=>v-low[i]<10))return;
  const image=canvas.toDataURL('image/jpeg',.65);
  if(image.length>650000)throw new Error('invalid_image');
  return image;
@@ -41,7 +54,9 @@ export class SoulVisionObserver {
   if(!this.active||serial!==this.epoch)return;
   try{
    if(!this.canObserve()){this.onState('paused');return;}
-   const image=this.capture();this.onState('watching');
+   const image=this.capture();
+   if(!image){this.onState('quiet');return;}
+   this.onState('watching');
    const result=await this.request('/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({soul:this.soul,language:this.language,image,context:this.getContext()})},serial);
    if(serial!==this.epoch||!this.active)return;
    if(result.soul!==this.soul)throw new Error('failed');
