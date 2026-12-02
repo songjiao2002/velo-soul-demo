@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {SceneGate} from './public/vision-core.mjs';
+import {SceneGate,frameSignature} from './public/vision-core.mjs';
 import {SoulVisionObserver,captureVisionFrame} from './public/soul-vision.mjs';
 import {validateVision,createChatService,createChatHandler} from './chat-service.mjs';
 const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
@@ -25,9 +25,28 @@ test('unclear or low-confidence observations stay quiet and malformed output is 
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async()=>upstream({...observed,scene:'invented-category'})});await assert.rejects(service.reply(body,{vision:true}),{code:'invalid_response'});
 });
 test('scene gate avoids repetition and rapid interruptions',()=>{
- const gate=new SceneGate();assert.equal(gate.accept(observed,0),true);assert.equal(gate.accept(observed,60000),false);assert.equal(gate.accept({...observed,scene:'trees'},1000),false);assert.equal(gate.accept({...observed,scene:'trees'},60000),true);assert.equal(gate.accept(observed,181000),true);assert.equal(gate.accept({...observed,scene:'unclear'},400000),false);
+ const gate=new SceneGate(),trees={...observed,scene:'trees',reply:'I like that fork in the branches.'};
+ assert.equal(gate.accept(observed,0),true);assert.equal(gate.accept(observed,60000),false);
+ assert.equal(gate.accept(trees,1000),false);assert.equal(gate.accept(trees,60000),true);
+ assert.equal(gate.accept({...observed,reply:observed.reply.toUpperCase()},181000),false);
+ assert.equal(gate.accept({...observed,reply:'What a violet stripe down the side!'},182000),true);
+ assert.equal(gate.accept({...observed,scene:'unclear'},400000),false);
 });
 
+test('a stationary camera stays quiet after the cooldown, then a clearly different scene gets a new turn',async()=>{
+ const signature=offset=>frameSignature(Uint8Array.from({length:24*24*4},(_,i)=>i%4===3?255:(i%4===1?60:15)+offset),24,24);
+ let frame=signature(0),time=0,result=observed,requests=0;
+ const spoken=[],observer=new SoulVisionObserver({capture:()=>({image,signature:frame}),now:()=>time,
+  setTimer:()=>1,clearTimer:()=>{},onReply:r=>spoken.push(r.scene),fetchImpl:async(url,options)=>{
+   if(url.endsWith('/status'))return json({configured:true});
+   const sent=JSON.parse(options.body);assert.equal(sent.image,image);assert.equal(sent.signature,undefined);requests++;return json(result);
+  }});
+ await observer.start('lumi','en');frame=signature(6);time=240000;await observer.tick();
+ assert.equal(requests,1);assert.deepEqual(spoken,['purple_vehicle']);
+ frame=signature(85);result={...observed,scene:'trees',reply:'Those branches fork in two.'};await observer.tick();
+ time+=26000;frame=signature(40);result={...observed,scene:'river',reply:'I could look at that ripple all day.'};await observer.tick();
+ assert.deepEqual(spoken,['purple_vehicle','trees','river']);observer.stop();
+});
 test('a confident camera label cannot substantiate noises, shop hours or a safe crossing',async()=>{
  for(const [soul,language,scene,reply] of [
   ['lumi','en','colorful_vehicle','I can hear the car horn.'],

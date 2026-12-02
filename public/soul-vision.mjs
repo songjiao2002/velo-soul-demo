@@ -1,5 +1,5 @@
 import {appFetch} from './app-network.mjs';
-import {SceneGate} from './vision-core.mjs';
+import {SceneGate,frameSignature} from './vision-core.mjs';
 import {outputLanguage} from './seoul-places.mjs';
 
 export const VISION_COPY={
@@ -12,7 +12,7 @@ VISION_COPY.ko.provider_not_activated='Model Studio 서비스가 아직 활성�
 VISION_COPY.en.provider_not_activated='Model Studio is not activated for this account and region. Ask the site owner to activate it.';
 VISION_COPY.zh.provider_not_activated='该账号对应地域的 Model Studio 服务尚未开通，请管理员到阿里云控制台完成开通。';
 
-export function captureVisionFrame(video){
+export function captureVisionFrame(video,{withSignature=false}={}){
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)throw new Error('camera');
  const canvas=document.createElement('canvas'),scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
@@ -32,7 +32,7 @@ export function captureVisionFrame(video){
  if(high.every((v,i)=>v-low[i]<10))return;
  const image=canvas.toDataURL('image/jpeg',.65);
  if(image.length>650000)throw new Error('invalid_image');
- return image;
+ return withSignature?{image,signature:frameSignature(pixels,canvas.width,canvas.height)}:image;
 }
 
 export class SoulVisionObserver {
@@ -46,6 +46,7 @@ export class SoulVisionObserver {
   finally{this.clearTimer(timer);if(this.controller===controller)this.controller=null;}
  }
  async start(soul,language){
+  if(soul!==this.soul)this.gate=new SceneGate();
   this.stop();this.active=true;this.soul=soul;this.language=outputLanguage(language,soul);const serial=this.epoch;this.onState('checking');
   try{const status=await this.request('/api/chat/status',{cache:'no-store'},serial);if(!status.configured)throw new Error('not_configured');if(serial===this.epoch)await this.tick(serial);}
   catch(e){if(serial===this.epoch){this.stop();this.onState(e.message);}}
@@ -54,15 +55,17 @@ export class SoulVisionObserver {
   if(!this.active||serial!==this.epoch)return;
   try{
    if(!this.canObserve()){this.onState('paused');return;}
-   const image=this.capture();
+   const captured=this.capture();
+   const image=typeof captured==='string'?captured:captured?.image,signature=captured?.signature;
    if(!image){this.onState('quiet');return;}
+   if(this.gate.unchanged(signature)){this.onState('waiting');return;}
    this.onState('watching');
    const result=await this.request('/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({soul:this.soul,language:this.language,image,context:this.getContext()})},serial);
    if(serial!==this.epoch||!this.active)return;
    if(result.soul!==this.soul)throw new Error('failed');
    // A conversation or navigation can start while the model is replying.
    if(!this.canObserve()){this.onState('paused');return;}
-   if(this.gate.accept(result,this.now())){this.onState('reply');this.onReply(result,this.language);}
+   if(this.gate.accept(result,this.now(),signature)){this.onState('reply');this.onReply(result,this.language);}
    else this.onState(result.shouldSpeak?'waiting':'quiet');
   }catch(e){if(serial===this.epoch){this.stop();this.onState(e.message);}}
   finally{if(this.active&&serial===this.epoch)this.timer=this.setTimer(()=>this.tick(serial),this.intervalMs);}

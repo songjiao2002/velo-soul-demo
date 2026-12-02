@@ -6,6 +6,25 @@ import {createShutterGesture,rememberScan,readScanHistory,mobileScanner,mobileDi
 import {rideTalkPanel,paintRideTalk,rideVoiceStatus,rideTextChatLabel,showCameraReply,showCameraTranscript} from './public/ride-voice-controls.mjs';
 import {HANDS_FREE_COPY} from './public/hands-free.mjs';
 import {COMMUNICATION_LIMIT_COPY} from './public/conversation-limits.mjs';
+import {HandsFreeConversation} from './public/hands-free.mjs';
+test('switching between the ride mic and text chat keeps one history per character and the original replay metadata',async()=>{
+ const published=await readFile(new URL('./public/reference-entry.generated.mjs',import.meta.url),'utf8');
+ const start=published.indexOf('wt=class extends LiveConversation'),end=published.indexOf('Ds=liveIntroduction;',start);
+ assert.ok(start>=0&&end>start);
+ const histories={lumi:[],mori:[],bori:[]},playbackByMessage=new WeakMap(),display=[];
+ const RideMic=runInNewContext(published.slice(start,end)+'\nwt;',{
+  LiveConversation:HandsFreeConversation,rideHistories:histories,ridePlaybackByMessage:playbackByMessage,
+  V:{showRideTurn:(...values)=>display.push(values)},liveReplyLanguage:()=>'en'
+ });
+ const mic=new RideMic();mic.soul='bori';mic.language='en';
+ const playback={voiceTurnId:'test-turn'};mic.rememberTurn('Name my basket.','Bread Basket.',playback);
+ assert.equal(display.length,1);assert.equal(display[0][2],playback);assert.equal(histories.bori.length,2);
+ histories.bori.push({role:'user',content:'Another name?'},{role:'assistant',content:'Pocket Picnic.'});
+ assert.deepEqual(mic.requestFor('Why that name?','en').body.messages.map(m=>m.content),
+  ['Name my basket.','Bread Basket.','Another name?','Pocket Picnic.','Why that name?']);
+ mic.soul='mori';assert.equal(mic.requestFor('Hello','en').body.messages.length,1);
+ histories.bori=[];mic.soul='bori';assert.equal(mic.requestFor('Start again','en').body.messages.length,1);
+});
 test('camera captions retain the full turn across audio segments, silence and interruptions',()=>{
  const scene={dataset:{}};
  const reply={dataset:{},parentElement:scene},rider={dataset:{},parentElement:scene};

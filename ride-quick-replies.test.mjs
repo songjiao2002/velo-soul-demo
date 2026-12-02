@@ -4,6 +4,14 @@ import {contextualRideQuickReply,getRideQuickReply,RIDE_QUICK_REPLIES} from './p
 
 const souls=['lumi','mori','bori'];
 const languages=['en','ko','zh'];
+test('all three riders retire a previously played rest clip even after a different practical turn',()=>{
+ for(const soul of souls)for(const language of languages){
+  const opts={soul,language},rest=getRideQuickReply('Can we take a break?',opts),pace=getRideQuickReply('Can we slow down?',opts);
+  const history=[rest,pace].map(clip=>({role:'assistant',content:clip.text}));
+  assert.equal(contextualRideQuickReply('I could use a breather.',opts,history),undefined);
+  assert.equal(contextualRideQuickReply('Please stop talking.',opts,history).intent,'quiet');
+ }
+});
 test('a personal exchange gets a contextual response, while a quiet request stays brief',()=>{
  const options={soul:'mori',language:'zh'},asking='我想歇口气。';
  const personal={role:'assistant',content:'好，不问。陪你。'};

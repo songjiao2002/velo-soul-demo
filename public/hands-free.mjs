@@ -36,7 +36,12 @@ function replyEcho(text,spokenText){
  const normalize=t=>t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
  const heard=normalize(text),spoken=normalize(spokenText);
  if(!heard)return true;
- if(spoken.includes(heard))return true;
+ if(spoken.includes(heard)){
+  // A short English response may also occur inside an unrelated spoken word.
+  if(/^\s*[a-z]{1,5}[.!?,\s]*$/iu.test(text))
+   return (spokenText.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).includes(heard);
+  return true;
+ }
  if(heard.length<8)return false;
  let matches=0;for(let i=0;i<=heard.length-3;i++)if(spoken.includes(heard.slice(i,i+3)))matches++;
  return matches/(heard.length-2)>=.85;

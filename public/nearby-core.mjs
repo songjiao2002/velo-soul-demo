@@ -117,4 +117,53 @@ export function invitation(place,soul,language='en',withDestination=false,variat
  const thoughts=popoThoughts[language]||popoThoughts.en;
  return offers[variation%offers.length](name,distance,thoughts[place.kind]||thoughts.restaurant,withDestination);
 }
+// For ongoing rides the relevant distance is the new fix, not the order of a previous search.
+export function approachingStop(places,point,anchor,previous,excluded,recentFix){
+ const progressNeeded=Math.max(24,point.accuracy+anchor.accuracy);
+ const candidates=[];
+ for(const place of places){
+  if(excluded.some(other=>samePlace(place,other)))continue;
+  const distance=metersBetween(point,place),gained=metersBetween(anchor,place)-distance;
+  if(distance>500||gained<progressNeeded)continue;
+  if(recentFix&&distance>metersBetween(recentFix,place)+Math.max(18,point.accuracy+recentFix.accuracy))continue;
+  candidates.push({place,distance,score:distance+(place.kind===previous?.kind?55:0)});
+ }
+ candidates.sort((a,b)=>a.score-b.score||a.place.id.localeCompare(b.place.id));
+ return candidates[0]?.place||null;
+}
+
+const rideRemarks={
+ en:{
+  lumi:{approach:(n,d)=>`The map puts ${n} about ${d} m away in a straight line now. Close enough to tempt my curiosity. Yours too?`,change:(n,k)=>`This time the map suggests ${k}. What drew my eye on the map was the name ${n}. Want to find out more?`,category:(n,k)=>`I've been wondering about ${n}. The map lists it as ${k}. What would you want to look for first?`},
+  mori:{approach:(n,d)=>`We've drawn closer to ${n}, about ${d} m in a straight line. There's an option if you'd like a breather.`,change:(n,k)=>`How do you feel about ${k} instead? ${n} is my pick for a little time together.`,category:(n,k)=>`I’m in the mood for ${k} today. If ${n} appeals to you too, we could pause there.`},
+  bori:{approach:(n,d)=>`My snack vote just got a little closer. ${n} is about ${d} m away in a straight line. Tempted?`,change:(n,k)=>`Ooh, ${k} this time. I'm putting in a vote for ${n}. What do you feel like?`,category:(n,k)=>`The map lists ${n} as ${k}. My appetite is interested, even if my legs aren't. Want to take a look?`}
+ },
+ ko:{
+  lumi:{approach:(n,d)=>`‘${n}’까지 직선으로 이제 약 ${d}m야. 가까워지니까 더 궁금해지네. 같이 볼래?`,change:(n,k)=>`이번에 눈에 띈 건 ‘${n}’이야. 지도 분류는 ${k}. 어떤 곳인지 궁금하지 않아?`,category:(n,k)=>`지도에서 ‘${n}’은 ‘${k}’ 항목에 있어. 가게 되면 뭐부터 살펴보고 싶어?`},
+  mori:{approach:(n,d)=>`‘${n}’까지 직선으로 약 ${d}m, 아까보다 가까워졌어. 잠깐 쉬고 싶으면 말해 줘.`,change:(n,k)=>`이번엔 ‘${n}’은 어때? 지도에서 ‘${k}’ 항목에 있어. 잠깐 같이 머물고 싶어.`,category:(n,k)=>`오늘은 ${k} 쪽으로 마음이 가네. ‘${n}’이 너도 좋으면 잠시 들를까?`},
+  bori:{approach:(n,d)=>`‘${n}’까지 이제 직선으로 약 ${d}m야. 아까보다 가까워졌네. 슬슬 배가 고파지지 않아?`,change:(n,k)=>`이번 후보는 ${k}! 난 ‘${n}’에 한 표 줄래. 네 입맛은 어때?`,category:(n,k)=>`‘${n}’ 말이야, 지도 분류가 ${k}. 다리는 쉬고 싶대도 입은 궁금하대. 가 볼까?`}
+ },
+ zh:{
+  lumi:{approach:(n,d)=>`我们离「${n}」比刚才近了，现在直线大约 ${d} 米。我更好奇了。你也想看看吗？`,change:(n,k)=>`这次是${k}。地图上「${n}」这个名字让我有点好奇，一起探个究竟？`,category:(n,k)=>`「${n}」在地图上标的是${k}。如果去看，你想先找什么？`},
+  mori:{approach:(n,d)=>`「${n}」比刚才近了，直线大约 ${d} 米。想歇口气的话，咱们可以去那里。`,change:(n,k)=>`换成${k}，你觉得怎么样？我想在「${n}」和你慢慢待一会儿。`,category:(n,k)=>`今天我偏心${k}。要是「${n}」也合你的意，我们可以停一停。`},
+  bori:{approach:(n,d)=>`我惦记的「${n}」比刚才近了，现在直线大约 ${d} 米。你有没有一点心动？`,change:(n,k)=>`这回是${k}！我给「${n}」投一票。你现在想吃点什么？`,category:(n,k)=>`地图上说「${n}」是${k}。我这双腿懒得动，胃倒是举手了。要不要看看？`}
+ }
+};
+
+export function rideInvitation(place,soul,language,withDestination,sequence,{previous,approaching,recent}){
+ const options=[],name=placeName(place,language),kind=CATEGORY_NAMES[language]?.[place.kind];
+ const label=language==='en'&&kind?(place.kind==='artwork'?'a piece of public art':(/^[aeiou]/i.test(kind)?'an ':'a ')+kind):kind;
+ const remarks=rideRemarks[language]?.[soul];
+ if(previous&&remarks&&kind){
+  if(approaching&&place.distance<=180)options.push({key:'approach',line:remarks.approach(name,place.distance)});
+  if(previous.kind!==place.kind)options.push({key:'change',line:remarks.change(name,label)});
+  options.push({key:'category',line:remarks.category(name,label)});
+ }
+ const count=invitationCount(soul);
+ for(let i=0;i<count;i++){
+  const index=(sequence+i)%count;
+  options.push({key:'base'+index,line:invitation(place,soul,language,withDestination,index)});
+ }
+ return options.sort((a,b)=>recent.lastIndexOf(a.key)-recent.lastIndexOf(b.key))[0];
+}
 export function routeLink(from,to){const u=new URL('https://brouter.de/brouter-web/');u.hash='map=15/'+from.lat+'/'+from.lon+'&lonlats='+[from,to].map(p=>p.lon+','+p.lat).join(';')+'&profile=trekking';return u.href;}

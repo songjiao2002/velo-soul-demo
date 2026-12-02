@@ -1,11 +1,41 @@
 export const VISION_SCENES=['purple_vehicle','colorful_vehicle','trees','river','cafe_sign','food_sign','building','other','unclear'];
 
+// Average small patches across the whole view. A moving leaf or phone exposure
+// adjustment should not make a stationary rider hear about the same tree again.
+export function frameSignature(pixels,width,height){
+ const grid=4,samples=6,signature=new Uint8Array(grid*grid*3);
+ for(let y=0;y<grid;y++)for(let x=0;x<grid;x++){
+  const channels=[0,0,0];
+  for(let row=0;row<samples;row++)for(let col=0;col<samples;col++){
+   const px=Math.floor((x+(col+.5)/samples)*width/grid),py=Math.floor((y+(row+.5)/samples)*height/grid);
+   const i=(py*width+px)*4;
+   for(let c=0;c<3;c++)channels[c]+=pixels[i+c];
+  }
+  signature.set(channels.map(n=>Math.round(n/(samples*samples))),(y*grid+x)*3);
+ }
+ return signature;
+}
+function sameView(a,b){
+ if(!a||!b||a.length!==b.length)return false;
+ let changed=0;
+ for(let i=0;i<a.length;i+=3){
+  const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]));
+  if(delta>24)changed++;
+ }
+ return changed<2;
+}
 // Model confidence is a heuristic, not a calibrated probability. Silence is preferable to a weak guess.
 export class SceneGate {
- constructor({cooldownMs=45000,repeatMs=180000}={}){this.cooldownMs=cooldownMs;this.repeatMs=repeatMs;this.lastSpoken=-Infinity;this.seen=new Map();}
- accept(result,now=Date.now()){
+ constructor({cooldownMs=45000,repeatMs=180000}={}){this.cooldownMs=cooldownMs;this.repeatMs=repeatMs;this.lastSpoken=-Infinity;this.seen=new Map();this.recentLines=[];}
+ unchanged(signature){return sameView(this.lastSignature,signature);}
+ accept(result,now=Date.now(),signature){
   if(!result||result.shouldSpeak!==true||!VISION_SCENES.includes(result.scene)||result.scene==='unclear'||!Number.isFinite(result.confidence)||result.confidence<.7||typeof result.reply!=='string'||!result.reply.trim())return false;
-  if(now-this.lastSpoken<this.cooldownMs||now-(this.seen.get(result.scene)??-Infinity)<this.repeatMs)return false;
-  this.lastSpoken=now;this.seen.set(result.scene,now);return true;
+  const line=result.reply.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu,'');
+  if(!line||this.unchanged(signature)||this.recentLines.includes(line))return false;
+  const clearChange=signature&&this.lastSignature&&this.lastScene!==result.scene&&result.scene!=='other'&&result.confidence>=.88;
+  if(now-this.lastSpoken<(clearChange?Math.min(25000,this.cooldownMs):this.cooldownMs)||now-(this.seen.get(result.scene)??-Infinity)<this.repeatMs)return false;
+  this.lastSpoken=now;this.lastScene=result.scene;this.lastSignature=signature;this.seen.set(result.scene,now);
+  this.recentLines.push(line);if(this.recentLines.length>8)this.recentLines.shift();
+  return true;
  }
 }

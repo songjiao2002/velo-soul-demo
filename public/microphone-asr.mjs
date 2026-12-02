@@ -193,11 +193,14 @@ export class MicrophoneInput {
 
 // An interim can shorten the pause only after local speech has already been detected.
 // An unfinished phrase retains the longer interval for a rider to take a breath.
-function previewPause(text,settled){
-  if(/(?:\.{2,}|[…,:;，、：；—-])\s*$/u.test(text))return 0;
+function unfinishedPreview(text){
+  if(/(?:\.{2,}|[…,:;，、：；—-])\s*$/u.test(text))return true;
   const words=text.replace(/[.!?。！？"'”’」』)]+$/u,'').trim();
-  if(/\b(?:a|an|the|to|of|for|and|or|but|if|because|with|at|in|on|my|your|is|are|can|could|would|should)$/iu.test(words)
-     ||/(?:그리고|그래서|하지만|왜냐하면|因为|但是|然后|如果|所以)$/u.test(words))return 0;
+  return /\b(?:a|an|the|to|of|for|and|or|but|if|because|with|at|in|on|my|your|is|are|can|could|would|should)$/iu.test(words)
+     ||/(?:그리고|그래서|하지만|왜냐하면|因为|但是|然后|如果|所以|我想去)$/u.test(words);
+}
+function previewPause(text,settled,unfinished){
+  if(unfinished)return 0;
   if(/^(?:yes|yeah|no|okay|ok|thanks|thank you|stop|응|네|아니|고마워|그래|좋아|好|好的|谢谢|不用|对)$/iu.test(text))return settled?220:280;
   if(/[.!?。！？]["'”’」』)]*$/u.test(text))return settled?240:320;
   if(/(?:습니다|습니까|니다|해요|어요|아요|예요|세요|할게|갈게|할래|있어|없어|[었았였했됐졌뒀겠]다|한다|된다|있다|없다|[吗吧呢呀啦])[~～]?$/u.test(text))return settled?280:360;
@@ -380,7 +383,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
             part.stableEnding=next.length>=10&&/[.!?。！？]$/u.test(next)&&
               earlier.replace(/[.!?。！？]$/u,'')===next.replace(/[.!?。！？]$/u,'');
             const settled=(growing||this.backgroundPause>=100)&&this.clearVoiceMs>=160&&this.voiced-this.lastClearVoice<=80;
-            this.previewEndPause=previewPause(text.trim(),settled);
+            part.unfinished=unfinishedPreview(live);
+            this.previewEndPause=previewPause(live,settled,part.unfinished);
             this.previewVoiced=this.voiced;
             part.preview=text;
             part.routine=Boolean(rideIntent(text));
@@ -549,8 +553,11 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       // Stale words, a soft trailing syllable, or elevated street noise cannot shorten the pause.
       const preparing=this.considerPreview();
       const clearEnding=this.previewEndPause>0&&this.voiced-this.previewVoiced<=160&&this.backgroundPause>=this.endOfTurnPause();
-      const clearAudioEnd=audioOnly&&this.clearVoiceMs>=360&&this.voiced-this.lastClearVoice<=80&&this.backgroundPause>=Math.max(460,this.statementPause||0);
-      const endPause = this.voiced <= 220 ? 360 : 540;
+      // An explicit connector in the most recent live words can span a breath.
+      // Once new audio has outgrown that preview, use ordinary endpoint timing.
+      const unfinished=this.part.unfinished&&!awaitingContinuation&&this.voiced-this.previewVoiced<=160;
+      const clearAudioEnd=audioOnly&&!unfinished&&this.clearVoiceMs>=360&&this.voiced-this.lastClearVoice<=80&&this.backgroundPause>=Math.max(460,this.statementPause||0);
+      const endPause = unfinished ? 860 : this.voiced <= 220 ? 360 : 540;
       if(clearEnding||clearAudioEnd||this.quiet>=endPause)this.acousticEnd();
       else if(!this.earlyPart&&(this.part.routine||preparing)&&this.stream&&!this.stream.closed&&
         this.backgroundPause>=180&&this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&this.voiced-this.previewVoiced<=160){

@@ -113,6 +113,43 @@ export function unmappedRideIdea({language,soul,messages}){
  return leastRecentlySaid(unmappedIdeas[language][soul],recentReplies(messages));
 }
 
+const anotherIdea=/^(?:(?:and |okay[, ]+)?(?:what else|any(?:thing|where) else|another (?:one|place|spot|stop)|(?:do you have )?any other (?:ideas?|options?|places?|spots?))|(?:那|嗯[，,]?)?(?:还有呢|还有吗|还有别的(?:吗|地方吗|选择吗)?|换一个(?:地方)?|换一家(?:呢|吧)?)|(?:그럼\s*)?(?:또\s*어디|또\s*있어|다른\s*(?:곳|데|장소|건|건\s*없어)(?:은|는|도|이)?(?:\s*(?:있어|없어|어때|추천해\s*줘))?))[?？.!。！\s]*$/iu;
+
+function namedPlaces(line,places){
+ const text=normalize(line);
+ return places.filter(p=>[p.name,...Object.values(p.names||{})].some(name=>name&&text.includes(normalize(name))));
+}
+
+export function anotherVerifiedStop(payload,places,question){
+ const kinds=categoriesIn(question);
+ const asking=/[?？]\s*$/u.test(payload.messages.at(-1)?.content||'')||/^(?:another |any other |a different |(?:please )?(?:suggest|recommend|try) |(?:换|推荐|找)|다른\s)/iu.test(question);
+ const asksDifferentKind=asking&&kinds.length&&/\b(?:other|another|different)\b|另(?:一|外)|别的|其他|다른/iu.test(question)&&!/[;；]|\b(?:because|but)\b|因为|但是|하지만/iu.test(question);
+ if(!places?.length||(!anotherIdea.test(question)&&!asksDifferentKind))return null;
+ const {messages,language}=payload;
+ const recent=messages.at(-2)?.content;
+ const latest=recent?namedPlaces(recent,places):places.filter(p=>p.id===payload.invitedPlaceId);
+ if(!latest.length)return null;
+ const previousQuestion=messages.at(-3)?.content||'';
+ const previousWasStop=latest.some(p=>p.id===payload.invitedPlaceId)||destinationIntent(previousQuestion)||
+   asksForNearbyPlace(previousQuestion)||anotherIdea.test(previousQuestion);
+ if(!previousWasStop)return null;
+ const offered=new Set(latest.map(p=>p.id));
+ // Carry an explicit request for cafés, museums, etc. across consecutive
+ // “another one?” turns. A topic change ends that sequence.
+ if(!recent&&!kinds.length)kinds.push(...latest.map(p=>p.kind));
+ for(let i=messages.length-3;i>=0;i-=2){
+  const asked=messages[i].content;
+  for(const p of namedPlaces(messages[i+1].content,places))offered.add(p.id);
+  if(!anotherIdea.test(asked)){
+   if(!kinds.length&&asksForNearbyPlace(asked))kinds.push(...categoriesIn(asked));
+   break;
+  }
+ }
+ const alternatives=places.filter(p=>!offered.has(p.id)&&!payload.declinedPlaceIds?.includes(p.id)&&(!kinds.length||kinds.some(kind=>categoryMatches(p,kind))));
+ if(alternatives.length)return groundedPlaceReply('',payload,alternatives,question);
+ return {en:'That’s all the matching places I can verify nearby right now.',ko:'지금 근처에서 확인한 곳 중 그 조건에 맞는 다른 곳은 없어.',zh:'目前查到的附近地点里，没有别的符合这个条件的了。'}[language];
+}
+
 export function groundedPlaceReply(reply,payload,places,question=payload.messages.at(-1).content){
  const {language,soul,messages}=payload;
  const nearbyRequest=asksForNearbyPlace(question);

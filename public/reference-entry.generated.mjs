@@ -1593,7 +1593,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile104";
+  var se = "20261202-mobile105";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1606,7 +1606,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile104").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile105").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4695,6 +4695,8 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
   };
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
+const rideHistories={lumi:[],mori:[],bori:[]};
+const ridePlaybackByMessage=new WeakMap();
 const referenceRideContext=qn;
 qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
 const referenceRiderTurn=Po;
@@ -4728,7 +4730,7 @@ Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
-Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
+Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:text=>liveNearby?.riderTurn(text),getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
 Ga=rideVoiceControlsMarkup;
 fs=paintRideVoiceControls;
@@ -4816,7 +4818,21 @@ kl=function(state){
 };
 const rideTextFallbackStates=new Set(['denied','unsupported','failed','network','audio_retry','start_timeout','audio_capture','not_configured','provider_auth','daily_limit','provider_quota','rate_limited','service_busy','provider_unavailable']);
 wt=class extends LiveConversation {
- constructor(options={}){super({...options,onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}});}
+ constructor(options={}){
+  super({...options,
+   onTurn:turn=>{
+    const answer=rideHistories[turn.soul].at(-1);
+    V.showRideTurn(turn,liveReplyLanguage(turn.user,this.language,turn.soul),ridePlaybackByMessage.get(answer));
+    options.onTurn?.(turn);
+   },
+   onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},
+   primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),
+   prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),
+   stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}
+  });
+  this.histories=rideHistories;
+  this.playbackByMessage=ridePlaybackByMessage;
+ }
 };
 Ds=liveIntroduction;Kt=liveIntroClip;
 Mi=(text,language='auto')=>liveReplyLanguage(text,language,P);
@@ -6147,7 +6163,7 @@ window.addEventListener('velo:ready',()=>{
       he(nt[S()].camera);
       return;
     }
-    We(), M?.active || Ce(), ae?.stop(), ae = new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo")), getContext: () => qn(false).context, canObserve: () => !me.openingPending() && !document.hidden && ee === "live" && !V.isOpen() && !Pe && !M?.isBusy() && !document.body.classList.contains("voice-playing"), onState: (i) => {
+    We(), M?.active || Ce(), ae?.stop(), ae = new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"),{withSignature:true}), getContext: () => qn(false).context, canObserve: () => !me.openingPending() && !document.hidden && ee === "live" && !V.isOpen() && !Pe && !M?.isBusy() && !document.body.classList.contains("voice-playing"), onState: (i) => {
       let e = nt[S()];
       p("visionToggle") && (p("visionToggle").textContent = ae?.active ? e.stop : e.start, p("visionToggle").setAttribute("aria-pressed", String(!!ae?.active))), p("visionStatus") && (p("visionStatus").textContent = e[i] || e.failed);
     }, onReply: (i, e) => {

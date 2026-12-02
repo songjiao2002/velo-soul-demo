@@ -3,6 +3,7 @@ import {BUILD} from './build-version.mjs';
 // RNNoise analyzes 10 ms of mono PCM at 48 kHz. Its output waveform is never
 // sent to ASR: its speech probabilities only decide when to open/close a turn.
 const MODEL_RATE = 48000, FRAME_SIZE = 480;
+const bassStep = 1 - Math.exp(-2 * Math.PI * 250 / MODEL_RATE);
 const fftSize=256, bandEdges=[4,8,13,20,30,43,59,80,103,128];
 const hannWindow=Float32Array.from({length:fftSize},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/fftSize));
 const cosine=Float32Array.from({length:fftSize/2},(_,i)=>Math.cos(2*Math.PI*i/fftSize));
@@ -114,6 +115,7 @@ class SpeechDetector {
     this.frame = new Float32Array(api.memory.buffer, this.buffer, FRAME_SIZE);
     this.history = new Float32Array(200);
     this.spectrum = new BackgroundSpectrum();
+    this.bass = this.residualBass = 0;
     this.frames = this.fill = this.position = this.previous = this.strong = this.weak = this.burst = 0;
     this.floor = null;
   }
@@ -153,6 +155,14 @@ class SpeechDetector {
         this.frames++;
         const tonal = this.periodic();
         const spectrum=this.spectrum.analyze(this.frame,speaking);
+        // Low motor harmonics can mask a quiet syllable in the speech model.
+        // Filter only its input, after measuring the original background.
+        for (let i = 0; i < FRAME_SIZE; i++) {
+          this.bass += bassStep * (this.frame[i] - this.bass);
+          const high = this.frame[i] - this.bass;
+          this.residualBass += bassStep * (high - this.residualBass);
+          this.frame[i] = high - this.residualBass;
+        }
         // The RNNoise C API supports processing an input buffer in place.
         const probability = this.api.rnnoise_process_frame(this.state, this.buffer, this.buffer);
         this.strong = !tonal && probability >= .84 ? this.strong + 1 : 0;

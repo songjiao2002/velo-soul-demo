@@ -620,7 +620,7 @@ test('streaming previews shorten a clear endpoint only after acoustic silence, a
   a.feed(40);assert.equal(a.finished(),1,text);a.stop();
  }
  const unfinished=capture();unfinished.feed(420,.04);unfinished.preview('I am looking for');
- unfinished.feed(480);assert.equal(unfinished.finished(),0);
+ unfinished.feed(660);assert.equal(unfinished.finished(),0);
  unfinished.feed(160,.035);unfinished.preview('I am looking for shade.');
  unfinished.feed(340);assert.equal(unfinished.finished(),1);unfinished.stop();
  // Use the provisional captions from a ride recording with a 410 ms breath.
@@ -646,7 +646,9 @@ test('streaming previews shorten a clear endpoint only after acoustic silence, a
  const growing=capture();growing.feed(460,.06);growing.preview('Shall we');growing.feed(100,.06);growing.preview('Shall we stop?');
  growing.feed(220);assert.equal(growing.finished(),0);growing.feed(40);assert.equal(growing.finished(),1);growing.stop();
  for(const text of ['I am looking for.','좋은데, 그리고.','我想说的是，因为。']){
-  const a=capture();a.feed(560,.06);a.feed(180);a.preview(text);a.feed(320);assert.equal(a.finished(),0,text);a.stop();
+  const a=capture();a.feed(560,.06);a.feed(180);a.preview(text);
+  a.feed(480);assert.equal(a.finished(),0,text);
+  a.feed(240);assert.equal(a.finished(),1,'a trailing connector eventually times out: '+text);a.stop();
  }
 });
 

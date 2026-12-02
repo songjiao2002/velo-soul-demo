@@ -1,5 +1,7 @@
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
+const rideHistories={lumi:[],mori:[],bori:[]};
+const ridePlaybackByMessage=new WeakMap();
 const referenceRideContext=qn;
 qn=function(...args){const value=referenceRideContext(...args);Object.assign(value.context,liveNearby?.context());return value;};
 const referenceRiderTurn=Po;
@@ -33,7 +35,7 @@ Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
-Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
+Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:text=>liveNearby?.riderTurn(text),getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
 Ga=rideVoiceControlsMarkup;
 fs=paintRideVoiceControls;
@@ -121,7 +123,21 @@ kl=function(state){
 };
 const rideTextFallbackStates=new Set(['denied','unsupported','failed','network','audio_retry','start_timeout','audio_capture','not_configured','provider_auth','daily_limit','provider_quota','rate_limited','service_busy','provider_unavailable']);
 wt=class extends LiveConversation {
- constructor(options={}){super({...options,onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}});}
+ constructor(options={}){
+  super({...options,
+   onTurn:turn=>{
+    const answer=rideHistories[turn.soul].at(-1);
+    V.showRideTurn(turn,liveReplyLanguage(turn.user,this.language,turn.soul),ridePlaybackByMessage.get(answer));
+    options.onTurn?.(turn);
+   },
+   onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},
+   primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),
+   prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),
+   stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}
+  });
+  this.histories=rideHistories;
+  this.playbackByMessage=ridePlaybackByMessage;
+ }
 };
 Ds=liveIntroduction;Kt=liveIntroClip;
 Mi=(text,language='auto')=>liveReplyLanguage(text,language,P);

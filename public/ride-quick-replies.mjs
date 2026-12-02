@@ -100,9 +100,34 @@ export function contextualRideQuickReply(transcript,options,history=[]){
   const clip=getRideQuickReply(transcript,options);
   if(!clip||clip.intent==='quiet')return clip;
   const recent=Array.isArray(history)?history:[history];
-  if(options.soul==='bori'&&recent.some(turn=>turn?.role==='assistant'&&turn.content===clip.text))return;
+  if(recent.some(turn=>turn?.role==='assistant'&&turn.content===clip.text))return;
   const previous=recent.at(-1);
   if(!previous)return clip;
   if(previous.role==='assistant'&&previous.content!==clip.text&&RIDE_QUICK_REPLIES.some(
     other=>other.soul===options.soul&&other.text===previous.content))return clip;
+}
+
+// A last resort if the live model twice echoes a practical answer. These are
+// new spoken lines, not transcripts for the pre-recorded WAV assets.
+const practicalFollowups={
+  en:{
+    rest:['Would stopping somewhere safe work now, or do you need a moment to find a spot?','Take the time you need. We can pick this up whenever you feel ready.'],
+    pace:['You set the pace. Does going a bit easier feel manageable?','We can take more time. If that pace still feels like too much, a safe stop is an option.']
+  },
+  ko:{
+    rest:['지금 안전하게 쉴 만한 곳이 있어, 아니면 조금 더 찾아봐야 할까?','필요한 만큼 쉬어도 돼. 다시 가고 싶을 때 얘기하자.'],
+    pace:['속도는 네가 정해. 조금 더 천천히 가면 괜찮겠어?','서두를 일은 없어. 천천히 가도 힘들면 안전한 데서 쉬어도 돼.']
+  },
+  zh:{
+    rest:['现在方便找个安全的地方歇脚吗，还是得再找一会儿？','你可以慢慢缓，想继续的时候再说。'],
+    pace:['速度你来定。再放慢一点，会舒服些吗？','咱们有时间。慢下来还是费劲的话，也可以找个安全的地方停。']
+  }
+};
+export function repeatedPracticalReply(transcript,language,history){
+  const fatigue=/^(?:i(?:['’]m| am) (?:still |really |a little |so )?(?:tired|worn out|exhausted)|(?:我|我还是|我有点|我好|我很|还是)(?:好|有点|很)?累(?:了)?|(?:아직|나|좀|너무|많이|여전히|진짜| )*(?:피곤해|힘들어)(?:요)?)[.!。！\s]*$/iu;
+  const intent=rideIntent(transcript)||(fatigue.test(transcript)?'rest':null);
+  const lines=practicalFollowups[language]?.[intent];
+  if(!lines)return null;
+  const said=history.filter(m=>m.role==='assistant').map(m=>m.content);
+  return [...lines].sort((a,b)=>said.lastIndexOf(a)-said.lastIndexOf(b))[0];
 }

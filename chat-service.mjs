@@ -1,4 +1,5 @@
 import {createRecognitionDrafts} from './recognition-drafts.mjs';
+import {repeatedPracticalReply} from './public/ride-quick-replies.mjs';
 import {createVoiceSentenceReader,readProviderChat} from './public/chat-stream.mjs';
 import {getFastOpeningSource} from './public/fast-openings.mjs';
 import {CHAT_REQUEST_BYTES} from './public/conversation-limits.mjs';
@@ -16,7 +17,7 @@ import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
-import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea} from './grounded-place.mjs';
+import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea,anotherVerifiedStop} from './grounded-place.mjs';
 import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
 import {reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
@@ -165,13 +166,67 @@ const conversationEvidence={
   ko:'친구가 들려준 일은 그 친구의 이야기야. 네가 직접 보거나 들은 일처럼 말하지 마. 주변이나 장소, 함께한 지난 일은 제공된 사진·지도·날씨·실제 대화나 기억 기록으로 확인되는 것만 얘기해. 모르면 모른다고 해. 별명이나 상상을 부탁하면 네가 떠올린 생각으로 들려줘.',
   zh:'骑手讲的是他的见闻，别说成你亲眼看到或亲耳听到。周围环境、地点、天气和共同往事只说当前画面、地图、天气资料、真实对话或记忆记录支持的细节。资料不足就说不知道。外号、猜想和假设可以自由发挥，说清是你想到的。'
 };
-const popoRecentTurns={
-  en:'Let your recent replies stand. Give this turn a fresh thought of its own. Repeat a detail when your friend asks to hear it again.',
-  ko:'방금 쓴 농담은 거기서 마무리하고 이번 말에 어울리는 생각을 새로 건네. 다시 들려 달라고 하면 반복해도 돼.',
-  zh:'之前用过的笑点就让它过去，这一轮说点真正接得上对方的新想法。对方明确要再听一遍时可以重复。'
+const recentConversationGuide={
+  en:'Give this turn a fresh thought. If they ask why, explain the particular idea you just offered. If they ask for another, offer a different one. If they still feel tired after you suggested a rest, find out what is possible for them now. An earlier suggestion does not mean they stopped. Keep an exact fact or replay when that is what they ask for.',
+  ko:'이번 말에 어울리는 생각을 새로 건네. 왜냐고 하면 방금 한 말의 이유를, 다른 걸 묻는다면 다른 생각을 들려줘. 쉬자고 한 뒤에도 계속 힘들다고 하면 지금 쉴 수 있는 상황인지 물어봐. 이미 멈췄다고 짐작하지 마. 사실을 확인하거나 다시 들려 달라는 부탁에는 그대로 답해.',
+  zh:'这一轮给朋友一点接得上话的新想法。问为什么，就解释刚才那个想法，问别的可能，就换个主意。如果你之前提议休息，他还在说累，可以问问眼下有没有条件歇一会儿。别把提议当成已经停了车。需要核实事实或明确要重听时可以重复。'
 };
 
-const namingRequest=/\bnickname\b|\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?(?:名字|外号|外號)|叫什么名字好|별명|이름을?\s*(?:지어|붙여)|무슨 이름/iu;
+const namingRequest=/\bnickname\b|\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:(?:can|could|would) you )?(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?(?:名字|外号|外號)|叫什么名字好|별명|이름을?\s*(?:지어|붙여)|무슨 이름/iu;
+
+const replayRequest=/^(?:please\s+)?(?:repeat (?:that|your (?:answer|last line))|say (?:that|it) again|再说(?:一次|一遍)|重复(?:一次|一遍)|다시\s*(?:말해|말해줘|들려줘))(?:\s*please)?[.!?。！？\s]*$/iu;
+const comparisonText=text=>text.normalize('NFKD').toLowerCase().replace(/[\s\p{P}]/gu,'');
+const openFollowup=/\b(?:what else|anything else|another (?:idea|thought|one|name)|tell me more|how so|why\b|what (?:do you (?:think|like|prefer)|would you|comes to mind)|how would you|what['’]?s your (?:idea|take|opinion))\b|还有(?:呢|别的|其他|吗)|再(?:来|想|说)(?:个|一个|一种)|为什么|怎么想|你觉得|你会怎么|多说一点|다른\s*(?:생각|의견|이름|걸|건)|또\s*(?:뭐|있어)|왜(?:\s|[?？]|$)|어떻게\s*생각|더\s*(?:얘기|말해)|넌\s*어때/iu;
+const nextAngle={
+  en:{
+    naming:['Should the next name describe it, or feel like a private joke?','What part of its personality deserves a name of its own?'],
+    reason:['Which part of that idea would you like me to unpack?','What about my choice surprised you? I can start there.'],
+    lumi:['I’m curious about your take now. What detail would you start with?','Which bit should we play with next? I could take it in another direction.'],
+    mori:['I’d like to linger on one part. Which bit stayed with you?','Is there a part you’d rather explore than the one I picked?'],
+    bori:['Let me try a different angle. What would you keep from that idea?','Was it the idea itself or the way I put it that caught your interest?']
+  },
+  ko:{
+    naming:['이번 별명은 특징이 바로 드러나는 게 좋아, 둘만 아는 농담 같은 게 좋아?','꼭 이름에 담고 싶은 특징이 하나 있어?'],
+    reason:['방금 말한 생각 중 어느 부분의 이유가 더 궁금해?','내가 고른 게 의외였어? 어떤 점이 그랬는지부터 얘기해 보자.'],
+    lumi:['이번엔 네 생각이 궁금해. 어느 부분부터 더 파 볼까?','다른 쪽으로도 생각해 보고 싶어. 어느 대목이 끌려?'],
+    mori:['하나만 골라서 좀 더 머물고 싶어. 어느 부분이 마음에 남았어?','내가 고른 것 말고 천천히 얘기해 보고 싶은 부분이 있어?'],
+    bori:['다른 쪽으로 생각해 볼게. 방금 아이디어에서 남기고 싶은 게 있어?','그 생각 자체가 마음에 걸렸어, 아니면 내가 말한 방식이었어?']
+  },
+  zh:{
+    naming:['下一个外号，要听起来就知道它的特点，还是像咱俩之间的玩笑？','它身上有没有哪个特点，是你特别想放进名字里的？'],
+    reason:['刚才那个想法里，你最想听我解释哪一点？','我选它这件事，哪一部分让你觉得意外？我可以从那儿讲。'],
+    lumi:['我倒好奇你会从哪儿想起。哪个细节让你想继续聊？','要换个角度玩这个想法，你最想先动哪一部分？'],
+    mori:['我想挑一点慢慢聊。刚才哪部分留在你心里了？','除了我刚挑的那一点，还有哪部分你愿意多聊一会儿？'],
+    bori:['我换个方向想想。刚才的主意里，你最想留下哪一点？','是那个想法本身引起了你的兴趣，还是我讲它的方式？']
+  }
+};
+function stalledDialogue(payload,previous){
+  const current=payload.messages.at(-1).content;
+  const practical=repeatedPracticalReply(current,payload.language,payload.messages);
+  if(practical)return practical;
+  if(!openFollowup.test(current))return null;
+  const lastQuestion=payload.messages.at(-3)?.content||'';
+  const topic=namingRequest.test(current)||namingRequest.test(lastQuestion)?'naming':/\bwhy\b|how so|为什么|理由|어떤\s*이유|왜/iu.test(current)?'reason':payload.soul;
+  return [...nextAngle[payload.language][topic]].sort((a,b)=>previous.lastIndexOf(comparisonText(a))-previous.lastIndexOf(comparisonText(b)))[0];
+}
+
+// Hold just the prefix of a possible replay. An answer with different
+// opening words can stream immediately, without waiting for a full sentence.
+function holdPossibleReplay(previous,forward){
+  let pending='',released=false;
+  return {
+    async push(delta){
+      if(released)return forward(delta);
+      pending+=delta;
+      const key=comparisonText(pending);
+      if(previous.some(line=>line.startsWith(key)))return;
+      released=true;
+      await forward(pending);
+      pending='';
+    },
+    async finish(){if(pending)await forward(pending);}
+  };
+}
 
 function asksAboutLocalMap(text,places,invited){
   if(asksForNearbyPlace(text))return true;
@@ -625,8 +680,8 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           }
           requestBody.messages[0].content+='\n'+conversationEvidence[payload.language];
           if(!routeTurn)requestBody.messages[0].content+='\n'+currentConversationTurn[payload.language];
-          if(payload.soul==='bori'&&payload.messages.some(message=>message.role==='assistant')){
-            requestBody.messages[0].content+='\n'+popoRecentTurns[payload.language];
+          if(payload.messages.some(message=>message.role==='assistant')){
+            requestBody.messages[0].content+='\n'+recentConversationGuide[payload.language];
           }
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
@@ -639,6 +694,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         if(!vision&&!payload.event){
           factReply=groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
           if(!factReply&&!fictional)factReply=riderSoundReportReply(payload);
+          if(!factReply&&!fictional)factReply=anotherVerifiedStop(payload,nearbyPlaces?.places,currentQuestion);
           if(!factReply&&reading&&!payload.image){
             factReply={en:"I don't have a camera frame to read from.",ko:'지금은 글자를 읽을 카메라 화면이 없어.',zh:'我这会儿没收到能读字的摄像头画面。'}[payload.language];
           }
@@ -670,14 +726,40 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         const reviewBeforeSpeech=checkPlaceReply||(!vision&&reviewRideObservation(payload));
         if(onDelta&&!vision&&!reviewBeforeSpeech)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
-        const data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:forward&&!vision&&!reviewBeforeSpeech?response=>readProviderChat(response,forward,qwenFailure):undefined}),choice=data?.choices?.[0],reply=choice?.message?.content;
+        const previous=!vision&&!reading&&!checkPlaceReply&&!payload.image&&!payload.event&&!replayRequest.test(lastLine)
+          ?payload.messages.filter(m=>m.role==='assistant').slice(-6).filter(m=>m.content.length<=1600).map(m=>comparisonText(m.content)).filter(line=>line.length>=8):[];
+        const guard=previous.length&&forward&&!reviewBeforeSpeech?holdPossibleReplay(previous,forward):null;
+        const streamDelta=guard?guard.push:forward;
+        let data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:streamDelta&&!vision&&!reviewBeforeSpeech?response=>readProviderChat(response,streamDelta,qwenFailure):undefined});
+        let choice=data?.choices?.[0],reply=choice?.message?.content;
         if(typeof reply!=='string'||!reply.trim())throw new ChatError('invalid_response',502);
         if(vision)return parseObservation(reply,payload,model);
+        const repeated=previous.includes(comparisonText(reply));
+        if(repeated){
+          const retry={...requestBody,temperature:Math.max(requestBody.temperature,.8),stream:false,messages:[...requestBody.messages]};
+          retry.messages[0]={...retry.messages[0],content:retry.messages[0].content+'\n'+{
+            en:'Your first attempt repeated an earlier reply. Start again from the rider’s latest words. Give a different useful thought or explanation while keeping any verified fact correct. Do not paraphrase your old line or introduce an unrelated subject.',
+            ko:'이전 답을 되풀이했어. 방금 친구가 한 말에 맞는 새로운 생각이나 이유를 말해. 확인된 사실은 그대로 유지하고, 이전 문장을 바꿔 말하거나 다른 주제로 넘어가지 마.',
+            zh:'刚才生成的回答重复了前面的话。重新接住骑手最后那句话，给一个不同的想法或理由。已核实的事实照实说，不要只把旧句换个说法或另起话题。'
+          }[payload.language]};
+          try{
+            data=await complete(retry,config,signal);
+            const alternative=data?.choices?.[0];
+            if(typeof alternative?.message?.content==='string'&&alternative.message.content.trim()){
+              choice=alternative;reply=alternative.message.content;
+            }
+          }catch(error){
+            // The first request already produced a valid answer. A quota or
+            // temporary failure on the optional rewrite must not mute it.
+            if(!(error instanceof ChatError)||error.code==='cancelled'||signal?.aborted)throw error;
+          }
+          if(previous.includes(comparisonText(reply)))reply=stalledDialogue(payload,previous)||reply;
+        }else if(guard)await guard.finish();
         let spoken=reply;
         if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
-        else if(reviewBeforeSpeech||!onDelta)spoken=reviewSpokenObservation(reply,payload);
-        if(reviewBeforeSpeech&&forward)await forward(spoken);
+        else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload);
+        if((reviewBeforeSpeech||repeated)&&forward)await forward(spoken);
         remember();
         return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model,truncated:choice.finish_reason==='length'};
       }finally{if(claim)activeTurns.delete(claim);}

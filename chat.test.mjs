@@ -147,6 +147,74 @@ test('Popo rotates grounded detour replies when a model keeps inventing facts ab
  }
  assert.equal(replies.size,5);
 });
+test('a repeated model reply is replaced before old tokens reach the rider, for every character',async()=>{
+ const question='What else comes to mind?',old='I like the little silver bell.',replacement='Its double ring makes a good beat for a tune.';
+ for(const soul of ['lumi','mori','bori'])for(const streaming of [true,false]){
+  const chunks=[],calls=[];
+  const service=createChatService({env,fetchImpl:async(_,options)=>{
+   const body=JSON.parse(options.body);calls.push(body);
+   if(calls.length===2){assert.deepEqual(chunks,[]);assert.equal(body.stream,false);return success(replacement);}
+   if(!body.stream)return success(old);
+   const events=['I like ','the little ','silver bell!'].map(content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n');
+   return new Response(events.join('')+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+  }});
+  const messages=[{role:'user',content:'What do you like about my bell?'},{role:'assistant',content:old},{role:'user',content:question}];
+  const result=await service.reply({soul,language:'en',voice:true,messages},streaming?{onDelta:line=>chunks.push(line)}:{});
+  assert.equal(calls.length,2);assert.deepEqual(calls[1].messages.slice(1),messages);
+  assert.equal(result.reply,replacement);assert.deepEqual(chunks,streaming?[replacement]:[]);
+ }
+});
+test('repeated fatigue has a practical fallback, while a requested replay needs no regeneration',async()=>{
+ const old='We can take a break somewhere safe.',messages=[{role:'user',content:'I am tired.'},{role:'assistant',content:old}];
+ let calls=0;const service=createChatService({env,fetchImpl:async()=>{calls++;return success(old);}});
+ const result=await service.reply({soul:'mori',language:'en',messages:[...messages,{role:'user',content:'I am still tired.'}]});
+ assert.equal(calls,2);assert.notEqual(result.reply,old);assert.match(result.reply,/safe/);
+ assert.equal((await service.reply({soul:'mori',language:'en',messages:[...messages,{role:'user',content:'Say that again.'}]})).reply,old);
+ assert.equal(calls,3);
+});
+test('two identical model answers to an open follow-up produce a relevant new line consistently on text and voice',async()=>{
+ const old='I would call it Moonbeam.';
+ const messages=[{role:'user',content:'Give my little bicycle bell a nickname.'},{role:'assistant',content:old},{role:'user',content:'What else comes to mind?'}];
+ for(const soul of ['lumi','mori','bori']){
+  const replies=[];
+  for(const stream of [false,true]){
+   const chunks=[];let calls=0;
+   const service=createChatService({env,fetchImpl:async(_,opts)=>{
+    calls++;
+    if(JSON.parse(opts.body).stream)return new Response('data: '+JSON.stringify({choices:[{delta:{content:old}}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+    return success(old);
+   }});
+   const result=await service.reply({soul,language:'en',voice:stream,messages},stream?{onDelta:line=>chunks.push(line)}:{});
+   assert.equal(calls,2);assert.notEqual(result.reply,old);assert.match(result.reply,/name/i);
+   if(stream)assert.deepEqual(chunks,[result.reply]);
+   replies.push(result.reply);
+  }
+  assert.equal(...replies);
+ }
+});
+test('a rate limit on the optional rewrite preserves an on-topic answer and upstream cancellation is respected',async()=>{
+ const old='The Moonbeam name is my pick.',messages=[{role:'user',content:'Can you name my bell?'},{role:'assistant',content:old},{role:'user',content:'What else comes to mind?'}];
+ let calls=0;
+ const service=createChatService({env,fetchImpl:async()=>++calls===1?success(old):new Response('{}',{status:429})});
+ const result=await service.reply({soul:'bori',language:'en',messages});
+ assert.equal(calls,2);assert.notEqual(result.reply,old);assert.match(result.reply,/name/);
+ const controller=new AbortController();let count=0;
+ const interrupted=createChatService({env,fetchImpl:async(_url,options)=>{if(++count===2){controller.abort();options.signal.throwIfAborted();}return success(old);}});
+ await assert.rejects(interrupted.reply({soul:'bori',language:'en',messages},{signal:controller.signal}),{code:'cancelled'});
+});
+test('an alternative after a real café pick stays within the requested category and stops when exhausted',async()=>{
+ const places=[{id:'a',name:'Aster Cafe',kind:'cafe',distance:90},{id:'b',name:'Bell Cafe',kind:'cafe',distance:180},{id:'p',name:'Next Park',kind:'park',distance:50}];
+ let calls=0;
+ const service=createChatService({env,getNearby:()=>({places}),fetchImpl:async()=>{calls++;return success('Aster Cafe would be my pick.');}});
+ const context={nearbyId:'00000000-0000-0000-0000-000000000002'};
+ const messages=[{role:'user',content:'Is there a cafe nearby?'},{role:'assistant',content:'Aster Cafe would be my pick.'},{role:'user',content:'Another one?'}];
+ const next=await service.reply({soul:'bori',language:'en',voice:true,context,messages});
+ assert.match(next.reply,/Bell Cafe/);assert.doesNotMatch(next.reply,/Aster Cafe|Next Park/);
+ const end=await service.reply({soul:'bori',language:'en',voice:true,context,messages:[...messages,{role:'assistant',content:next.reply},{role:'user',content:'What else?'}]});
+ assert.match(end.reply,/all the matching places/);assert.equal(calls,0);
+ const firstAfterAuto=await service.reply({soul:'bori',language:'zh',voice:true,context:{...context,invitedPlaceId:'a',declinedPlaceIds:['a']},messages:[{role:'user',content:'还有别的吗？'}]});
+ assert.match(firstAfterAuto.reply,/Bell Cafe/);assert.doesNotMatch(firstAfterAuto.reply,/Aster Cafe|Next Park/);assert.equal(calls,0);
+});
 test('client and server preserve all three spoken languages for every persona',()=>{
  for(const [text,language] of [['你好，我有点累','zh'],['오늘 좀 지쳤어','ko'],['Hello, I feel tired','en']]){
   assert.equal(detectInputLanguage(text),language);assert.equal(outputLanguage(language),language);

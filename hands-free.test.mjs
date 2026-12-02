@@ -260,6 +260,16 @@ test('microphone capture failures reacquire input with bounded retries, permissi
  a.session.start('bori','en');a.recognizers.at(-1).onerror({error:'not-allowed'});assert.equal(a.session.state,'denied');assert.equal(a.timers.size,0);
 });
 
+test('a short negative response can interrupt playback even when the Soul said "noticed"',async()=>{
+ const a=setup(null,{getOpening:()=>({text:'I noticed your blue badge.',language:'en'})});
+ a.session.start('bori','en');a.voices[0].callback('playing');a.run(150);
+ const mic=a.recognizers.at(-1);
+ mic.hear('your blue');await flush();assert.equal(a.calls.length,0);
+ mic.hear('blue.');await flush();assert.equal(a.calls.length,0);
+ mic.hear('No.');await flush();
+ assert.equal(a.calls.length,1);assert.equal(a.calls[0].body.messages.at(-1).content,'No.');a.session.stop();
+});
+
 test('a meaningful interim yields the floor in three languages while revisable words stay on the same microphone',async()=>{
  for(const [language,partial,final] of [
   ['en','Stop at the','Stop at the café for a minute.'],['ko','어디로 가면','어디로 가면 한강이 나와요?'],['zh','我想去','我想去前面的公园。']

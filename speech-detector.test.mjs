@@ -47,6 +47,49 @@ test('a late model analyzes bounded pre-roll; sample rate changes and repeated a
   r.abort();r.abort();assert.equal(destroyed,2);
 });
 
+async function playRecording(path,{rate=16000,background=()=>0,peak}={}){
+  const wav=await readFile(new URL(path,import.meta.url));
+  const offset=wav.indexOf('data',36)+8,sourceRate=wav.readUInt32LE(24);
+  const samples=Float32Array.from({length:wav.readUInt32LE(offset-4)/2},(_,i)=>wav.readInt16LE(offset+2*i)/32768);
+  let sourcePeak=0;
+  for(const sample of samples)sourcePeak=Math.max(sourcePeak,Math.abs(sample));
+  const gain=peak===undefined?1:peak/sourcePeak;
+  const starts=[];let uploads=0,time=0;
+  const Recognition=createMicrophoneRecognition({input:input(),createDetector,...timers,fetchImpl:async()=>{
+    uploads++;return Response.json({text:'test'});
+  }});
+  const r=new Recognition();r.onspeechstart=()=>starts.push(time);r.start();
+  const lead=.6,end=lead+samples.length/sourceRate+.85,block=rate===16000?320:1024;
+  for(let position=0;position<end*rate;position+=block){
+    time=position/rate;
+    const frame=Float32Array.from({length:block},(_,i)=>{
+      const t=(position+i)/rate,index=Math.floor((t-lead)*sourceRate);
+      return background(t)+(samples[index]||0)*gain;
+    });
+    r.samples(frame,rate);
+  }
+  await Promise.resolve();r.abort();return {starts,uploads};
+}
+
+test('quiet one- and two-word replies over low motor noise start and submit once at phone sample rates',async()=>{
+  const background=t=>.035*sine(52*t)+.012*sine(86*t)+(.008+.004*sine(4.25*t))*(sine(310*t)+.35*sine(620*t));
+  for(const [clip,rate] of [['bori-en-thanks',16000],['lumi-ko-ne-comma',44100],['bori-zh-hao-comma',48000],['lumi-en-got-it-period',16000]]){
+    const path='./public/audio/fast-openings/'+clip+'.wav';
+    const result=await playRecording(path,{rate,background,peak:.02});
+    assert.equal(result.starts.length,1,clip);assert.equal(result.uploads,1,clip);
+    assert.ok(result.starts[0]>=.6&&result.starts[0]<.9,clip+' triggered on the rider');
+    const quiet=await playRecording(path,{rate,peak:.002});
+    assert.equal(quiet.uploads,1,clip+' in quiet conditions');
+  }
+});
+
+test('recorded wind and engine without a rider never start or submit a turn',async()=>{
+  for(const scene of ['engine','wind']){
+    const result=await playRecording('./qa/ride-voice/fixtures/'+scene+'.wav');
+    assert.deepEqual(result,{starts:[],uploads:0},scene);
+  }
+});
+
 test('a low motor starting abruptly after silence does not open a conversation',()=>{
   const rate=48000,frequencies=[83,168,315,381,479];
   const Recognition=createMicrophoneRecognition({input:input(),createDetector,...timers});

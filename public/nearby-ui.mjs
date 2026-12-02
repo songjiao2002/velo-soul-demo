@@ -1,5 +1,5 @@
 import {appFetch} from './app-network.mjs';
-import {freshPoint,invitation,CATEGORY_NAMES,invitationCount,routeLink,samePlace} from './nearby-core.mjs';
+import {approachingStop,freshPoint,rideInvitation,CATEGORY_NAMES,invitationCount,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
 import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop} from './destination-intent.mjs';
 const COPY={
@@ -14,6 +14,8 @@ Object.assign(COPY.zh,{denied:'定位权限已被阻止。请在浏览器设置�
 const distance=m=>m<1000?`${m} m`:`${(m/1000).toFixed(1)} km`;
 const fieldSourceLabel={en:'Seoul Forest guide · source',ko:'서울숲 장소 목록 · 출처',zh:'首尔林地点资料来源'};
 const nearbyLineKeys={lumi:'velo.mori.nextNearbyLine',mori:'velo.lulu.nextNearbyLine',bori:'velo.popo.nextNearbyLine'};
+const offerInterval={lumi:70000,mori:95000,bori:80000};
+const asksForQuiet=/^(?:(?:please\s+)?(?:be quiet|stay quiet|stop talking|do not disturb|don't disturb me|no more (?:suggestions|recommendations)|let['’]s (?:ride in silence|ride quietly))|(?:请|先|我们)?(?:别说话|安静一下|安静一会儿?|勿打扰|不要再推荐了?)|(?:우리\s*)?(?:조용히\s*(?:가자|갈래|타자)|말\s*걸지\s*마|추천\s*그만))(?:[,.!?，。！？\s]|$)/iu;
 export class NearbyCompanion{
  constructor({getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,isActive=()=>!!doc.querySelector('.camera-fullscreen'),autoStart=false,showEntry=true,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
   Object.assign(this,{getPoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,isActive,autoStart,showEntry,canSpeak,canSpeakManual,prepareSpeech,speak,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
@@ -25,14 +27,16 @@ export class NearbyCompanion{
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.declinedPlaces=[];this.onClearRoute();this.dialog?.close();}
- riderTurn(text){
+ reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
+ riderTurn(text=''){
   const intent=destinationIntent(text);
   if(intent==='focus')this.riderDestination=String(text).trim().slice(0,400);
   if(intent==='clear')this.riderDestination=null;
-  const preference=detourPreference(text);
-  if(this.lastInvited&&this.now()-this.lastSpoken<300000&&declinesStop(text)){
-   if(!this.declinedPlaces.some(place=>samePlace(place,this.lastInvited)))this.declinedPlaces.push(this.lastInvited);
+  const preference=asksForQuiet.test(text.trim())?'direct':detourPreference(text);
+  this.requestedIdea=asksForPlaceChoice(text);
+  if(declinesStop(text)){
+   if(this.lastInvited&&this.now()-this.lastSpoken<300000&&!this.declinedPlaces.some(place=>samePlace(place,this.lastInvited)))this.declinedPlaces.push(this.lastInvited);
+   this.declineUntil=this.now()+150000;
   }
   if(preference)this.directRide=preference==='direct';
  }
@@ -51,15 +55,27 @@ export class NearbyCompanion{
   const place=matches[0];
   this.lastInvited=place;
   this.lastSpoken=this.now();
+  this.spokenTurns.push({place,language:turn.language||this.getVoiceLanguage(),line:turn.reply});
+  this.markOffer(place);
   if(!this.seen.some(other=>samePlace(other,place)))this.seen.push(place);
   if(this.pendingSpeech&&samePlace(this.pendingSpeech,place))this.pendingSpeech=null;
+ }
+ markOffer(place){
+  const point=this.getPoint();this.offerAnchor=point?{...point}:null;this.progressFix=null;this.previousOffer=place;this.requestedIdea=false;
+ }
+ hasMoved(point){
+  const anchor=this.offerAnchor;
+  if(!anchor)return false;
+  if(metersBetween(anchor,point)<Math.max(65,anchor.accuracy+point.accuracy+20)){this.progressFix=null;return false;}
+  if(!this.progressFix||point.time-this.progressFix.time>30000){this.progressFix={...point};return false;}
+  return point.time-this.progressFix.time>=3000;
  }
  gpsState(){return ['denied','unsupported'].includes(this.getGPSState())?this.getGPSState():'waiting';}
  changeState(state){if(this.state!==state){this.state=state;this.render();}}
  currentPlace(p){const point=this.getPoint();return p&&freshPoint(point,this.now())?{...p,distance:Math.round(metersBetween(point,p))}:null;}
  setSpeechStatus(state){this.speechStatus=state;const el=this.dialog?.querySelector('[data-nearby-speech]');if(el)el.textContent=this.c[state]||'';}
  prepare(){try{Promise.resolve(this.prepareSpeech()).catch(()=>{});}catch{}}
- say(place,manual=false){
+ say(place,manual=false,approaching=false){
   const p=this.currentPlace(place);if(!p){if(manual)this.changeState(this.gpsState());return false;}
   if(this.isPaused()){if(manual)this.setSpeechStatus('voiceMuted');return false;}
   if(!(manual?this.canSpeakManual():this.canSpeak())){if(manual)this.setSpeechStatus('voiceBusy');return false;}
@@ -76,16 +92,25 @@ export class NearbyCompanion{
    try{
     const saved=Number(this.doc.defaultView?.localStorage.getItem(storageKey));
     if(Number.isInteger(saved)&&saved>=0&&saved<count)this.offerStart=saved;
+    const forms=JSON.parse(this.doc.defaultView?.localStorage.getItem(storageKey+'.forms')||'[]');
+    if(Array.isArray(forms))this.recentForms=forms.filter(key=>typeof key==='string').slice(-12);
    }catch{}
   }
   const variation=(this.offerStart||0)+(placeIndex<0?this.seen.length:placeIndex);
-  const line=invitation(p,soul,language,Boolean(this.riderDestination),variation);
-  try{const result=this.speak(line,language,onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
+  const savedTurn=this.spokenTurns.findLast(turn=>turn.language===language&&samePlace(turn.place,p));
+  const turn=savedTurn||rideInvitation(p,soul,language,Boolean(this.riderDestination),variation,{previous:this.previousOffer,approaching,recent:this.recentForms});
+  try{const result=this.speak(turn.line,language,onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
   catch{onState('failed');return false;}
-  if(placeIndex<0){
-   this.seen.push(p);
-   try{this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));}catch{}
+  if(!savedTurn){
+   this.spokenTurns.push({...turn,place:p,language});
+   this.recentForms=[...this.recentForms,turn.key].slice(-12);
+   try{
+    this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));
+    this.doc.defaultView?.localStorage.setItem(storageKey+'.forms',JSON.stringify(this.recentForms));
+   }catch{}
   }
+  if(placeIndex<0)this.seen.push(p);
+  this.markOffer(p);
   this.lastSpoken=this.now();if(this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;return true;
  }
  listen(id){const p=this.result?.places.find(p=>p.id===id);if(p)this.say(p,true);}
@@ -109,10 +134,19 @@ export class NearbyCompanion{
   if(['waiting','denied','unsupported','paused'].includes(this.state))this.changeState(this.result?(this.result.places.length?'ready':'empty'):'gps');
   this.updateDistances();
   const liveRetry=this.result?.refreshLive&&this.now()-this.lastSearch>=60000;
-  if(!this.controller&&(!this.lastPoint||this.retryInterrupted||liveRetry||(this.autoStart&&this.failureAt!==null&&this.now()-this.failureAt>=60000)||(this.now()-this.lastSearch>300000&&(metersBetween(point,this.lastPoint)>400||this.now()-this.lastSearch>1500000))))void this.search();
-  if(!this.audioBlocked&&this.blockedPlace){this.pendingSpeech=this.blockedPlace;this.blockedPlace=null;this.lastSpoken=-Infinity;}
-  if(this.pendingSpeech&&!this.directRide&&!this.audioBlocked&&this.now()-this.lastSpoken>180000&&this.canSpeak()){
-   this.say(this.pendingSpeech);
+  const age=this.now()-this.lastSearch;
+  const refreshArea=this.lastPoint&&age>=90000&&metersBetween(point,this.lastPoint)>=240;
+  if(!this.controller&&(!this.lastPoint||this.retryInterrupted||liveRetry||refreshArea||age>1500000||(this.autoStart&&this.failureAt!==null&&age>=60000)))void this.search();
+  if(this.directRide||this.audioBlocked)return;
+  if(this.blockedPlace&&this.canSpeak()){const retry=this.blockedPlace;this.blockedPlace=null;if(!this.say(retry))this.blockedPlace=retry;return;}
+  const moving=this.hasMoved(point);
+  if(!this.result||!this.canSpeak()||(!this.requestedIdea&&this.now()<this.declineUntil))return;
+  if(!this.offerAnchor||this.requestedIdea){
+   const first=this.result.places.find(p=>!this.seen.some(q=>samePlace(p,q))&&!this.declinedPlaces.some(q=>samePlace(p,q)));
+   if(first)this.say(first);
+  }else if(moving&&this.now()-this.lastSpoken>=offerInterval[this.getSoul()]){
+   const next=approachingStop(this.result.places,point,this.offerAnchor,this.previousOffer,[...this.seen,...this.declinedPlaces],this.progressFix);
+   if(next)this.say(next,false,true);
   }
  }
  context(){const p=this.getPoint(),intent=this.riderDestination?{riderDestination:this.riderDestination}:{};

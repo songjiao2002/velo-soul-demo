@@ -276,7 +276,7 @@ function clarifiedPlaceKind(messages,text,places){
 // Call before opening any text or audio stream. A string is a complete reply.
 // Null leaves creative chat and genuinely observable image/weather requests
 // on their regular service paths. Candidates and weather must be server-resolved.
-export function groundedRideFactReply(payload,{weather,places=[],now=Date.now()}={}){
+function answerRideFact(payload,{weather,places=[],now=Date.now()}={}){
  const raw=payload.messages?.at(-1)?.content;
  if(!raw||payload.event)return null;
  const text=normalized(raw),c=copy[payload.language]||copy.en;
@@ -312,4 +312,59 @@ export function groundedRideFactReply(payload,{weather,places=[],now=Date.now()}
   }
  }
  return c[kind];
+}
+
+// The first answer names the missing evidence. On a follow-up, explain what
+// can actually settle the question without consulting the language model.
+const missingFollowups={
+ en:{
+  sight:['No new frame came through. Describe the detail and I can think about it with you.','I can look at a photo if you share one once you’ve stopped.'],
+  hearing:['I get the words you say, without the background audio. What did it sound like to you?','I can help think through a description, but I can’t identify a sound I didn’t hear.'],
+  weather:['I’d need a recent report for this area to answer. I don’t have one yet.','No local reading has come in. I can listen to what it feels like where you are.'],
+  location:['I still have no reliable GPS fix. Is there a landmark you can name?','A map pin or a landmark would give us a starting point. I can’t place us from here.'],
+  speed:['There’s no fresh GPS speed to read yet.','I can’t put a number on our pace without a measurement.'],
+  smell:['I have no smell sensor. If you describe it, I can offer a guess as a guess.'],
+  forecast:['I have no forecast covering that time.'],wind:['I have no reading to confirm that wind measurement.'],
+  hours:['The map entry doesn’t confirm opening hours. The venue itself could confirm them.'],menu:['I can’t confirm any dishes from the map entry alone.'],
+  price:['There’s no price in the information I have.'],rating:['There’s no rating in the information I have.'],
+  distance:['I’d need a mapped stop and a location fix to give a distance.'],memory:['I can work from a detail you remember; I don’t have that previous ride on record.']
+ },
+ ko:{
+  sight:['새 화면은 아직 안 들어왔어. 뭐가 보였는지 말해 주면 같이 생각해 볼게.','멈춰서 사진을 보내 주면 그 안에 있는 건 볼 수 있어.'],
+  hearing:['말한 내용은 글로 받아. 주변에서는 어떤 소리가 났어?','네 설명을 들으면 같이 짐작할 수는 있어. 내가 직접 들은 소리는 아니야.'],
+  weather:['이 근처의 최신 날씨 정보가 들어와야 알 수 있어.','아직 관측값이 없어. 지금 그쪽에서는 어떻게 느껴져?'],
+  location:['아직 GPS 위치가 확실하지 않아. 근처에 아는 지명이 있어?','지도 핀이나 랜드마크가 있으면 좋겠어. 지금은 위치를 짚기 어려워.'],
+  speed:['아직 새로 받은 GPS 속도값이 없어.','측정값이 있어야 지금 속도를 숫자로 말할 수 있어.'],
+  smell:['냄새를 맡는 센서는 없어. 어떤 냄새였는지 알려 주면 같이 짐작해 볼게.'],
+  forecast:['그 시간대를 확인할 수 있는 예보가 없어.'],wind:['그 바람을 확인할 측정값은 없어.'],
+  hours:['지도만으로는 영업시간까지 확인되지 않아. 가게 쪽 안내가 필요해.'],menu:['지금 있는 지도 정보로는 메뉴까지 알 수 없어.'],
+  price:['확인된 가격 정보는 없어.'],rating:['내가 확인할 수 있는 평점은 없어.'],
+  distance:['거리를 말하려면 지도에 표시된 장소와 현재 위치가 필요해.'],memory:['지난번 기록에는 그 내용이 없어. 떠오르는 게 있으면 거기서 이야기를 이어 가자.']
+ },
+ zh:{
+  sight:['新的画面还没传过来。你可以告诉我哪个细节吸引了你。','等停好车，发张照片我就能看图聊了。'],
+  hearing:['我收到的是你说的话，周围的声音没有录给我。你听起来像什么？','你可以形容一下，我能陪你猜，但没法亲耳辨认。'],
+  weather:['要回答得准，需要这一带最近的天气资料，我还没有。','当地的读数还没来。你那边现在感觉怎么样？'],
+  location:['还没有可靠的定位。你认得旁边哪个地标吗？','有地图标记或地标才好判断，现在还说不准我们在哪。'],
+  speed:['还没收到新的 GPS 速度读数。','得有测量值，我才能说出我们现在的时速。'],
+  smell:['我没有嗅觉传感器。你形容一下，我可以陪你猜猜。'],
+  forecast:['我能查到的资料里没有那个时段的预报。'],wind:['没有测量值可以确认你问的风况。'],
+  hours:['地图资料没有确认营业时间，得看店家的公告。'],menu:['单凭地图条目还不能确认菜单。'],
+  price:['现有资料里没有价格信息。'],rating:['现有资料里没有核实过的评分。'],
+  distance:['要说距离，我需要定位和地图上对应的地点。'],memory:['我的上次骑行记录里没有这个细节。你记得什么，我们可以从那里接着聊。']
+ }
+};
+
+export function groundedRideFactReply(payload,context){
+ const reply=answerRideFact(payload,context);
+ if(!reply)return null;
+ const history=payload.messages.slice(0,-1).filter(m=>m.role==='assistant').map(m=>m.content);
+ if(!history.includes(reply))return reply;
+ const alternatives=missingFollowups[payload.language];
+ const base=copy[payload.language];
+ const kind=Object.keys(alternatives).find(key=>reply.endsWith(base[key]));
+ if(!kind)return reply;
+ const prefix=reply.slice(0,-base[kind].length);
+ const choices=[reply,...alternatives[kind].map(text=>prefix+text)];
+ return choices.sort((a,b)=>history.lastIndexOf(a)-history.lastIndexOf(b))[0];
 }

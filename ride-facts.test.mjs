@@ -53,6 +53,16 @@ test('a rider’s account is attributed, previous assistant claims and unrelated
 });
 
 function turns(...lines){return lines.map((content,i)=>({role:i%2?'assistant':'user',content}));}
+test('repeated missing readings offer another useful answer while new evidence takes precedence',()=>{
+ for(const soul of ['lumi','mori','bori'])for(const [language,question] of [['en','How fast are we going?'],['zh','我们现在时速多少？'],['ko','지금 속도가 얼마나 돼?']]){
+  const payload=ask(question,language,soul);
+  const first=respond(payload);assert.ok(first);
+  payload.messages=turns(question,first,question);
+  const next=respond(payload);assert.ok(next);assert.notEqual(next,first);assert.doesNotMatch(next,/\d/);
+  payload.messages=turns(question,first,question,next,question);
+  assert.match(respond({...payload,location:{speedKmh:13}}),/13/);
+ }
+});
 test('short follow-ups keep their subject across languages and do not turn shop hours into weather',()=>{
  const first='月亮咖啡馆今天开门吗？',answer='我没有这家店的营业时间。';
  const weather={code:0,temperatureC:32,observedAt:Date.now(),fetchedAt:Date.now()};

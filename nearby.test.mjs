@@ -144,7 +144,8 @@ test('each soul varies automatic invitations with or without a destination, repl
   for(current=1;current<places.length;current++){
    const stamp=time+current*310000;
    a.now(stamp);a.gps({...point,lat:places[current].lat,time:stamp});
-   a.c.tick();await flush();a.c.tick();
+   a.c.tick();await flush();
+   a.now(stamp+4000);a.gps({...point,lat:places[current].lat,time:stamp+4000});a.c.tick();
    assert.equal(a.spoken.length,current+2);
    lines.push(a.spoken.at(-1));
   }
@@ -195,6 +196,34 @@ test('search opt-in and manual replay prepare browser audio synchronously before
 });
 test('automatic suggestions wait for quiet, deduplicate and stop with stale GPS',async t=>{
  const a=companion(async()=>Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.tick();assert.equal(a.spoken.length,0);a.allow();a.c.tick();assert.equal(a.spoken.length,1);a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyId,'test-search');a.now(time+31000);a.c.tick();assert.deepEqual(a.c.context(),{});
+});
+test('small confirmed movement unlocks a nearby approaching stop from the same search; dwelling, a stray fix and refusals stay quiet',async t=>{
+ const places=[
+  {id:'a',name:'Coffee One',kind:'cafe',lat:point.lat,lon:point.lon},
+  {id:'b',name:'Bread Two',kind:'bakery',lat:point.lat+.0013,lon:point.lon},
+  {id:'c',name:'Dining Three',kind:'restaurant',lat:point.lat+.0027,lon:point.lon}
+ ];
+ const spoken=[];
+ const a=companion(async()=>Response.json({id:'same',soul:'bori',places}),{autoStart:true,canSpeak:()=>true,speak:(line,lang,state)=>{spoken.push(line);state('playing');state('ended');}});
+ t.after(()=>a.c.destroy());
+ const fix=(seconds,north,accuracy=8)=>{const stamp=time+seconds*1000;a.now(stamp);a.gps({...point,lat:point.lat+north,time:stamp,accuracy});a.c.tick();};
+ a.c.riderTurn('想去首尔森林');await flush();fix(2,0);
+ for(const [sec,pos] of [[85,.00015],[90,-.00015],[95,.00075],[97,0],[101,.00012]])fix(sec,pos);
+ assert.equal(spoken.length,1,'time, wander inside the accuracy envelope and an isolated GPS jump are insufficient');
+ fix(106,.00072);fix(110,.00077);
+ assert.equal(a.calls,1);assert.equal(spoken.length,2);assert.match(spoken[1],/Bread Two/);
+ const original=spoken[1];
+ fix(115,.00083);a.c.listen('b');assert.equal(spoken.at(-1),original,'a replay preserves the original spoken sentence after moving');
+ a.c.riderTurn('No thanks.');
+ fix(200,.00148);fix(205,.00160);assert.equal(spoken.length,3,'skipping the current offer gives the rider a quiet interval');
+ a.c.riderTurn('No more detours.');
+ fix(305,.00180);fix(310,.00190);assert.equal(spoken.length,3);
+ a.c.riderTurn('Where should we go?');fix(311,.00191);assert.match(spoken.at(-1),/Dining Three/);
+ assert.equal(a.c.context().riderDestination,'想去首尔森林');assert.equal(a.c.route,null);
+  for(const quiet of ['Please be quiet.','请安静一会儿。','조용히 가자.']){
+   a.c.riderTurn(quiet);assert.equal(a.c.context().directRide,true);
+   a.c.riderTurn('Where should we go?');assert.equal(a.c.directRide,false);
+  }
 });
 
 test('automatic mode requests GPS once, waits for permission, and needs no nearby UI or start action',async t=>{

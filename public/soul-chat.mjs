@@ -56,9 +56,8 @@ export function renderVoiceReply(log, makeMessage, text, row) {
   return row;
 }
 
-export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILanguage=getLanguage,getInputLanguage=getLanguage,onInputLanguage=()=>{},getContext=()=>({}),speakReply,stopSpeaking,canSpeak=()=>true,canPrepareFirstSpeech,primeReplies,prefetchSpeech,prepareSpeech=()=>{},introduced=new Set(),getOpening=()=>null,onVoiceStart=()=>{},onVoiceIdle=()=>{},onClose=()=>{}}={}){
+export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},onRiderInput=()=>{},histories={lumi:[],mori:[],bori:[]},playbackByMessage=new WeakMap(),getUILanguage=getLanguage,getInputLanguage=getLanguage,onInputLanguage=()=>{},getContext=()=>({}),speakReply,stopSpeaking,canSpeak=()=>true,canPrepareFirstSpeech,primeReplies,prefetchSpeech,prepareSpeech=()=>{},introduced=new Set(),getOpening=()=>null,onVoiceStart=()=>{},onVoiceIdle=()=>{},onClose=()=>{}}={}){
   const speech=new CloudSpeechPlayer({audioSession});let autoRead=true,shareContext=true;
-  const histories={lumi:[],mori:[],bori:[]};
   const lastReplies=new Map();
   const dialog=document.createElement('dialog');dialog.className='soul-chat';dialog.dataset.noTranslate='';
   dialog.setAttribute('aria-labelledby','chatTitle');document.body.append(dialog);
@@ -70,8 +69,8 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
   function stopSpeech(){stopSpeaking?.();speech.cancelPrefetches();speech.stop();}
   function stopRecognition(){voiceSession.stop();clearTimeout(micTimer);if(recognizer){const r=recognizer;recognizer=null;r.abort();}microphone.release();}
   function cancel(){stopRecognition();epoch++;controller?.abort();controller=null;stopSpeech();}
-  const speakerLabel = role => role==='user'?({ko:'나',en:'You',zh:'我'}[language]):labels[language][soul];
-  function message(role,text){const row=document.createElement('div');row.className='chat-message '+role;const label=document.createElement('span');label.className='chat-speaker';label.textContent=speakerLabel(role);const body=document.createElement('p');body.textContent=text;row.append(label,body);return row;}
+  const speakerLabel = (role,id=soul) => role==='user'?({ko:'나',en:'You',zh:'我'}[language]):labels[language][id];
+  function message(role,text,id=soul){const row=document.createElement('div');row.className='chat-message '+role;const label=document.createElement('span');label.className='chat-speaker';label.textContent=speakerLabel(role,id);const body=document.createElement('p');body.textContent=text;row.append(label,body);return row;}
   // Keep the displayed conversation for this tab. Model context contains only
   // successful complete turns and is intentionally bounded independently.
   const chatLogs = new Map();
@@ -104,7 +103,13 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
       log = container;
       chatLogs.set(soul, log);
       log.append(message('assistant', copy.welcome));
+      for(const entry of histories[soul])log.append(message(entry.role,entry.content));
     }
+  }
+  function showRideTurn(turn,replyLocale,playback){
+    lastReplies.set(turn.soul,{text:turn.reply,language:replyLocale,playback});
+    const log=chatLogs.get(turn.soul);
+    if(log)log.append(message('user',turn.user,turn.soul),message('assistant',turn.reply,turn.soul));
   }
   function setStatus(text,isError=false){const el=find('#chatStatus');if(el){el.textContent=text;el.classList.toggle('error',isError);}}
   function retryHint(code,retryAfter){return ['service_busy','minute_limit','provider_rate_limited','rate_limited'].includes(code)?retryAfterLabel(language,retryAfter):'';}
@@ -149,6 +154,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     const row=previous?.dataset.delivery==='unanswered' && previous.querySelector('p').textContent===text
       ? previous : appendLine('user',text);
     row.dataset.delivery='unanswered';
+    onRiderInput(text);
     try{const extra=shareContext?getContext(needsCamera(text)):{};const r=await appFetch(extra.image?'/api/chat/scene':'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({soul,language:requestedLanguage,voiceTurnId:serverVoiceTurnId(voiceTurnId),context:extra.context,image:extra.image,messages:conversationMessages(histories[soul],text)})});const data=await r.json();if(serial!==epoch||!dialog.open)return;if(!r.ok)throw conversationServiceError(data,r.headers,'failed');if(typeof data.reply!=='string'||data.soul!==requestSoul)throw new Error('failed');const answer={role:'assistant',content:data.reply};setLastReply(data.reply,requestedLanguage,{voiceTurnId});voiceSession.playbackByMessage.set(answer,latestPlayback);histories[soul].push({role:'user',content:text},answer);histories[soul]=histories[soul].slice(-40);onTurn({soul,user:text,reply:data.reply});input.value='';delete row.dataset.delivery;appendLine('assistant',data.reply);setStatus(data.truncated?copy.truncated:copy.ready);if(autoRead&&canSpeak())readReply();}
     catch(error){if(serial!==epoch||!dialog.open)return;const code=requestController.signal.aborted?'timeout':error.message;const label=Object.hasOwn(requestCopy,code)?requestCopy[code]:copy.failed;setStatus(label+retryHint(code,error.retryAfter),true);}
     finally{clearTimeout(timer);if(serial===epoch&&dialog.open){controller=null;controls(false);input.focus();}}
@@ -164,7 +170,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
         if(draft)draft.dataset.transcriptState='unconfirmed';
       }
       if(state==='listening')setTimeout(onVoiceIdle,350);paintSoulExpression(dialog,state==='speaking'?'talking':['thinking','transcribing','synthesizing'].includes(state)?'thinking':['listening','hearing','quiet'].includes(state)?'listening':'rest');if(!voiceSession.active){chatWakeLock?.release().catch(()=>{});chatWakeLock=null;}if(!dialog.open)return;const c=HANDS_FREE_COPY[language];const button=find('#chatMic');if(button){button.textContent=voiceSession.active?c.stop:c.start;button.setAttribute('aria-pressed',String(voiceSession.active));}dialog.dataset.voiceState=state;setStatus(c[state]||c.failed);const retry=find('#chatAudioRetry');if(retry)retry.hidden=!voiceSession.audioIssue;},
-    onTranscript:(text,confirmed)=>{if(dialog.open)renderVoiceTranscript(find('#chatLog'),message,text,confirmed);},
+    onTranscript:(text,confirmed)=>{if(confirmed)onRiderInput(text);if(dialog.open)renderVoiceTranscript(find('#chatLog'),message,text,confirmed);},
     onReply:(text,playback)=>{
       if (!dialog.open || !text?.trim()) return;
       setLastReply(text,chooseReplyLanguage(text,inputLanguage,soul),playback);
@@ -174,6 +180,7 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
     }
   });
   voiceSession.histories=histories;
+  voiceSession.playbackByMessage=playbackByMessage;
   function recognize(){
     if(voiceSession.active){voiceSession.stop();return;}
     if(!configured)return;
@@ -203,5 +210,5 @@ export function createSoulChat({audioSession,onOpen=()=>{},onTurn=()=>{},getUILa
   }
   function canAnnounceWeather(){return dialog.open&&shareContext&&autoRead&&!voiceSession.audioIssue&&voiceSession.active&&['listening','quiet'].includes(voiceSession.state)&&Date.now()-voiceSession.stateSince>250;}
   function announceWeather(line,lang){if(!canAnnounceWeather())return false;const ok=voiceSession.announce(line,lang);if(ok){setLastReply(line,lang);appendLine('assistant',line);find('#chatListen').disabled=false;}return ok;}
-  return {forget(id){if(!Object.hasOwn(histories,id))return;if(soul===id){cancel();latestReply='';if(dialog.open)dialog.close();}histories[id]=[];chatLogs.delete(id);lastReplies.delete(id);introduced.delete(id);},voiceActive:()=>voiceSession.active,open,setInputLanguage,canAnnounceWeather,announceWeather,isOpen(){return dialog.open;},close(){cancel();if(dialog.open)dialog.close();}};
+  return {showRideTurn,forget(id){if(!Object.hasOwn(histories,id))return;if(soul===id){cancel();latestReply='';if(dialog.open)dialog.close();}histories[id]=[];chatLogs.delete(id);lastReplies.delete(id);introduced.delete(id);},voiceActive:()=>voiceSession.active,open,setInputLanguage,canAnnounceWeather,announceWeather,isOpen(){return dialog.open;},close(){cancel();if(dialog.open)dialog.close();}};
 }
