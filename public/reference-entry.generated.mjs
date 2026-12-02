@@ -1592,7 +1592,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile100";
+  var se = "20261202-mobile101";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1605,7 +1605,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile100").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile101").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

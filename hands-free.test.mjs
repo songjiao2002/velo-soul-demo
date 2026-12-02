@@ -383,6 +383,19 @@ test('voice turns without usable streaming output and camera queries omit early 
   assert.equal(Object.hasOwn(a.calls[0].body,'firstSpeechId'),false);a.session.stop();
  }
 });
+test('spoken requests to read a sign attach the current frame in each interface language',async()=>{
+ for(const [soul,language,question] of [
+  ['lumi','en','Read the single word on this sign.'],
+  ['mori','ko','간판에 적힌 영어 단어 하나만 그대로 읽어 줘.'],
+  ['bori','zh','请只读出牌子上写的那个英文单词。']
+ ]){
+  const a=setup(null,{getContext:wantsFrame=>wantsFrame?{image:'current-frame'}:{}});
+  a.session.start(soul,language);a.recognizers[0].hear(question);await flush();
+  assert.equal(a.calls[0].body.image,'current-frame');
+  assert.equal(a.calls[0].url,'/api/chat/scene');
+  a.session.stop();
+ }
+});
 test('English and Korean first clauses start TTS before the rest arrives without repeating text',async()=>{
  for(const [language,prefix,complement,rest] of [['en','I am feeling ','cozy,',' let us ride!'],['ko','오늘은 기분이 ','좋아,',' 같이 달리자!']]){
   let stream;const a=setup(()=>new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}));

@@ -25,12 +25,6 @@ const trafficSignal=/\b(?:bell|horn|honking|honked|rang|rings?)\b|车铃|喇叭|
 const definitiveSignal=/\b(?:not a warning|(?:only|just) (?:means? |meant )?(?:a )?(?:friendly )?(?:hello|greeting)|(?:means?|meant) (?:that )?(?:you can|it['’]s safe to) (?:go|cross))\b|不是(?:在)?警告|只是(?:在)?(?:打招呼|问好)|可以(?:放心|安全)通过|경고가 아니|경고는 아니|그냥 인사야|건너도 된다는 뜻/iu;
 const matches = (tests, text) => tests.some(pattern => pattern.test(text));
 
-export function frameReadingRequest(text){
- const reading=/\b(?:read|transcribe) .{0,66}\b(?:label|sign|notice|poster|board|photo|picture|image)\b|\bwhat (?:does|do) (?:this|that|the|these) (?:sign|label|poster|notice|words) say\b|(?:读|念|抄).{0,22}(?:字牌|牌子|招牌|标牌|照片|图片)|(?:牌子|标牌|招牌|图片|照片).{0,24}(?:写了什么|写的什么|写着什么|读出|抄下)|(?:간판|표지판|팻말|사진|라벨).{0,35}(?:읽어|적어\s*줘|뭐라고\s*(?:적|쓰))/iu;
- if(!reading.test(text)||/\b(?:translate|translation|story|as a metaphor)\b|翻译|故事|번역|이야기를 지어/iu.test(text))return null;
- return /\b(?:single word|one word)\b|(?:一个|那个|一个个).{0,5}单词|단어\s*(?:하나|한 개)/iu.test(text)?'word':'text';
-}
-
 export function visibleInscription(output,mode,language){
  const unclear={en:"I can't make out the lettering in this frame.",ko:'이 화면에서는 글자를 알아보기 어려워.',zh:'这张画面里的字我看不清。'};
  let words;
