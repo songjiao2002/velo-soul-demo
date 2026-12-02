@@ -1,7 +1,7 @@
 import {BUILD} from './build-version.mjs';
 import {MapFullscreen,MAP_FULLSCREEN_COPY} from './map-fullscreen.mjs';
 import {koreaMapStyle,mapName,routeFeature} from './korea-map-style.mjs';
-import {KOREA_LANDMARKS,MAP_REGIONS,MAP_KINDS,LANDMARK_COPY,landmarkIcon,groupLandmarks} from './korea-landmarks.mjs';
+import {KOREA_LANDMARKS,MAP_REGIONS,MAP_KINDS,LANDMARK_COPY,landmarkIcon,groupLandmarks,inMapRegion} from './korea-landmarks.mjs';
 const COPY={ko:{title:'오늘, 우리가 만날 풍경',subtitle:'서울에서 시작하는 작은 지도',loading:'서울의 길을 펼치고 있어요…',preview:'서울 미리보기 · 내 위치 아님',live:'실제 GPS 위치 · 기록된 여정',failed:'지도를 불러오지 못했어요. 다시 시도하거나 소울과 먼저 만나세요.',retry:'지도 다시 열기',note:'OpenStreetMap의 한국 도로·공원·명소. 경로 안내나 자전거 통행 가능 여부를 뜻하지 않아요.',privacy:'지도 타일은 OpenFreeMap에서 불러와요. 공급자는 표시 지역과 IP를 알 수 있지만, 전체 GPS 경로를 업로드하지 않아요.'},en:{title:'A little world to share',subtitle:'A small map, beginning in Seoul',loading:'Unfolding the streets of Seoul…',preview:'Seoul preview · not your location',live:'Live GPS position · recorded journey',failed:'The map could not load. Retry, or meet your soul first.',retry:'Retry map',note:'Korean roads, parks and places from OpenStreetMap. This is not routing or confirmation that cycling is permitted.',privacy:'Tiles load from OpenFreeMap, which receives the viewed area and your IP. Your full GPS trail is not uploaded.'},zh:{title:'今天，会遇见怎样的风景',subtitle:'从首尔展开的一张小地图',loading:'正在展开首尔的街道…',preview:'首尔预览 · 不是你的定位',live:'真实 GPS 位置 · 已记录的旅程',failed:'地图暂时未能加载。可以重试，也可以先认识灵魂。',retry:'重新加载地图',note:'使用 OpenStreetMap 的韩国道路、公园与名胜数据；不提供导航或确认自行车通行权限。',privacy:'地图瓦片来自 OpenFreeMap，供应方会接收显示区域和 IP，不会收到完整 GPS 轨迹。'}};
 
 let library;
@@ -9,7 +9,7 @@ function loadLibrary(){if(!library){const css=document.createElement('link');css
 const localized=(value,lang)=>value[lang]||value.ko;
 const controls=(lang,region='all')=>{
  const c=LANDMARK_COPY[lang];
- const places=KOREA_LANDMARKS.filter(p=>region==='all'||p.region===region);
+ const places=KOREA_LANDMARKS.filter(p=>inMapRegion(p,region));
  return `<details class="map-explore map-tools"><summary><span>${c.browse}</span><span class="map-tools-count">${places.length}</span><span class="map-tools-chevron" aria-hidden="true">⌄</span></summary><div class="map-tools-body"><div class="map-region-row"><label>${c.region}<select data-map-region>${Object.entries(MAP_REGIONS).map(([id,n])=>`<option value="${id}" ${id===region?'selected':''}>${localized(n,lang)}</option>`).join('')}</select></label><button data-map-all>${c.all}</button><button data-map-location>${c.near}</button></div><div class="map-directory"><div class="map-places">${places.map(p=>`<button data-map-place="${p.id}">${landmarkIcon(p.kind)}<span>${localized(p.name,lang)}</span></button>`).join('')}</div></div></div></details>`;
 };
 export function mapMarkup(language='ko',compact=false){
@@ -26,7 +26,7 @@ export class KoreaMap{
   }});
  }
  get lang(){return COPY[this.getLanguage()]?this.getLanguage():'ko';}
- get places(){return KOREA_LANDMARKS.filter(p=>this.region==='all'||p.region===this.region);}
+ get places(){return KOREA_LANDMARKS.filter(p=>inMapRegion(p,this.region));}
  attach(root,points=[]){
   this.destroy();if(!root)return;this.root=root;this.points=points;this.region='all';this.manualBrowse=false;this.state='loading';
   this.onClick=e=>{

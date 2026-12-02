@@ -23,3 +23,4 @@ import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
 import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver} from './soul-vision.mjs';
+import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';

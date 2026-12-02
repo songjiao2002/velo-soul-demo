@@ -1,6 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {SEOUL_PLACES,PlaceFence,placeFallback} from './public/seoul-places.mjs';
+import {SEOUL_PLACES,PlaceFence,placeFallback,metersBetween} from './public/seoul-places.mjs';
+import {FOREST_FOOD} from './public/seoul-forest-food.mjs';
+test('Seoul Forest food landmarks use distinct sourced branch markers within 1.5 km of the park',()=>{
+ const origin=SEOUL_PLACES.find(p=>p.id==='seoul-forest');
+ const seen=new Set(),sources=new Set();
+ for(const p of FOREST_FOOD){
+  assert.ok(!seen.has(p.id)&&!sources.has(p.source),'duplicate venue or source: '+p.name);
+  seen.add(p.id);sources.add(p.source);
+  const source=new URL(p.source);
+  assert.equal(source.protocol,'https:');
+  assert.ok(['english.visitseoul.net','korean.visitseoul.net','english.visitkorea.or.kr'].includes(source.hostname));
+  assert.ok(Math.round(metersBetween(origin,p))<=1500,p.name);
+  for(const lang of ['ko','en','zh'])assert.ok(p.names[lang]?.trim(),p.id+' '+lang);
+  assert.equal(p.hours,'');
+ }
+ assert.deepEqual(new Set(FOREST_FOOD.map(p=>p.kind)),new Set(['bakery','cafe','restaurant']));
+});
 const place=SEOUL_PLACES[0],start=1800000000000;
 const point=(offset,extra={})=>({lat:place.lat,lon:place.lon,accuracy:10,time:start+offset,...extra});
 function update(f,offset,extra){return f.update(point(offset,extra),start+offset);}

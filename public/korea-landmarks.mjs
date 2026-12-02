@@ -1,4 +1,6 @@
 import {SEOUL_PLACES} from './seoul-places.mjs';
+import {SEOUL_FOREST_PLACES} from './seoul-forest-catalog.mjs';
+import {CATEGORY_NAMES} from './nearby-core.mjs';
 
 // Curated display points, checked 2026-10-20. These are not entrance/navigation
 // coordinates or additional voice geofences. Source links travel with each pin.
@@ -27,15 +29,21 @@ export const KOREA_LANDMARKS=[
  point('gamcheon','village','busan',dms(35,6,5),dms(129,0,33),'감천문화마을','Gamcheon Culture Village','甘川文化村','https://www.wikidata.org/wiki/Q18641306'),
  point('naganeupseong','village','jeolla',34.90694,127.33889,'순천 낙안읍성','Naganeupseong Folk Village','顺天乐安邑城',wiki('Naganeupseong')),
  point('hallasan','nature','jeju',33.36167,126.52917,'한라산','Hallasan','汉拿山',wiki('Hallasan')),
- point('seongsan','nature','jeju',33.4585,126.942,'성산일출봉','Seongsan Ilchulbong','城山日出峰',wiki('Seongsan_Ilchulbong'))
+ point('seongsan','nature','jeju',33.4585,126.942,'성산일출봉','Seongsan Ilchulbong','城山日出峰',wiki('Seongsan_Ilchulbong')),
+ ...SEOUL_FOREST_PLACES.map(p=>({...p,name:p.names,region:'seoul-forest',positionType:'representative'}))
 ];
+export function inMapRegion(place,region){
+ return region==='all'||place.region===region||(region==='seoul'&&place.region==='seoul-forest')||(region==='seoul-forest'&&place.id==='seoul-forest');
+}
 export const MAP_REGIONS={
  all:names('한국 전체','All Korea','韩国全图'),seoul:names('서울','Seoul','首尔'),
+ 'seoul-forest':names('서울숲 일대','Seoul Forest area','首尔林周边'),
  gyeonggi:names('경기','Gyeonggi','京畿'),gangwon:names('강원','Gangwon','江原'),
  chungcheong:names('충청','Chungcheong','忠清'),gyeongsang:names('경상 · 경주','Gyeongsang · Gyeongju','庆尚 · 庆州'),
  busan:names('부산','Busan','釜山'),jeolla:names('전라','Jeolla','全罗'),jeju:names('제주','Jeju','济州')
 };
 export const MAP_KINDS={
+ ...Object.fromEntries(Object.keys(CATEGORY_NAMES.en).map(kind=>[kind,names(CATEGORY_NAMES.ko[kind],CATEGORY_NAMES.en[kind],CATEGORY_NAMES.zh[kind])])),
  palace:names('궁궐','Palace','宫殿'),temple:names('사찰 · 사당','Temple / shrine','寺庙／宗庙'),
  fortress:names('성곽','Fortress','古城'),village:names('마을','Village','村落'),
  tower:names('탑 · 관측대','Tower / observatory','塔／观测台'),nature:names('산 · 자연','Mountain / nature','山岳自然'),
@@ -57,6 +65,10 @@ export const MAP_ICONS={
  park:'<path d="M12 3L5 12h3l-4 5h16l-4-5h3L12 3M12 17v4"/>',
  cafe:'<path d="M4 7h12v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V7M16 8h2a3 3 0 0 1 0 6h-2M4 21h15M8 3v1M12 3v1"/>'
 };
+const galleryIcon='<path d="M3 5h18v14H3z M5 16l5-6 4 5 2-3 3 4"/>';
+const foodIcon='<path d="M6 3v7m3-7v7m3-7v7m-6 0q3 4 6 0m-3 3v8m10-18c-3 2-4 6-4 10h4m0-10v18"/>';
+Object.assign(MAP_ICONS,{museum:MAP_ICONS.palace,gallery:galleryIcon,artwork:galleryIcon,attraction:galleryIcon,historic:MAP_ICONS.tower,
+ viewpoint:MAP_ICONS.nature,garden:MAP_ICONS.park,nature_reserve:MAP_ICONS.nature,rest_area:MAP_ICONS.park,bakery:foodIcon,restaurant:foodIcon,ice_cream:foodIcon,food_court:foodIcon});
 export const landmarkIcon=kind=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MAP_ICONS[kind]||MAP_ICONS.palace}</svg>`;
 // Group nearby projected points to keep small-screen national views readable.
 // Never discard a point: every item remains available in the accessible list.

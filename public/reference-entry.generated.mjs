@@ -23,6 +23,7 @@ import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
 import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver} from './soul-vision.mjs';
+import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';
 (() => {
   var ir = Object.defineProperty;
   var yt = (i, e) => () => (i && (e = i(i = 0)), e);
@@ -1592,7 +1593,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile102";
+  var se = "20261202-mobile103";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1605,7 +1606,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile102").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile103").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -2004,6 +2005,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
     return { type: "FeatureCollection", features: e.length > 1 ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: e } }] : [] };
   }
   var K = (i, e, t) => ({ ko: i, en: e, zh: t }), Le = (i) => `https://en.wikipedia.org/wiki/${i}`, ei = (i) => `https://whc.unesco.org/en/list/${i}/`, ke = (i, e, t) => i + e / 60 + t / 3600, te = (i, e, t, a, n, s, o, r, l) => ({ id: i, kind: e, region: t, lat: a, lon: n, name: K(s, o, r), source: l, positionType: "representative" }), Vi = [...Ut.map((i) => ({ ...i, region: "seoul", positionType: "representative", kind: i.id === "gyeongbokgung" ? "palace" : i.kind })), te("changdeokgung", "palace", "seoul", ke(37, 34, 44), ke(126, 59, 28), "창덕궁", "Changdeokgung Palace", "昌德宫", ei(816)), te("jongmyo", "temple", "seoul", ke(37, 34, 29), ke(126, 59, 37), "종묘", "Jongmyo Shrine", "宗庙", ei(738)), te("n-seoul-tower", "tower", "seoul", 37.551216, 126.988276, "남산서울타워", "N Seoul Tower", "南山首尔塔", Le("N_Seoul_Tower")), te("hwaseong", "fortress", "gyeonggi", ke(37, 16, 19.992), ke(127, 0, 29.988), "수원 화성", "Suwon Hwaseong Fortress", "水原华城", ei(817)), te("namhansanseong", "fortress", "gyeonggi", 37.47889, 127.18111, "남한산성", "Namhansanseong", "南汉山城", Le("Namhansanseong")), te("seoraksan", "nature", "gangwon", 38.11944, 128.46556, "설악산", "Seoraksan", "雪岳山", Le("Seoraksan")), te("gongsanseong", "fortress", "chungcheong", 36.46306, 127.12639, "공주 공산성", "Gongsanseong Fortress", "公州公山城", Le("Gongsanseong")), te("hahoe", "village", "gyeongsang", 36.53917, 128.51667, "안동 하회마을", "Andong Hahoe Village", "安东河回村", Le("Hahoe_Folk_Village")), te("cheomseongdae", "tower", "gyeongsang", 35.834722, 129.219, "경주 첨성대", "Cheomseongdae", "庆州瞻星台", Le("Cheomseongdae")), te("bulguksa", "temple", "gyeongsang", 35.79, 129.33222, "불국사", "Bulguksa Temple", "佛国寺", Le("Bulguksa")), te("seokguram", "temple", "gyeongsang", ke(35, 47, 29.393), ke(129, 20, 56.504), "석굴암", "Seokguram Grotto", "石窟庵", ei(736)), te("haeinsa", "temple", "gyeongsang", ke(35, 48, 6.019), ke(128, 5, 55.36), "해인사 장경판전", "Haeinsa Janggyeong Panjeon", "海印寺藏经板殿", ei(737)), te("haeundae", "coast", "busan", 35.15855, 129.16053, "해운대해수욕장", "Haeundae Beach", "海云台海水浴场", Le("Haeundae_Beach")), te("gamcheon", "village", "busan", ke(35, 6, 5), ke(129, 0, 33), "감천문화마을", "Gamcheon Culture Village", "甘川文化村", "https://www.wikidata.org/wiki/Q18641306"), te("naganeupseong", "village", "jeolla", 34.90694, 127.33889, "순천 낙안읍성", "Naganeupseong Folk Village", "顺天乐安邑城", Le("Naganeupseong")), te("hallasan", "nature", "jeju", 33.36167, 126.52917, "한라산", "Hallasan", "汉拿山", Le("Hallasan")), te("seongsan", "nature", "jeju", 33.4585, 126.942, "성산일출봉", "Seongsan Ilchulbong", "城山日出峰", Le("Seongsan_Ilchulbong"))], et = { all: K("한국 전체", "All Korea", "韩国全图"), seoul: K("서울", "Seoul", "首尔"), gyeonggi: K("경기", "Gyeonggi", "京畿"), gangwon: K("강원", "Gangwon", "江原"), chungcheong: K("충청", "Chungcheong", "忠清"), gyeongsang: K("경상 · 경주", "Gyeongsang · Gyeongju", "庆尚 · 庆州"), busan: K("부산", "Busan", "釜山"), jeolla: K("전라", "Jeolla", "全罗"), jeju: K("제주", "Jeju", "济州") }, Ks = { palace: K("궁궐", "Palace", "宫殿"), temple: K("사찰 · 사당", "Temple / shrine", "寺庙／宗庙"), fortress: K("성곽", "Fortress", "古城"), village: K("마을", "Village", "村落"), tower: K("탑 · 관측대", "Tower / observatory", "塔／观测台"), nature: K("산 · 자연", "Mountain / nature", "山岳自然"), coast: K("해변", "Coast", "海岸"), park: K("공원", "Park", "公园"), cafe: K("카페", "Cafe", "咖啡馆") }, tt = { ko: { region: "지역", all: "한국 전체 보기", near: "내 위치로", browse: "명소 목록", selected: "명소 위치", source: "좌표 출처", representative: "명소 대표 지점 · 입구나 자전거 경로가 아니에요.", close: "닫기", group: "개 장소 · 확대하기", explore: "한국의 명소를 만나보세요", key: "궁궐 · 사찰 · 자연", count: "개 장소" }, en: { region: "Region", all: "Explore Korea", near: "My location", browse: "Browse places", selected: "Place location", source: "Coordinate source", representative: "Representative point · not an entrance or cycling route.", close: "Close", group: "places · zoom in", explore: "Discover places across Korea", key: "Palaces · temples · nature", count: "places" }, zh: { region: "地区", all: "韩国全图", near: "回到定位", browse: "浏览名胜", selected: "景点位置", source: "坐标来源", representative: "景点代表位置 · 不代表入口或骑行路线。", close: "关闭", group: "处地点 · 点击放大", explore: "发现韩国各地的风景", key: "宫殿 · 寺庙 · 自然", count: "处地点" } }, Ys = { palace: '<path d="M2 10l10-6 10 6H2M5 10v9h14v-9M9 19v-5h6v5M3 21h18"/>', temple: '<path d="M12 2v3M7 8l5-3 5 3H7M5 13l7-4 7 4H5M3 18l9-4 9 4H3M7 18v4m10-4v4"/>', fortress: '<path d="M3 21V7h4v3h3V5h4v5h3V7h4v14H3M9 21v-6h6v6"/>', village: '<path d="M2 11l6-5 6 5M4 10v10h8V10M10 6l5-4 7 6M15 9v11h5V8M7 20v-5h3"/>', tower: '<path d="M12 2v4M7 6h10v4H7V6M9 10l-2 11h10l-2-11M4 21h16M10 15h4"/>', nature: '<path d="M2 20L10 4l5 10 3-6 4 12H2M7 10l3 2 2-3"/>', coast: '<path d="M3 17q3-3 6 0t6 0 6 0M3 21q3-3 6 0t6 0 6 0M12 14V4M4 8q8-10 16 0H4"/>', park: '<path d="M12 3L5 12h3l-4 5h16l-4-5h3L12 3M12 17v4"/>', cafe: '<path d="M4 7h12v7a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V7M16 8h2a3 3 0 0 1 0 6h-2M4 21h15M8 3v1M12 3v1"/>' }, Yi = (i) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${Ys[i] || Ys.palace}</svg>`;
+  Vi=liveLandmarks; et=liveMapRegions; Ks=liveMapKinds; Ys=liveMapIcons;
   function Js(i, e, t = 42) {
     let a = [];
     for (let n of i) {
@@ -2023,7 +2025,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
     return Ki;
   }
   var Ae = (i, e) => i[e] || i.ko, Zs = (i, e = "all") => {
-    let t = tt[i], a = Vi.filter((n) => e === "all" || n.region === e);
+    let t = tt[i], a = Vi.filter((n) => inMapRegion(n,e));
     return `<details class="map-explore map-tools"><summary><span>${t.browse}</span><span class="map-tools-count">${a.length}</span><span class="map-tools-chevron" aria-hidden="true">⌄</span></summary><div class="map-tools-body"><div class="map-region-row"><label>${t.region}<select data-map-region>${Object.entries(et).map(([n, s]) => `<option value="${n}" ${n === e ? "selected" : ""}>${Ae(s, i)}</option>`).join("")}</select></label><button data-map-all>${t.all}</button><button data-map-location>${t.near}</button></div><div class="map-directory"><div class="map-places">${a.map((n) => `<button data-map-place="${n.id}">${Yi(n.kind)}<span>${Ae(n.name, i)}</span></button>`).join("")}</div></div></div></details>`;
   };
   function Ji(i = "ko", e = false) {
@@ -2041,7 +2043,7 @@ import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionOb
       return it[this.getLanguage()] ? this.getLanguage() : "ko";
     }
     get places() {
-      return Vi.filter((e) => this.region === "all" || e.region === this.region);
+      return Vi.filter((e) => inMapRegion(e,this.region));
     }
     attach(e, t = []) {
       this.destroy(), e && (this.root = e, this.points = t, this.region = "all", this.manualBrowse = false, this.state = "loading", this.onClick = (a) => {
@@ -4918,6 +4920,16 @@ Ce=function(){liveIdlePurr?.activity();referenceStop();};
 let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
  const settings=p('appSettingsDialog');
+ const forestGuide=document.createElement('a');
+ forestGuide.href='/landmark-sources.html#seoul-forest';
+ forestGuide.target='_blank';
+ forestGuide.rel='noopener';
+ forestGuide.dataset.noTranslate='';
+ const guideLabels={en:'Seoul Forest riding spots',ko:'서울숲 라이딩 장소',zh:'首尔林骑行地点'};
+ const labelGuide=()=>{forestGuide.textContent=guideLabels[S()]||guideLabels.en;};
+ labelGuide();
+ p('languageSelect').addEventListener('change',labelGuide);
+ settings.querySelector('.settings-actions').before(forestGuide);
  const voiceLabel=p('voiceSelectLabel');
  const localChoice=p('localEnglishChoice');
  const localLabels={en:'On-device English dictation (experimental)',ko:'기기 내 영어 받아쓰기 (실험 기능)',zh:'英文设备听写（试用）'};

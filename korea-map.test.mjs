@@ -2,10 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {routeFeature,koreaMapStyle,mapName} from './public/korea-map-style.mjs';
 import {journeyMap} from './public/journey-map.mjs';
-import {KOREA_LANDMARKS,MAP_REGIONS,MAP_KINDS,MAP_ICONS,groupLandmarks} from './public/korea-landmarks.mjs';
+import {KOREA_LANDMARKS,MAP_REGIONS,MAP_KINDS,MAP_ICONS,groupLandmarks,inMapRegion} from './public/korea-landmarks.mjs';
+import {SEOUL_FOREST_PLACES} from './public/seoul-forest-catalog.mjs';
 import {SEOUL_PLACES} from './public/seoul-places.mjs';
 test('national landmark catalog has bounded real coordinates, localized metadata and sources',()=>{
- assert.equal(KOREA_LANDMARKS.length,20);
+ assert.equal(KOREA_LANDMARKS.length,20+SEOUL_FOREST_PLACES.length);
  assert.equal(new Set(KOREA_LANDMARKS.map(p=>p.id)).size,KOREA_LANDMARKS.length);
  for(const p of KOREA_LANDMARKS){
   assert.ok(p.lat>33&&p.lat<39&&p.lon>124&&p.lon<131,p.id);
@@ -13,7 +14,10 @@ test('national landmark catalog has bounded real coordinates, localized metadata
   for(const lang of ['ko','en','zh'])assert.ok(p.name[lang]);
   assert.equal(new URL(p.source).protocol,'https:');assert.equal(p.positionType,'representative');
  }
- assert.equal(new Set(KOREA_LANDMARKS.map(p=>p.region)).size,8);
+ assert.equal(new Set(KOREA_LANDMARKS.map(p=>p.region)).size,9);
+ const forest=KOREA_LANDMARKS.filter(p=>inMapRegion(p,'seoul-forest'));
+ assert.equal(forest.length,SEOUL_FOREST_PLACES.length+1);
+ assert.ok(forest.every(p=>inMapRegion(p,'seoul')));
  assert.equal(SEOUL_PLACES.length,3,'display catalog must not expand voice geofences');
  for(const old of SEOUL_PLACES){const p=KOREA_LANDMARKS.find(p=>p.id===old.id);assert.equal(p.lat,old.lat);assert.equal(p.lon,old.lon);}
 });

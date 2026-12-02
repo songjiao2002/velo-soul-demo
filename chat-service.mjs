@@ -18,8 +18,9 @@ import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
 import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea} from './grounded-place.mjs';
 import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
-import {reviewRideObservation,reviewSpokenObservation,visibleInscription} from './ride-observations.mjs';
+import {reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
+import {SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
@@ -78,7 +79,7 @@ export function validateChat(body,now=Date.now()){
   const weatherId=typeof body.context?.weatherId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.weatherId)?body.context.weatherId:null;
   const nearbyId=typeof body.context?.nearbyId==='string'&&/^[a-f0-9-]{36}$/.test(body.context.nearbyId)?body.context.nearbyId:null;
   const riderDestination=typeof body.context?.riderDestination==='string'?body.context.riderDestination.trim().slice(0,400):null;
-  const declinedPlaceIds=Array.isArray(body.context?.declinedPlaceIds)?body.context.declinedPlaceIds.slice(0,5).filter(id=>typeof id==='string'&&id.length<=180):[];
+  const declinedPlaceIds=Array.isArray(body.context?.declinedPlaceIds)?body.context.declinedPlaceIds.filter(id=>typeof id==='string'&&id.length<=180).slice(0,SEOUL_FOREST_RESULT_LIMIT):[];
   const invitedPlaceId=typeof body.context?.invitedPlaceId==='string'?body.context.invitedPlaceId.slice(0,180):null;
   return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,riderDestination,invitedPlaceId,declinedPlaceIds,directRide:body.context?.directRide===true,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
 }
@@ -637,6 +638,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         let factReply;
         if(!vision&&!payload.event){
           factReply=groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
+          if(!factReply&&!fictional)factReply=riderSoundReportReply(payload);
           if(!factReply&&reading&&!payload.image){
             factReply={en:"I don't have a camera frame to read from.",ko:'지금은 글자를 읽을 카메라 화면이 없어.',zh:'我这会儿没收到能读字的摄像头画面。'}[payload.language];
           }

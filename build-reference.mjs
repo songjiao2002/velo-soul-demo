@@ -2,6 +2,9 @@ import {readFile,writeFile,copyFile,cp} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {BUILD} from './public/build-version.mjs';
 import {VOICE_PRIVACY} from './public/voice-privacy.mjs';
+import {SEOUL_FOREST_PLACES} from './public/seoul-forest-catalog.mjs';
+import {FOREST_FOOD} from './public/seoul-forest-food.mjs';
+import {FOREST_SIGHTS} from './public/seoul-forest-sights.mjs';
 const source=new URL('./ui-reference/',import.meta.url),publicRoot=new URL('./public/',import.meta.url);
 const read=name=>readFile(new URL(name,source),'utf8');
 const normalize=text=>text.replaceAll('\r\n','\n').replaceAll('/ride/','/').replace(/\?v=(?:left-front|mono13|close-save-diary-20261126|model-ready-shift12-20261126|companion-pause-20261126)/g,'?v='+BUILD).replace(/2026\d{4}-[a-z]+\d+[a-z]*/g,BUILD);
@@ -10,6 +13,9 @@ function replace(before,after){if(js.split(before).length!==2)throw Error('Refer
 replace('  var Ao = ',(await read('live-adapter.js'))+'\n  var Ao = ');
 replace('new ya({ capture: () => gn(p("cameraVideo"))','new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"))');
 replace('o.image = gn(p("cameraVideo"));','o.image = liveCameraFrame(p("cameraVideo"));');
+replace('  function Js(i, e, t = 42) {','  Vi=liveLandmarks; et=liveMapRegions; Ks=liveMapKinds; Ys=liveMapIcons;\n  function Js(i, e, t = 42) {');
+replace('Vi.filter((n) => e === "all" || n.region === e)','Vi.filter((n) => inMapRegion(n,e))');
+replace('Vi.filter((e) => this.region === "all" || e.region === this.region)','Vi.filter((e) => inMapRegion(e,this.region))');
 replace('a.playbackRate = 1, a.onplaying', 'liveSetMediaTempo(a), a.onplaying');
 replace('on(this.bike, this.memory.theme, this.getLanguage() === "zh" ? "en" : this.getLanguage())','on(this.bike, this.memory.theme, this.getLanguage())');
 replace('W === "ko" ? Di.mori[0].line','W === "zh" ? "唔，骑得有点快啦。想慢一点就慢一点吧。" : W === "ko" ? Di.mori[0].line');
@@ -75,6 +81,27 @@ html=html.replace('<span id="voiceSelectLabel">','<span id="voiceSelectLabel" ro
 html=html.replace('<div class="settings-actions" data-no-translate>','<label class="settings-local-english" data-no-translate><input id="localEnglishChoice" type="checkbox"><span id="localEnglishLabel"></span></label><div class="settings-actions" data-no-translate>');
 html=html.replace(/<select id="voiceSelect"[^>]*>([\s\S]*?)<\/select>/,(_,options)=>'<select id="voiceSelect" aria-labelledby="voiceSelectLabel"><option value="auto">Auto</option>'+options+'<option value="zh" lang="zh">中文</option></select>');
 await writeFile(new URL('index.html',publicRoot),html);
+const escapeHTML=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+function forestList(title,places){
+  const items=places.map(place=>{
+    const names=[...new Set([place.names.en,place.names.zh])].filter(name=>name!==place.names.ko);
+    const lat=place.lat.toFixed(6),lon=place.lon.toFixed(6);
+    const map='https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=19/'+lat+'/'+lon;
+    return '<li><strong lang="ko">'+escapeHTML(place.names.ko)+'</strong><br>'+names.map(escapeHTML).join(' · ')+
+      '<br><small>'+lat+', '+lon+'</small><div><a href="'+escapeHTML(map)+'" target="_blank" rel="noopener">지도 / Map / 地图 ↗</a> · '+
+      '<a href="'+escapeHTML(place.source)+'" target="_blank" rel="noopener">출처 / Source / 来源 ↗</a></div></li>';
+  });
+  return '<h3>'+title+' ('+places.length+')</h3><ul>'+items.join('')+'</ul>';
+}
+const forestHeading='서울숲 일대 · Seoul Forest area · 首尔林周边';
+const forestSources='<section id="seoul-forest"><h2>'+forestHeading+' ('+SEOUL_FOREST_PLACES.length+')</h2>'+
+  forestList('공원·명소 / Park & sights / 公园与景点',FOREST_SIGHTS)+forestList('카페·음식 / Food & drink / 餐饮',FOREST_FOOD)+
+  '<p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p></section>';
+const sourcePage=(await read('ride/landmark-sources.html'))
+  .replace('</style>','#seoul-forest ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 16px}#seoul-forest li{padding:12px 0;border-top:1px solid #ccc}#seoul-forest a{display:inline-block;padding:5px 0}</style>')
+  .replace('</h1>','</h1><a href="#seoul-forest">'+forestHeading+' ↓</a>')
+  .replace('</main>',forestSources+'</main>');
+await writeFile(new URL('landmark-sources.html',publicRoot),sourcePage);
 for (const file of ['boot.js','app.css','screen.css','interactions.js','character-toon.bundle.mjs']) {
   let content = normalize(await read('ride/'+file));
   if (file === 'screen.css') {

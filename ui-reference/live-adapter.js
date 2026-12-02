@@ -225,6 +225,16 @@ Ce=function(){liveIdlePurr?.activity();referenceStop();};
 let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
  const settings=p('appSettingsDialog');
+ const forestGuide=document.createElement('a');
+ forestGuide.href='/landmark-sources.html#seoul-forest';
+ forestGuide.target='_blank';
+ forestGuide.rel='noopener';
+ forestGuide.dataset.noTranslate='';
+ const guideLabels={en:'Seoul Forest riding spots',ko:'서울숲 라이딩 장소',zh:'首尔林骑行地点'};
+ const labelGuide=()=>{forestGuide.textContent=guideLabels[S()]||guideLabels.en;};
+ labelGuide();
+ p('languageSelect').addEventListener('change',labelGuide);
+ settings.querySelector('.settings-actions').before(forestGuide);
  const voiceLabel=p('voiceSelectLabel');
  const localChoice=p('localEnglishChoice');
  const localLabels={en:'On-device English dictation (experimental)',ko:'기기 내 영어 받아쓰기 (실험 기능)',zh:'英文设备听写（试用）'};

@@ -59,10 +59,11 @@ test('a playful interpretation of a real bell never rules out a warning',async()
  assert.equal(reply,chunks.join(''));
 });
 test('a Korean report of a bell ringing does not give the companion ambient audio',async()=>{
- const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>json({choices:[{message:{content:'서울숲으로 쭉 가자. 벨 소리, 딱 한 번은 나도 들렸다 싶었는데.'}}]})});
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:()=>{throw Error('A rider report needs no invented eyewitness');}});
  const chunks=[];
  const {reply}=await service.reply({soul:'bori',language:'ko',voice:true,messages:[{role:'user',content:'서울숲으로 쭉 갈래. 방금 자전거 벨이 두 번 울렸어.'}]},{onDelta:t=>chunks.push(t)});
- assert.equal(reply,'서울숲으로 쭉 가자.');
+ assert.match(reply,/정한 길로 쭉/);
+ assert.doesNotMatch(reply,/나도 들|듣고 있던|빠르게 달/);
  assert.equal(reply,chunks.join(''));
 });
 test('observer sends no frames until explicitly started and configured',async()=>{

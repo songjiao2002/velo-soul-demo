@@ -1,3 +1,5 @@
+import {detourPreference} from './public/destination-intent.mjs';
+
 // A camera supplies one still frame. The microphone supplies the rider's
 // transcript, never a recording of their surroundings to the chat model.
 const senseClaims = [
@@ -27,6 +29,29 @@ const trafficSignal=/\b(?:bell|horn|honking|honked|rang|rings?)\b|车铃|喇叭|
 const signalMeaning=/\b(?:what .{0,45}(?:mean|meant|saying|trying to say)|was .{0,16} (?:a warning|a greeting))\b|什么意思|在说什么|想说什么|(?:무슨|어떤)\s*(?:뜻|신호|말)|뭐라고.{0,8}(?:한|말한)/iu;
 const definitiveSignal=/\b(?:not a warning|(?:only|just) (?:means? |meant )?(?:a )?(?:friendly )?(?:hello|greeting)|(?:means?|meant) (?:that )?(?:you can|it['’]s safe to) (?:go|cross))\b|不是(?:在)?警告|只是(?:在)?(?:打招呼|问好)|可以(?:放心|安全)通过|경고가 아니|경고는 아니|그냥 인사야|건너도 된다는 뜻/iu;
 const matches = (tests, text) => tests.some(pattern => pattern.test(text));
+
+const reportedBell=[
+ /^(?:I (?:just )?heard (?:a|my|the|that) (?:bicycle |bike )?bell(?: ring)?|(?:my|a|the|that) (?:bicycle |bike )?bell (?:just )?rang)(?: (?:once|twice|three times|a few times))?$/iu,
+ /^(?:刚才|刚刚)?(?:我(?:刚才|刚刚)?(?:听见|听到))?(?:有|一阵)?(?:自行车|单车)?(?:车铃|铃声|铃)(?:声)?(?:刚才|刚刚)?(?:响了|响过|响起了)(?:一|两|二|三|几|[123])?声?$/u,
+ /^(?:방금\s*|아까\s*)?(?:자전거\s*)?(?:벨|종)(?:소리)?(?:이|가|을|를)?\s*(?:(?:두|한|세|몇|[123])\s*번\s*)?(?:울렸어(?:요)?|울렸네|들었어(?:요)?|들렸어(?:요)?)$/u
+];
+const bellReportLines={
+ en:{lumi:["That little detail caught your attention. Now you've got me curious about it too.","If that bell had a name, I'd want to know it."],mori:["Sounds like a moment worth remembering.","I like that you noticed it."],bori:["You noticed that even as you rode. My ears perk up when you tell the story.","I like the rhythm of that bit of your ride."]},
+ ko:{lumi:['네 귀에 남은 그 순간이 나도 궁금해지네.','그 벨에 이름을 붙인다면 뭐가 어울릴지 궁금하다.'],mori:['그 순간이 귀에 남았구나.','네가 그런 작은 소리를 기억한 게 좋아.'],bori:['네 얘기를 들으니 바구니 속 내 귀도 쫑긋하네.','그 대목이 좋다. 네 말에 조그만 리듬이 생겼어.']},
+ zh:{lumi:['你骑着车还留意到了这点动静，我也被勾起好奇心了。','给那只铃起个名字的话，我会想知道你选哪个。'],mori:['这段小插曲留在你耳朵里了呀。','我喜欢你记住了这么小的细节。'],bori:['听你这么一讲，我这只懒仓鼠都竖起耳朵了。','我喜欢你讲到车铃的这段，有点节奏感。']}
+};
+export function riderSoundReportReply(payload){
+ const raw=payload.messages.at(-1)?.content;
+ if(typeof raw!=='string'||/[?？]/u.test(raw))return null;
+ const clauses=raw.split(/[.!。！\n]+/u).map(s=>s.trim()).filter(Boolean);
+ if(!clauses.length||!matches(reportedBell,clauses.at(-1)))return null;
+ if(!clauses.slice(0,-1).every(clause=>detourPreference(clause)==='direct'))return null;
+ const {language,soul}=payload;
+ const prefix=clauses.length>1?{en:"We'll stick with your plan. ",ko:'정한 길로 쭉 가자. ',zh:'那就按你说的路线走。'}[language]:'';
+ const variants=bellReportLines[language][soul];
+ const previous=payload.messages.findLast(m=>m.role==='assistant'&&variants.some(line=>m.content.endsWith(line)));
+ return prefix+(previous?.content.endsWith(variants[0])?variants[1]:variants[0]);
+}
 
 export function visibleInscription(output,mode,language){
  const unclear={en:"I can't make out the lettering in this frame.",ko:'이 화면에서는 글자를 알아보기 어려워.',zh:'这张画面里的字我看不清。'};

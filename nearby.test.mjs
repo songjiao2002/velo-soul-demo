@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {freshPoint,rankPlaces,invitation} from './public/nearby-core.mjs';
+import {freshPoint,rankPlaces,invitation,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {metersBetween} from './public/seoul-places.mjs';
 import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
 import {createChatService} from './chat-service.mjs';
@@ -35,7 +36,7 @@ test('personality ranking filters real POIs, localizes names, and enforces radiu
  for(const p of [null,{...point,accuracy:61},{...point,time:time-31000},{...point,time:time+6000},{...point,lat:NaN}])assert.equal(freshPoint(p,time),false);
 });
 test('server coalesces area lookups across personalities and allows routes only to returned candidates',async()=>{
- let calls=0,request;const service=createNearbyService({now:()=>time,env:{},fetchImpl:async(url,options)=>{calls++;request={url:String(url),options};return Response.json(String(url).includes('brouter')?routeFixture():fixture);}});
+ let calls=0,request;const service=createNearbyService({fieldPlaces:[],now:()=>time,env:{},fetchImpl:async(url,options)=>{calls++;request={url:String(url),options};return Response.json(String(url).includes('brouter')?routeFixture():fixture);}});
  const [a,b]=await Promise.all(['bori','mori'].map(soul=>service.search({point,soul})));assert.equal(calls,1);assert.match(request.options.body,/127.04/);assert.doesNotMatch(request.options.body,/127.0396/);assert.equal(b.places[0].kind,'garden');assert.equal(service.resolve(a.id,'lumi'),null);
  assert.equal(service.resolve(a.id,'bori').places[0].name,'Test Cafe');
  await assert.rejects(service.route({point,searchId:a.id,placeId:'node/1'}),{code:'search_again'});
@@ -43,11 +44,67 @@ test('server coalesces area lookups across personalities and allows routes only 
  await assert.rejects(service.route({point,searchId:'forged',placeId:'node/3'}),{code:'search_again'});assert.equal(calls,2);
 });
 test('expired searches, provider errors and implausible routes cannot become fabricated recommendations',async()=>{
- let now=time;const service=createNearbyService({now:()=>now,fetchImpl:async()=>Response.json(fixture)});const a=await service.search({point,soul:'bori'});now+=1800001;assert.equal(service.resolve(a.id,'bori'),null);
+ let now=time;const service=createNearbyService({fieldPlaces:[],now:()=>now,fetchImpl:async()=>Response.json(fixture)});const a=await service.search({point,soul:'bori'});now+=1800001;assert.equal(service.resolve(a.id,'bori'),null);
  await assert.rejects(service.route({point:{...point,time:now},searchId:a.id,placeId:'node/3'}),{code:'search_again'});
- const busy=createNearbyService({now:()=>time,fetchImpl:async()=>new Response('private upstream error',{status:429})});await assert.rejects(busy.search({point,soul:'bori'}),{code:'places_busy'});
- const broken=createNearbyService({now:()=>time,fetchImpl:async()=>Response.json({remark:'timeout',elements:[]})});await assert.rejects(broken.search({point,soul:'bori'}),{code:'places_unavailable'});
+ const busy=createNearbyService({fieldPlaces:[],now:()=>time,fetchImpl:async()=>new Response('private upstream error',{status:429})});await assert.rejects(busy.search({point,soul:'bori'}),{code:'places_busy'});
+ const broken=createNearbyService({fieldPlaces:[],now:()=>time,fetchImpl:async()=>Response.json({remark:'timeout',elements:[]})});await assert.rejects(broken.search({point,soul:'bori'}),{code:'places_unavailable'});
  assert.throws(()=>parseRoute(routeFixture(),{lat:36,lon:126},{lat:37.547,lon:127.042}),{code:'route_unavailable'});assert.throws(()=>parseRoute({features:[]},point,point));
+});
+test('Seoul Forest searches merge mapped duplicates under a stable field ID, preserve branches and route to the selected coordinates',async()=>{
+ const listing={id:'forest/test-cafe',kind:'cafe',name:'Test Café',names:{en:'Test Café',ko:'테스트카페'},aliases:['Test Cafe'],lat:37.547,lon:127.042,source:'https://example.org/test-cafe'};
+ const branch={type:'node',id:6,lat:37.551,lon:127.042,tags:{name:'Test Cafe',amenity:'cafe'}};
+ const other={type:'node',id:7,lat:37.545,lon:127.041,tags:{name:'Another Bakery',shop:'bakery'}};
+ let finish,calls=0;
+ const service=createNearbyService({fieldPlaces:[listing],fieldWaitMs:1,now:()=>time,fetchImpl:async url=>{
+  if(String(url).includes('brouter'))return Response.json(routeFixture(point,listing));
+  calls++;
+  return new Promise(resolve=>{finish=()=>resolve(Response.json({elements:[...fixture.elements,branch,other]}));});
+ }});
+ const first=await service.search({point,soul:'bori',language:'ko'});
+ assert.equal(first.provider,'Seoul Forest catalog');assert.equal(first.refreshLive,true);assert.deepEqual(first.places.map(p=>p.id),[listing.id]);
+ finish();await flush();
+ const second=await service.search({point,soul:'bori',language:'en'});
+ assert.equal(calls,1);assert.equal(second.provider,'Overpass + Seoul Forest catalog');
+ assert.deepEqual(new Set(second.places.map(p=>p.id)),new Set([listing.id,'node/6','node/7']));
+ const same=second.places.find(p=>p.id===first.places[0].id);
+ assert.equal(same.fieldCatalog,true);assert.equal(same.source,listing.source);assert.equal(same.name,'Test Café');
+ assert.equal(service.resolve(second.id,'bori','ko').places.find(p=>p.id===listing.id).name,first.places[0].name);
+ const route=await service.route({point,searchId:first.id,placeId:listing.id});
+ assert.equal(route.destination.lat,listing.lat);assert.equal(route.destination.id,listing.id);
+});
+test('Seoul Forest results cover available interests, refresh distances per rider and survive provider failure without leaking elsewhere',async()=>{
+ const fieldPlaces=Object.entries(INTERESTS).flatMap(([soul,kinds],soulIndex)=>Array.from({length:17},(_,i)=>({
+  id:soul+i,name:soul+' '+i,kind:kinds[i<12?0:(i-11)%kinds.length],lat:point.lat+.0002*i,lon:point.lon+.0004*soulIndex,source:'https://example.org/'+soul+i
+ })));
+ const service=createNearbyService({fieldPlaces,now:()=>time,tileLookup:async()=>{throw Error('tiles unavailable');},fetchImpl:async()=>new Response(null,{status:429})});
+ for(const origin of [point,{...point,lat:point.lat+.003,lon:point.lon+.002}]){
+  for(const soul of Object.keys(INTERESTS)){
+   const result=await service.search({point:origin,soul});
+   assert.equal(result.provider,'Seoul Forest catalog');assert.equal(result.places.length,SEOUL_FOREST_RESULT_LIMIT);
+   assert.deepEqual(new Set(result.places.map(p=>p.kind)),new Set(INTERESTS[soul]));
+   for(const place of result.places){
+    assert.equal(place.distance,Math.round(metersBetween(origin,place)));assert.ok(place.distance<=2000);
+    assert.ok(invitation(place,soul).includes(place.name));
+   }
+  }
+ }
+ await assert.rejects(service.search({point:{...point,lat:35.1,lon:129.04},soul:'bori'}),{code:'places_unavailable'});
+ await assert.rejects(service.search({point:{...point,time:time-31000},soul:'bori'}),{code:'invalid_location'});
+});
+test('local entries remain available when two live requests exhaust the lookup allowance',async()=>{
+ const waiting=[];
+ const service=createNearbyService({now:()=>time,fieldPlaces:[{...point,id:'field/park',name:'Field Park',kind:'park'}],fetchImpl:()=>new Promise(resolve=>waiting.push(resolve))});
+ const first=service.search({point:{...point,lat:35.15,lon:129.04},soul:'mori'});
+ const second=service.search({point:{...point,lat:35.16,lon:129.05},soul:'mori'});
+ try{
+  assert.equal(waiting.length,2);
+  const nearby=await service.search({point,soul:'mori'});
+  assert.equal(nearby.places[0].id,'field/park');assert.equal(nearby.refreshLive,true);
+  await assert.rejects(service.search({point:{...point,lat:36.44,lon:127.41},soul:'mori'}),{code:'places_busy'});
+ }finally{
+  for(const finish of waiting)finish(Response.json({elements:[]}));
+  await Promise.all([first,second]);
+ }
 });
 test('nearby endpoints enforce origin, methods and bounded request bodies',async t=>{
  let calls=0;const handle=createNearbyHandler({search:async()=>{calls++;return {places:[]};}}),server=http.createServer(async(req,res)=>{await handle(req,res);});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const base='http://127.0.0.1:'+server.address().port;
@@ -122,7 +179,7 @@ test('manual speech uses current distance, reports playback failures and defers 
 test('duplicate map labels collapse without dropping separate branches or changing the selected route ID',async()=>{
  const cafe=parsePlaces(fixture).find(p=>p.kind==='cafe'),duplicate={...cafe,id:'duplicate',lat:cafe.lat+.0002},branch={...cafe,id:'other-branch',lat:cafe.lat+.004};
  const ranked=rankPlaces([cafe,duplicate,branch],point,'bori');assert.equal(ranked.length,2);assert.ok(ranked.some(p=>p.id==='other-branch'));
- const service=createNearbyService({now:()=>time,tileLookup:async()=>[cafe,duplicate,branch],fetchImpl:async url=>String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503})});
+ const service=createNearbyService({fieldPlaces:[],now:()=>time,tileLookup:async()=>[cafe,duplicate,branch],fetchImpl:async url=>String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503})});
  const data=await service.search({point,soul:'bori',language:'ko'});assert.equal(service.resolve(data.id,'bori','en').places[0].id,data.places[0].id);assert.equal((await service.route({point,searchId:data.id,placeId:data.places[0].id})).distance,900);
 });
 test('a manual suggestion can play before an automatic greeting and a rejected automatic attempt stays pending',async t=>{
@@ -311,12 +368,12 @@ test('route cancellation ignores late responses and clearing does not draw a fak
  paintSuggestedRoute(map,parseRoute(routeFixture(),point,{lat:37.547,lon:127.042}),{fit:true});paintSuggestedRoute(map,null);handlers.forEach(fn=>fn());assert.equal(sources.get('soul-suggested-route').data.features.length,0);assert.equal(fit,0);
 });
 test('chat receives only server-verified candidate data, including ordinary voice requests',async()=>{
- const nearby=createNearbyService({now:()=>time,fetchImpl:async()=>Response.json(fixture)}),result=await nearby.search({point,soul:'bori'});let prompt;
+ const nearby=createNearbyService({fieldPlaces:[],now:()=>time,fetchImpl:async()=>Response.json(fixture)}),result=await nearby.search({point,soul:'bori'});let prompt;
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},now:()=>time,getNearby:(...args)=>nearby.resolve(...args),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'We could try Test Cafe.'}}]});}});
  for(const voice of [false,true]){await service.reply({soul:'bori',language:'en',voice,messages:[{role:'user',content:'Is there a cafe nearby?'}],context:{nearbyId:result.id,places:[{name:'Forged Shop'}]}});assert.match(prompt,/SERVER-VERIFIED NEARBY PLACES/);assert.match(prompt,/Test Cafe/);assert.doesNotMatch(prompt,/Forged Shop/);}
 });
 test('real-map fallback is coalesced, remains personality-specific and does not block cycling routes',async()=>{
- let fallback=0,upstream=0;const service=createNearbyService({now:()=>time,tileLookup:async()=>{fallback++;return parsePlaces(fixture);},fetchImpl:async url=>{upstream++;return String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503});}});
+ let fallback=0,upstream=0;const service=createNearbyService({fieldPlaces:[],now:()=>time,tileLookup:async()=>{fallback++;return parsePlaces(fixture);},fetchImpl:async url=>{upstream++;return String(url).includes('brouter')?Response.json(routeFixture()):new Response('busy',{status:503});}});
  const [food,relaxed]=await Promise.all(['bori','mori'].map(soul=>service.search({point,soul})));assert.equal(fallback,1);assert.equal(upstream,1);assert.equal(food.provider,'OpenFreeMap');assert.equal(food.places[0].kind,'cafe');assert.equal(relaxed.places[0].kind,'garden');
  const route=await service.route({point,searchId:food.id,placeId:food.places[0].id});assert.equal(route.distance,900);assert.equal(upstream,2);
 });

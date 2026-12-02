@@ -30,6 +30,7 @@ const soughtCategories={
  park:/\bparks?\b|公园|공원/iu,
  garden:/\bgardens?\b|花园|庭园|정원/iu,
  nature_reserve:/\bnature reserves?\b|自然保护区|자연\s*보호\s*구역/iu,
+ rest_area:/\brest (?:areas?|stops?)\b|休息[点区站]|쉼터|휴게소/iu,
  viewpoint:/\b(?:viewpoints?|lookouts?)\b|观景[点台]|전망대/iu,
  historic:/\b(?:historic sites?|monuments?|memorials?)\b|古迹|历史遗迹|유적지|기념물/iu,
  artwork:/\b(?:public art|artworks?|sculptures?)\b|公共艺术|雕塑|공공\s*미술|조각상/iu,
