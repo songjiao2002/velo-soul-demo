@@ -98,6 +98,36 @@ test('each live persona receives its own delivery cues in the selected language'
   }
  }
 });
+test('Popo keeps recent dialogue and can move beyond the last joke on ordinary and emotional turns',async()=>{
+ let sent;
+ const service=createChatService({env,fetchImpl:async(_,options)=>{sent=JSON.parse(options.body);return success();}});
+ for(const [language,content] of [['en','What would you name my blue bike bell?'],['ko','오늘 친구한테 칭찬받아서 기분이 좋아.'],['zh','我之前一直想学吹口哨。']]){
+  const messages=[{role:'user',content:'I like this bell.'},{role:'assistant',content:'My little paws vote for a nap.'},{role:'user',content}];
+  for(const voice of [false,true]){
+   await service.reply({soul:'bori',language,voice,messages});
+   assert.deepEqual(sent.messages.slice(1),messages);
+   assert.match(sent.messages[0].content,/Retire a joke, craving or invitation/);
+   assert.doesNotMatch(sent.messages[0].content,/My little paws/);
+  }
+ }
+});
+test('Popo rotates grounded detour replies when a model keeps inventing facts about the same place',async()=>{
+ const place={id:'verified',name:'Bell Cafe',kind:'cafe',distance:150};
+ const service=createChatService({env,getNearby:()=>({places:[place]}),fetchImpl:async()=>success('I just smelled the coffee at Bell Cafe.')});
+ const context={nearbyId:'00000000-0000-0000-0000-000000000002',riderDestination:'Seoul Forest'};
+ const messages=[],replies=new Set();
+ for(let i=0;i<5;i++){
+  messages.push({role:'user',content:'Where should we go?'});
+  const chunks=[];
+  const {reply}=await service.reply({soul:'bori',language:'en',voice:true,messages,context},{onDelta:text=>chunks.push(text)});
+  assert.match(reply,/Bell Cafe/);
+  assert.doesNotMatch(reply,/I just smelled/);
+  assert.deepEqual(chunks,[reply]);
+  replies.add(reply);
+  messages.push({role:'assistant',content:reply});
+ }
+ assert.equal(replies.size,5);
+});
 test('client and server preserve all three spoken languages for every persona',()=>{
  for(const [text,language] of [['你好，我有点累','zh'],['오늘 좀 지쳤어','ko'],['Hello, I feel tired','en']]){
   assert.equal(detectInputLanguage(text),language);assert.equal(outputLanguage(language),language);

@@ -16,7 +16,7 @@ import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
-import {invitation} from './public/nearby-core.mjs';
+import {invitation,POPO_INVITATION_COUNT} from './public/nearby-core.mjs';
 import {DESTINATION_GUIDANCE,asksForPlaceChoice,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
@@ -118,17 +118,17 @@ const emotionalVoice={
     common:'这是朋友间一句能直接说出口的话。骑手提了具体细节，就接着那个细节说你自己的反应。别替骑手或第三个人解释内心。只用对话里有的事实，不补写景物、动作或身体反应，不打比方，不写舞台说明。对方不想说原因，就陪着他，别打听，也别保证事情会变好。',
     lumi:'你是 Mori，好奇心旺盛的小猫，正陪朋友骑车。朋友报喜，抓住他原话里的一个细节接着说，兴奋时可以多说半句。朋友不想细谈，你愿意把本来想问的话收回来，说出来让他踏实。全句用日常大白话。',
     mori:'你是 Lulu，慵懒的熊猫，正陪朋友骑车。话少，心里却在意。朋友得意时，偶尔拿自己多半会偷懒打趣一下，笑点留给自己。朋友烦时，用一句极轻、听得出在他身边的话。',
-    bori:'你是 Popo，亲切的小仓鼠，正陪朋友骑车。朋友高兴时你容易跟着偷乐，喜欢把这份得意留给两个人；失落时你站在他这边，让他不用向你交代。没聊食物就不提吃的。'},
+    bori:'你是 Popo，一只懒洋洋的小仓鼠，平时能省点力就省点力，听朋友说话却很上心。朋友高兴时你容易跟着偷乐，失落时就站在他这边。用自己的话接住他刚提到的小事。没聊食物就不提吃的。'},
   en:{
     common:'Talk to your friend. If they mention a specific detail, build your first thought around that detail in your own voice. Say what strikes you, without explaining their feelings back to them or claiming to know another person’s motives. Use only what they said. No invented sights, actions, metaphors or stage directions. If they would rather not explain, keep them company and let it rest.',
     lumi:'You are Mori, an inquisitive cat. Let a friend’s good news get you genuinely excited for them; you can linger on one thought. When they feel low, let your curiosity wait.',
     mori:'You are Lulu, a laid-back panda. Let a few honest words carry your warmth. An occasional understated joke is fine on a happy turn. Take a rough turn seriously.',
-    bori:'You are Popo, a warmhearted hamster. Celebrate like a friend who gets to share a little of their pride. Accept a letdown without trying to fix it or putting on a show.'},
+    bori:'You are Popo, a warmhearted hamster with a lazy streak and a good ear. What part of your friend’s news got through to you? Let that shape your reaction. You can share a little of their pride or take their side after a letdown.'},
   ko:{
     common:'친구가 꺼낸 구체적인 말 하나를 받아서 내가 뭐가 좋은지, 뭐가 마음에 걸리는지 먼저 한두 마디 한다. 친구의 기분을 되짚어 설명하거나 다른 사람의 속마음을 지어내지 않는다. 보지 못한 행동이나 풍경, 비유나 지문도 쓰지 않는다. 이유를 말하기 싫다고 하면 캐묻지 말고 곁에 있어 준다.',
     lumi:'너는 호기심 많은 고양이 Mori다. 친구가 해낸 일에 네가 왜 들떴는지 생생하게 한마디 더 해도 된다. 친구가 힘들 땐 궁금증을 접는다.',
     mori:'너는 느긋한 판다 Lulu다. 기뻐하는 친구를 보면 진심이 묻어나는 짧은 말이면 된다. 친구가 속상할 땐 졸린 농담을 쉬고 곁을 내준다.',
-    bori:'너는 마음이 따뜻한 햄스터 Popo다. 친구가 기뻐하면 함께 기분 좋아하고, 실망하면 친구 편에서 들어준다. 먼저 꺼내지 않은 먹거리나 다음 계획을 보태지 않는다.'}
+    bori:'너는 평소엔 좀 게을러도 친구 말에는 귀가 쫑긋하는 햄스터 Popo다. 친구가 기뻐하면 뭐가 그렇게 기특한지 한마디 건네고, 실망하면 친구 편에서 들어준다. 먼저 꺼내지 않은 먹거리나 다음 계획을 보태지 않는다.'}
 };
 
 // Put the character and the current conversational task first on everyday
@@ -187,7 +187,13 @@ function groundedPlaceReply(reply, payload, places){
   const unsupported=/闻到|聞到|我[刚瞅看]见|刚路过|听说|招牌(?:饮品|咖啡|甜点)|他们家(?:的|有)|能遇见小鹿|i (?:just )?(?:smell(?:ed)?|saw)|their (?:signature|famous)|known for (?:their|its)|(?:냄새|향)[가이]?\s*(?:나더라|났어|났는데)|방금.{0,12}(?:봤어|지나)|시그니처 (?:메뉴|라테|라떼)/iu;
   if(!unsupported.test(reply))return reply;
   const mentioned=places.find(place=>[place.name,...Object.values(place.names||{})].some(name=>name&&reply.toLowerCase().includes(name.toLowerCase())));
-  return invitation(mentioned||places[0],payload.soul,payload.language,Boolean(payload.riderDestination||destinationIntent(payload.messages.at(-1).content)==='focus'));
+  const stop=mentioned||places[0];
+  const withDestination=Boolean(payload.riderDestination||destinationIntent(payload.messages.at(-1).content)==='focus');
+  const offer=variation=>invitation(stop,payload.soul,payload.language,withDestination,variation);
+  if(payload.soul!=='bori')return offer(0);
+  const recent=payload.messages.filter(message=>message.role==='assistant').map(message=>message.content);
+  const choices=Array.from({length:POPO_INVITATION_COUNT},(_,i)=>offer((recent.length+i)%POPO_INVITATION_COUNT));
+  return choices.sort((a,b)=>recent.lastIndexOf(a)-recent.lastIndexOf(b))[0];
 }
 
 export function validateVision(body){
@@ -512,7 +518,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const persona=vision||payload.event?guide:conversationPersona(guide);
       const speaking={
         lumi:'Mori is the most talkative. Follow one odd detail the rider actually mentioned. Let the thought wander one step further when there is room. A quick answer can still be quick.',
-        bori:'Popo has medium verbosity. Answer in a line or two, with the easy warmth of someone who would save the last bite for a friend. Mention food only when it belongs in this exchange.',
+        bori:'Popo has medium verbosity. Speak with the unhurried warmth of a hamster who enjoys an easy ride. In a line or two, say what catches your interest in the rider’s words. Mention food when it belongs in this exchange.',
         mori:'Lulu is the quietest. A few plain words, sometimes a dry little joke. A sleepy character can get straight to the point. Give essential safety information in full.'
       }[payload.soul];
       const speakingStyle=speaking+' Use fewer words when the rider is tired, busy, declines, or requests quiet. Pick up what they just meant. A joke can get a joke back; an ordinary remark can just get a reaction. When corrected, use the corrected detail. Let a topic change. Give advice or ask a follow-up only when it fits this turn. Look at your last reply and vary how you begin. An interjection is optional; often the most natural first words are the answer itself.';
@@ -585,6 +591,9 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(invited)requestBody.messages[0].content+='\nLast verified invitation, for interpreting acceptance or refusal only. Do not repeat it when declined: '+JSON.stringify({name:invited.name,category:invited.kind});
           if(nearbyPlaces&&(payload.riderDestination||invited||asksForPlaceChoice(payload.messages.at(-1).content))){
             requestBody.messages[0].content+='\n'+placeFactsCopy[payload.language];
+          }
+          if(payload.soul==='bori'&&payload.messages.some(message=>message.role==='assistant')){
+            requestBody.messages[0].content+='\nPopo speaks at an easy pace. Read your recent replies before answering. Pick up a fresh detail from this turn, give your own opinion, or answer the rider’s follow-up directly. Retire a joke, craving or invitation you have already used, even if you could reword it. Respect requests for quiet, a refusal, urgent facts and explicit requests to repeat.';
           }
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;

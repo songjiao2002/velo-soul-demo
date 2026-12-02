@@ -96,9 +96,13 @@ export function getRideQuickReply(transcript,{soul,language}={}){
 
 // Once the rider has shared something personal, let the next answer reflect
 // that exchange. Purely practical turns and requests for quiet can stay local.
-export function contextualRideQuickReply(transcript,options,previous){
+export function contextualRideQuickReply(transcript,options,history=[]){
   const clip=getRideQuickReply(transcript,options);
-  if(!clip||!previous||clip.intent==='quiet')return clip;
+  if(!clip||clip.intent==='quiet')return clip;
+  const recent=Array.isArray(history)?history:[history];
+  if(options.soul==='bori'&&recent.some(turn=>turn?.role==='assistant'&&turn.content===clip.text))return;
+  const previous=recent.at(-1);
+  if(!previous)return clip;
   if(previous.role==='assistant'&&previous.content!==clip.text&&RIDE_QUICK_REPLIES.some(
     other=>other.soul===options.soul&&other.text===previous.content))return clip;
 }

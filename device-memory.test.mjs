@@ -21,6 +21,26 @@ test('clearing one companion removes its prior context without erasing other com
  assert.equal(m.forget('lumi'),true);assert.equal(m.context('lumi'),null);assert.equal(m.greeting('lumi'),null);
  assert.equal(new DeviceCompanionMemory({storage:saved,now:()=>clock}).read('lumi').visits,0);assert.equal(m.read('bori').exchanges.length,1);assert.equal(saved.getItem('diary-fixture'),'keep');
 });
+test('Popo keeps one matching greeting per encounter and varies it across return rides in each language',()=>{
+ const saved=storage(),memory=new DeviceCompanionMemory({storage:saved,now:()=>clock});
+ assert.equal(memory.greeting('bori'),null);
+ const seen={en:new Set(),ko:new Set(),zh:new Set()};
+ memory.meet('bori');
+ for(let visit=0;visit<4;visit++){
+  memory.newEncounter('bori');
+  for(const language of Object.keys(seen)){
+   const line=memory.welcome('bori',language);
+   assert.ok(line);
+   assert.equal(seen[language].has(line),false);
+   seen[language].add(line);
+   memory.meet('bori');
+   assert.deepEqual(memory.greeting('bori','auto',language),{text:line,language});
+  }
+ }
+ assert.equal(memory.read('bori').visits,5);
+ const reopened=new DeviceCompanionMemory({storage:saved,now:()=>clock});
+ assert.equal(reopened.welcome('bori','en'),[...seen.en][0]);
+});
 test('unavailable or corrupt storage degrades without breaking conversation; command and preference snippets are excluded',()=>{
  const m=new DeviceCompanionMemory({storage:{getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}},now:()=>clock});
  assert.equal(m.context('lumi'),null);assert.equal(m.remember(turn()),false);assert.equal(m.available,false);assert.equal(m.forget('lumi'),false);

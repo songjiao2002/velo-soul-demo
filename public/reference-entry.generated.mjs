@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile96";
+  var se = "20261202-mobile97";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile96").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile97").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4879,8 +4879,10 @@ const referenceTheme=Eo;
 const speechLanguages=createSpeechLanguagePreferences();
 yi=()=>speechLanguages.input(S());
 function playLiveIntroduction(){
- const intro=Ln(P,yi());
- In(intro.text,intro.language);
+ const soul=P,intro=Ln(soul,yi());
+ In(intro.text,intro.language,soul,state=>{
+  if(state==='playing')mi.add(soul);
+ });
  if(G)G.key='hello';
 }
 function syncSpeechLanguage(){

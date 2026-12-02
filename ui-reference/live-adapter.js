@@ -187,8 +187,10 @@ const referenceTheme=Eo;
 const speechLanguages=createSpeechLanguagePreferences();
 yi=()=>speechLanguages.input(S());
 function playLiveIntroduction(){
- const intro=Ln(P,yi());
- In(intro.text,intro.language);
+ const soul=P,intro=Ln(soul,yi());
+ In(intro.text,intro.language,soul,state=>{
+  if(state==='playing')mi.add(soul);
+ });
  if(G)G.key='hello';
 }
 function syncSpeechLanguage(){

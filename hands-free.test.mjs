@@ -39,6 +39,35 @@ test('a complete routine request uses the recorded answer only after final recog
  assert.deepEqual(primed,[['bori','en']]);assert.equal(a.session.histories.bori.length,2);
  a.session.stop();
 });
+test('Popo answers a returning request in context and still replays a line when explicitly asked',async()=>{
+ const audio=[],reply='My paws could use a stretch too. Let’s take a breather.';
+ const a=setup(()=>Response.json({soul:'bori',reply}),{getContext:()=>({}),
+  speak:(text,language,soul,callback,options)=>audio.push({text,callback,options})});
+ a.session.start('bori','en');
+ async function hear(text){
+  a.recognizers.at(-1).hear(text);
+  await flush();
+  const spoken=audio.at(-1);
+  spoken.callback('ended');
+  a.run(100);
+  return spoken;
+ }
+ const first=await hear('Can we take a break?');
+ assert.match(first.options.quickReplySource,/bori-en-rest\.wav$/);
+ const replay=await hear('Say that again.');
+ assert.equal(replay.text,first.text);
+ assert.equal(replay.options.quickReplySource,first.options.quickReplySource);
+ const pace=await hear('Can we slow down?');
+ assert.match(pace.options.quickReplySource,/bori-en-pace\.wav$/);
+ assert.equal(a.calls.length,0);
+ const next=await hear('Can we take a break?');
+ assert.equal(a.calls.length,1);
+ assert.deepEqual(a.calls[0].body.messages.map(message=>message.content),
+  ['Can we take a break?',first.text,'Can we slow down?',pace.text,'Can we take a break?']);
+ assert.equal(next.text,reply);
+ assert.equal(next.options.quickReplySource,undefined);
+ a.session.stop();
+});
 test('an endpoint draft stays silent and is shared only by the matching confirmed turn',async()=>{
  for(const [language,preview,ending,requests] of [
   ['en','I like orange','I like orange.',1],['en','I like orange','I like purple.',2],['en','I like orange','I like orange?',2],

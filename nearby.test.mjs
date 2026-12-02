@@ -52,6 +52,45 @@ function companion(fetchImpl,options={}){
 test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
  let finish,signal;const a=companion((_,options)=>{signal=options.signal;return new Promise(r=>finish=r);});t.after(()=>a.c.destroy());a.c.tick();assert.equal(a.calls,0);a.gps(null);a.c.enable();assert.equal(a.calls,0);a.gps(point);a.c.tick();assert.equal(a.calls,1);a.soul('mori');a.c.tick();assert.equal(signal.aborted,true);finish(Response.json({id:'old',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));await flush();assert.equal(a.c.result,null);assert.deepEqual(a.c.context(),{});
 });
+test('Popo varies automatic place invitations while riding to Seoul Forest and resumes the rotation on the next scan',async t=>{
+ for(const language of ['en','ko']){
+  const places=['Aster','Indigo','Fern','Elm','Linden'].map((name,index)=>({
+   name,id:'node/'+index,kind:'cafe',lat:point.lat+.005*index,lon:point.lon
+  }));
+  let current=0;
+  const lookup=async()=>Response.json({id:'search'+current,soul:'bori',places:[places[current]]});
+  const options={autoStart:true,showEntry:false,canSpeak:()=>true,getLanguage:()=>language};
+  const a=companion(lookup,options);t.after(()=>a.c.destroy());
+  const storage=new Map();
+  a.c.doc.defaultView={localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}};
+  const destination=language==='ko'?'서울숲에 가고 싶어.':'I want to go to Seoul Forest.';
+  a.c.riderTurn(destination);await flush();a.c.tick();
+  const lines=[a.spoken.at(-1)];
+  a.c.listen(places[0].id);assert.equal(a.spoken.at(-1),lines[0]);
+  const nextRide=companion(lookup,{...options,document:a.c.doc});t.after(()=>nextRide.c.destroy());
+  nextRide.c.riderTurn(destination);await flush();nextRide.c.tick();
+  assert.notEqual(nextRide.spoken[0],lines[0]);
+  for(current=1;current<places.length;current++){
+   const stamp=time+current*310000;
+   a.now(stamp);a.gps({...point,lat:places[current].lat,time:stamp});
+   a.c.tick();await flush();a.c.tick();
+   assert.equal(a.spoken.length,current+2);
+   lines.push(a.spoken.at(-1));
+  }
+  const wording=lines.map((line,i)=>{assert.ok(line.includes(places[i].name));return line.replace(places[i].name,'<place>');});
+  assert.equal(new Set(wording).size,places.length);
+  assert.equal(a.c.context().riderDestination,destination);
+  assert.equal(a.c.route,null);
+ }
+});
+test('Popo uses the verified food category and omits unknown distances in all interface languages',()=>{
+ for(const language of ['en','ko','zh']){
+  const types=['cafe','bakery','restaurant','ice_cream','food_court'];
+  const lines=types.map(kind=>invitation({name:'Aster',kind},'bori',language));
+  assert.equal(new Set(lines).size,types.length);
+  for(const line of lines){assert.ok(line.includes('Aster'));assert.doesNotMatch(line,/NaN|undefined/);}
+ }
+});
 test('GPS recovery restores results and refresh keeps an explicitly selected route',async t=>{
  const data={id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};const a=companion(async()=>Response.json(data));t.after(()=>a.c.destroy());a.c.enable();await flush();
  const route=parseRoute(routeFixture(),point,{lat:37.547,lon:127.042});a.c.route=route;a.c.selectedPlace=data.places[0];a.gps(null);a.c.tick();assert.equal(a.c.state,'waiting');a.gps(point);a.c.tick();assert.equal(a.c.state,'ready');assert.equal(a.calls,1);

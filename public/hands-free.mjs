@@ -164,7 +164,7 @@ export class HandsFreeConversation {
   // reply, after matching the final recognition of the complete utterance.
   if(this.draft||text.length>512||!substantialPreview(text)||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
   const language=replyLanguage(text,this.language,this.soul);
-  if(contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul].at(-1)))return;
+  if(contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]))return;
   try{
    const request=ticket&&recognitionContext?{url:'/api/chat',body:{voice:true,soul:this.soul,language,context:recognitionContext.context,
     messages:[...recognitionContext.history,{role:'user',content:text}]}}:this.requestFor(text,language);
@@ -192,7 +192,7 @@ export class HandsFreeConversation {
   if(draft){this.clearTimer(draft.timer);this.draft=null;}else this.discardDraft();
   const previous=this.histories[this.soul].at(-1);
   if(previous&&replyLanguage(previous.content)===language&&repeatRequest.test(text)){this.output(previous.content,language,serial,undefined,undefined,false,this.playbackByMessage?.get(previous));return;}
-  const quick=contextualRideQuickReply(text,{soul:this.soul,language},previous);
+  const quick=contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]);
   if(quick){
    draft?.controller.abort();
    const playback={firstReplySegment:true,quickReplySource:quick.path};
