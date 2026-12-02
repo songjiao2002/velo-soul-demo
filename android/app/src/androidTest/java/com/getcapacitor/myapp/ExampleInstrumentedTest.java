@@ -101,12 +101,12 @@ public class ExampleInstrumentedTest {
         assertEquals("true",js("document.querySelector('#cameraVideo').muted && document.querySelector('#cameraVideo').playsInline"));
         js("window.__cameraTrack=document.querySelector('#cameraVideo').srcObject.getVideoTracks()[0];document.querySelector('#cameraStart').click()");
         awaitTrue("window.__cameraTrack.readyState === 'ended' && !document.querySelector('#cameraVideo').srcObject");
-        js("window.__qrCheck=null;(async()=>{try{const answers=[];for(const id of ['lumi','bori','mori']){const image=new Image();image.src='/qr-'+id+'.png';await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);const code=jsQR(pixels.data,canvas.width,canvas.height);answers.push(code?.data==='https://velo-soul-demo-production.up.railway.app/?bike='+id+'&qr='+({lumi:'m2-6d81c29a',bori:'p2-a37e50b4',mori:'l2-942fb6e8'})[id]);}window.__qrCheck=answers.every(Boolean);}catch(e){window.__qrCheck=String(e);}})()");
+        js("window.__qrCheck=null;(async()=>{try{const answers=[];for(const id of ['lumi','bori','mori']){const image=new Image();image.src='/qr-'+id+'.png';await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);const code=jsQR(pixels.data,canvas.width,canvas.height);answers.push(code?.data==='https://velo-soul-demo-production.up.railway.app/?bike='+id+'&qr='+({lumi:'m2-6d81c29a',bori:'p2-a37e50b4',mori:'l2-942fb6e8'})[id]+'&edition=3');}window.__qrCheck=answers.every(Boolean);}catch(e){window.__qrCheck=String(e);}})()");
         awaitTrue("window.__qrCheck === true");
         js("document.querySelector('.app-tabbar [data-action=scan]').click()");
         awaitTrue("document.body.dataset.screen === 'scan'");
         js("window.jsQR=()=>({data:'https://velo-soul-demo-production.up.railway.app/?bike=mori&qr=l2-942fb6e8'});document.querySelector('#cameraStart').click()");
-        awaitTrue("document.body.dataset.screen === 'welcome' && location.search === '?bike=mori&qr=l2-942fb6e8'");
+        awaitTrue("document.body.dataset.screen === 'welcome' && location.search === '?bike=mori&qr=l2-942fb6e8&edition=3'");
         assertEquals("true",js("document.querySelectorAll('.meeting-description').length === 1 && document.querySelector('.encounter-name').textContent === 'Lulu' && document.querySelector('.meeting-description').textContent.length > 30"));
         assertEquals("0",js("document.querySelectorAll('[download],.settings-qr,[data-action=preview],.meeting-permission,.meeting-options,.meeting-copy [data-gps-panel]').length"));
         js("document.querySelector('.app-tabbar [data-nav=journal]').click()");
