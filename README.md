@@ -48,7 +48,7 @@ Railway 从本仓库 main 分支自动部署，自动识别根目录 Dockerfile�
 
 公开演示：https://velo-soul-demo-production.up.railway.app/
 
-三个入口为 `/?bike=lumi`、`/?bike=mori`、`/?bike=bori`。`/qr-lumi.svg`、`/qr-mori.svg`、`/qr-bori.svg` 由服务器按当前域名生成，可直接下载和打印。优先使用 `PUBLIC_BASE_URL`、其次 `RAILWAY_PUBLIC_DOMAIN`，否则使用请求地址。因此迁移后需从新站下载二维码；以前打印的二维码仍指向原站。
+在[二维码展示页](https://velo-soul-demo-production.up.railway.app/qr.html)可打开 Mori、Lulu、Popo 的当前入口或下载 A4 海报。单独的二维码由服务器在 `/qr-lumi.svg`（Mori）、`/qr-mori.svg`（Lulu）和 `/qr-bori.svg`（Popo）生成，也可将扩展名换成 `.png` 下载。二维码使用 `PUBLIC_BASE_URL`、`RAILWAY_PUBLIC_DOMAIN` 或请求地址中的域名。迁移域名后，请从新站下载二维码。
 
 ## 数据与演示范围
 

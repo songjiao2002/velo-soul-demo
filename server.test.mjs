@@ -111,7 +111,7 @@ test('QR downloads preserve bytes and filenames while supporting HEAD and condit
   const response=await fetch(base+'/qr-lumi.'+format),bytes=Buffer.from(await response.arrayBuffer()),etag=response.headers.get('etag');
   assert.deepEqual(bytes,Buffer.from(format==='png'?makeQrPng('lumi',base):makeQr('lumi',base)));
   const head=await fetch(base+'/qr-lumi.'+format,{method:'HEAD'});assert.equal(head.status,200);assert.equal(head.headers.get('etag'),etag);assert.equal(Number(head.headers.get('content-length')),bytes.length);assert.equal((await head.arrayBuffer()).byteLength,0);
-  if(format==='png')assert.equal(head.headers.get('content-disposition'),'attachment; filename="velo-soul-lumi-20261116-v2.png"');
+  if(format==='png')assert.equal(head.headers.get('content-disposition'),`attachment; filename="velo-soul-lumi-${QR_GENERATION}.png"`);
   const cached=await fetch(base+'/qr-lumi.'+format,{headers:{'If-None-Match':etag}});assert.equal(cached.status,304);assert.equal((await cached.arrayBuffer()).byteLength,0);
  }
 });

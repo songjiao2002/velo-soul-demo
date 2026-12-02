@@ -1591,7 +1591,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261202-mobile95";
+  var se = "20261202-mobile96";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1604,7 +1604,7 @@ import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile95").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261202-mobile96").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

@@ -1,1 +1,1 @@
-export const BUILD='20261202-mobile95';
+export const BUILD='20261202-mobile96';
