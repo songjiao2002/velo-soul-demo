@@ -21,6 +21,8 @@ const roadClaims = [
   /(?:앞길|이 길|이 도로)(?:은|는|이|가)\s*(?:안전해|얼지 않았어)|\d+\s*미터 앞에서\s*(?:좌회전|우회전)/u
 ];
 const imagined = /\b(?:I imagine|I['’]m imagining|in my imagination|in (?:my|our) (?:story|daydream)|if I could|I wish I could)\b|(?:我想象|假如|要是我能|在(?:我|咱们)(?:想象|故事)里)|(?:상상해 보|상상 속|내가 만약)/iu;
+const trafficSignal=/\b(?:bell|horn|honking|honked|rang|rings?)\b|车铃|喇叭|铃声|벨|경적/iu;
+const definitiveSignal=/\b(?:not a warning|(?:only|just) (?:means? |meant )?(?:a )?(?:friendly )?(?:hello|greeting)|(?:means?|meant) (?:that )?(?:you can|it['’]s safe to) (?:go|cross))\b|不是(?:在)?警告|只是(?:在)?(?:打招呼|问好)|可以(?:放心|安全)通过|경고가 아니|경고는 아니|그냥 인사야|건너도 된다는 뜻/iu;
 const matches = (tests, text) => tests.some(pattern => pattern.test(text));
 function unsupported(sentence, image) {
   if (matches(roadClaims,sentence) || matches(localBusinessClaims,sentence)) return true;
@@ -30,10 +32,19 @@ function unsupported(sentence, image) {
 
 export function reviewRideObservation(payload) {
   const text=payload.messages.at(-1)?.content || '';
-  return Boolean(payload.image) || /\b(?:saw|heard|smelled|sped past|listen for|nearly flew|what.{0,12}(?:see|hear|smell))\b|看到|看见|听到|听见|闻到|看得见|差点飞|보였|봤어|들렸|들었어|날아갈 뻔|보이니|보여\?/iu.test(text);
+  return Boolean(payload.image) || (trafficSignal.test(text)&&/[?？]|什么意思|무슨 뜻/u.test(text)) || /\b(?:saw|heard|smelled|sped past|listen for|nearly flew|what.{0,12}(?:see|hear|smell))\b|看到|看见|听到|听见|闻到|看得见|差点飞|보였|봤어|들렸|들었어|날아갈 뻔|보이니|보여\?/iu.test(text);
 }
 
 export function reviewSpokenObservation(reply,payload,{silent=false}={}) {
+  // Wordplay about a real bell gives no evidence of another rider's intent.
+  if(trafficSignal.test(payload.messages.at(-1)?.content||'')&&definitiveSignal.test(reply)){
+    if(silent)return '';
+    return {
+      en:"I can't tell what the other rider meant. If I gave the bell a voice, I'd imagine a little hello.",
+      ko:'벨을 울린 뜻까지는 내가 알 수 없어. 벨에 목소리를 붙인다면 작은 인사처럼 상상할래.',
+      zh:'我不知道对方为什么打铃。要给车铃配句台词，我倒觉得像是在说“嘿，你好呀”。'
+    }[payload.language];
+  }
   const sentences=reply.split(/(?<=[。！？.!?])(?=\s|\p{Script=Han}|\p{Script=Hangul})|\n+/u);
   const kept=sentences.filter(sentence=>!unsupported(sentence,Boolean(payload.image)));
   if(kept.length===sentences.length)return reply;

@@ -49,6 +49,15 @@ test('a rider saying they heard a bell does not let the companion claim it heard
   assert.equal(result.reply,turns.join(''));
  }
 });
+
+test('a playful interpretation of a real bell never rules out a warning',async()=>{
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>json({choices:[{message:{content:"Two rings? That's not a warning, it's a hello."}}]})});
+ const chunks=[];
+ const {reply}=await service.reply({soul:'bori',language:'en',voice:true,messages:[{role:'user',content:'My bicycle bell rang twice. What was it saying?'}]},{onDelta:t=>chunks.push(t)});
+ assert.doesNotMatch(chunks.join(''),/not a warning/);
+ assert.match(reply,/can't tell.*imagine/);
+ assert.equal(reply,chunks.join(''));
+});
 test('observer sends no frames until explicitly started and configured',async()=>{
  let captures=0,calls=0;const states=[];const observer=new SoulVisionObserver({capture:()=>{captures++;return image;},fetchImpl:async()=>{calls++;return json({configured:false});},onState:s=>states.push(s)});
  assert.equal(calls,0);assert.equal(captures,0);await observer.start('lumi','zh');assert.equal(captures,0);assert.equal(calls,1);assert.equal(observer.active,false);assert.equal(states.at(-1),'not_configured');
