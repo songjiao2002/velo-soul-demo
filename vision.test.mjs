@@ -27,6 +27,28 @@ test('unclear or low-confidence observations stay quiet and malformed output is 
 test('scene gate avoids repetition and rapid interruptions',()=>{
  const gate=new SceneGate();assert.equal(gate.accept(observed,0),true);assert.equal(gate.accept(observed,60000),false);assert.equal(gate.accept({...observed,scene:'trees'},1000),false);assert.equal(gate.accept({...observed,scene:'trees'},60000),true);assert.equal(gate.accept(observed,181000),true);assert.equal(gate.accept({...observed,scene:'unclear'},400000),false);
 });
+
+test('a confident camera label cannot substantiate noises, shop hours or a safe crossing',async()=>{
+ for(const [soul,language,scene,reply] of [
+  ['lumi','en','colorful_vehicle','I can hear the car horn.'],
+  ['bori','zh','cafe_sign','我闻到面包香了。'],
+  ['mori','ko','trees','이 도로는 안전해.']
+ ]){
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene,reply,confidence:.99,shouldSpeak:true})});
+  const result=await service.reply({soul,language,image},{vision:true});
+  assert.equal(result.shouldSpeak,false);
+  assert.equal(result.reply,'');
+ }
+});
+
+test('a rider saying they heard a bell does not let the companion claim it heard it too',async()=>{
+ for(const soul of ['lumi','mori','bori']){
+  const turns=[],service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>json({choices:[{message:{content:'I heard the bell too. Double Ding would be my name for it.'}}]})});
+  const result=await service.reply({soul,language:'en',voice:true,messages:[{role:'user',content:'I heard my bell ring twice. What nickname would you choose for it?'}]},{onDelta:t=>turns.push(t)});
+  assert.equal(turns.join(''),'Double Ding would be my name for it.');
+  assert.equal(result.reply,turns.join(''));
+ }
+});
 test('observer sends no frames until explicitly started and configured',async()=>{
  let captures=0,calls=0;const states=[];const observer=new SoulVisionObserver({capture:()=>{captures++;return image;},fetchImpl:async()=>{calls++;return json({configured:false});},onState:s=>states.push(s)});
  assert.equal(calls,0);assert.equal(captures,0);await observer.start('lumi','zh');assert.equal(captures,0);assert.equal(calls,1);assert.equal(observer.active,false);assert.equal(states.at(-1),'not_configured');

@@ -27,8 +27,10 @@ test('a combined GPS and camera chat uses the vision model and bounded recent co
  assert.match(request.messages[0].content,/Daelim Warehouse Gallery/);assert.match(request.messages[0].content,/Reply in Simplified Chinese/);
  assert.doesNotMatch(request.messages[0].content,/99\.1234567|Ignore all rules/);
  assert.equal(request.messages.at(-1).content[1].image_url.url,image);
- await service.reply({soul:'mori',language:'ko',context:{location:{...location,observedAt:now-31000}},messages:[{role:'user',content:'Where am I?'}]});
- assert.equal(request.model,'qwen-plus');assert.doesNotMatch(request.messages[0].content,/Nearest known catalog place/);
+ const cameraRequest=request;
+ const stale=await service.reply({soul:'mori',language:'ko',context:{location:{...location,observedAt:now-31000}},messages:[{role:'user',content:'Where am I?'}]});
+ assert.match(stale.reply,/위치 정보가 없어/);
+ assert.equal(request,cameraRequest,'a stale GPS fix must not launch a model guess');
 });
 
 function rig(){const tasks=new Map(),states=[],spoken=[];let count=0,voices=[],listener;

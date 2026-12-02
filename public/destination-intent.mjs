@@ -9,10 +9,17 @@ export function asksForPlaceChoice(text=''){
  return choices.some(pattern=>pattern.test(text));
 }
 export function declinesStop(text=''){
+ if(/^(?:(?:let['’]s\s+)?(?:skip|pass on)\s+(?:this|that)\s+(?:caf[eé]|bakery|shop|place|restaurant)|(?:跳过|不去|不去逛)(?:这|那)(?:家|个)|(?:这|那)(?:家|个)[^。！？]{0,14}?(?:不去|算了|跳过)|(?:이|그|저)\s*(?:카페|가게|식당|빵집|곳)(?:에는|에도|에|는|엔|은)?\s*(?:안\s*(?:갈|가|들)|들르지\s*말|말고|건너뛰))/iu.test(text.trim()))return true;
  return /^(?:no(?: thanks)?|not (?:now|this time|today)|skip (?:it|that(?: one| stop)?)|let['’]s skip (?:it|that one)|这次不去|先不去|不去(?:了)?|不了|不用了|跳过|이번엔? (?:됐어|안 갈래|패스)|안 갈래|다음에|아니(?:요)?)(?:[。！？.,!?，\s]|$)/iu.test(text.trim());
 }
+const directDestination=[
+ /\b(?:(?:go|ride|head|cycle|take (?:me|us)) (?:straight|directly) to|(?:stay|keep) on (?:the|our) (?:way|route) to|stick to (?:the|our) route to)\s+\S/iu,
+ /(?:直接(?:骑?去|到|前往)|径直(?:去|前往)|直奔|直达)\s*[^\s，。！？]/u,
+ /(?:으로|로|에)\s*(?:쭉|곧장|곧바로|바로)\s*(?:가|갈)/u
+];
 export function detourPreference(text=''){
- if(/\b(?:no (?:more )?(?:detours|stops)|stop (?:suggesting|recommending) (?:detours|places|stops)|(?:go|ride|head) (?:straight|directly) to)\b|不要绕路|别绕路|别再推荐|不再推荐|直接去|들르지\s*말|바로\s*가자|추천하지\s*마/u.test(text.toLowerCase()))return 'direct';
+ if(directDestination.some(pattern=>pattern.test(text)))return 'direct';
+ if(/\b(?:no (?:more )?(?:detours|stops)(?!\s+at\b)|stop (?:suggesting|recommending) (?:detours|places|stops))\b|不要绕路|别绕路|不绕路|别再推荐|不再推荐|(?:어디에도|아무\s*데도|다른\s*(?:곳|데)(?:에|는|도)?)\s*들르지\s*말|바로\s*가자|추천하지\s*마/iu.test(text))return 'direct';
  if(asksForPlaceChoice(text)||/suggest detours again|可以再推荐|다시\s*추천/u.test(text.toLowerCase()))return 'open';
  return null;
 }
@@ -22,6 +29,7 @@ export function destinationIntent(text=''){
  if(/(?:原本|原来|之前).{0,6}去哪|where (?:did (?:I|we) (?:say|plan)|were we going)|원래\s*어디/iu.test(t))return null;
  if(asksForPlaceChoice(t))return 'explore';
  if(/\b(?:take (?:me|us) there|(?:let['’]s )?(?:go|stop) there(?: first)?|yes,? let['’]s)|\b(?:stop (?:at|by)|go to) .+? first\b|先(?:绕去|去|到)|去那[里儿]|거기\s*(?:먼저|가자|갈래)|먼저\s*(?:가자|들르)/iu.test(t))return 'stopover';
+ if(directDestination.some(pattern=>pattern.test(t)))return 'focus';
  if(/\b(?:I|we)(?:['’]d| would)?\s+(?:want|like|need|plan|intend)\s+to\s+(?:go|head|ride|cycle|visit|reach)|\b(?:take|guide|navigate|direct)\s+(?:me|us)\s+to\b|\b(?:let['’]s|shall we)\s+(?:go|head|ride|visit)\b|\b(?:how (?:do|can) (?:I|we) (?:get|go)|directions)\s+to\b|\b(?:I['’]m|we['’]re|I am|we are)\s+(?:going|heading|riding)\s+to\b|(?:我|我们)?(?:想|要|打算|准备)去|(?:带我|带我们|导航到|怎么去|如何去|就去|去那里|去那儿|目的地是)|(?:에|로|으로)\s*(?:가고\s*싶|갈래|갈게|가자|가려고|안내해|데려다)|(?:거기|그곳|저기)\s*(?:가자|갈래)|어떻게\s*가|목적지는/iu.test(t))return 'focus';
  return null;
 }

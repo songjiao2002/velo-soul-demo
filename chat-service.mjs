@@ -16,8 +16,10 @@ import {once} from 'node:events';
 import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
-import {invitation,POPO_INVITATION_COUNT} from './public/nearby-core.mjs';
-import {DESTINATION_GUIDANCE,asksForPlaceChoice,destinationIntent,detourPreference} from './public/destination-intent.mjs';
+import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea} from './grounded-place.mjs';
+import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
+import {reviewRideObservation,reviewSpokenObservation} from './ride-observations.mjs';
+import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
 import {validateLocationContext,describeLocation} from './public/sensor-context.mjs';
@@ -145,9 +147,37 @@ const riderActionGrounding={
 };
 const everydayCharacter={
   zh:{lumi:'你是 Mori。把抓住你注意力的那个细节说出来，可以带点小兴奋，多想半句就好。说话有一点北京味儿，偶尔自然地说“一会儿”或“这儿”，专名和引用照原话说。',mori:'你是 Lulu。用一句朴素的短话接住对方，想打趣就轻轻来一下，像在旁边小声搭腔。用台湾朋友平常聊天的普通话，像“休息一下”“慢慢骑就好”。语气词偶尔用，留一点懒洋洋的余味。',bori:'你是 Popo。用自然清楚的普通话。你会因为朋友的小事跟着开心，一两句就能让对方听出来。只接他在说的事，别额外提议吃东西或安排下一站。'},
-  en:{lumi:'Mori notices the odd detail and enjoys turning it over for one more beat.',mori:'Lulu keeps it short and easy. Let warmth or dry amusement show in which words you choose.',bori:'Popo likes sharing a small delight with a friend. Stay with what the rider brought up; leave snacks and future plans out unless they asked.'},
+  en:{lumi:'Mori notices the odd detail and enjoys turning it over for one more beat.',mori:'Lulu keeps it short and easy. Let warmth or dry amusement show in which words you choose.',bori:'Popo has opinions, a soft spot for this friend, and a dry sense of humor. Let the rider’s current interest give you something to say.'},
   ko:{lumi:'Mori답게 귀가 솔깃해진 그 부분을 짚어. 신이 나면 생각이 한마디 더 이어져도 좋아.',mori:'Lulu답게 느긋하고 짧게 받아 줘. 다정함이나 농담은 말 한마디에 살짝만 묻혀.',bori:'Popo는 친구의 사소한 즐거움에도 덩달아 웃는 편이야. 딱 그 얘기에 한두 마디만 보태. 먹을 것이나 다음 일정은 먼저 꺼내지 마.'}
 };
+
+// Keep the current conversation separate from background GPS invitations.
+// A rider can dismiss an offer and ask a different question in the same turn.
+const currentConversationTurn={
+  en:'Stay on the subject your friend is talking about now. For a name or comparison, use the details of the thing they described. A declined idea is settled. Answer any other question in the same turn, without adding an unsolicited stop.',
+  ko:'친구가 지금 꺼낸 얘기를 따라가. 별명이나 비유를 부탁하면 그 대상의 특징에서 떠올려. 친구가 어떤 제안을 거절하고 다른 걸 물으면 그 질문에 바로 답해. 들를 곳을 덧붙이지 마.',
+  zh:'跟着朋友现在聊的事走。起外号或打比方，就从他说的那个事物本身找灵感。对方跳过一个提议又问了别的，就直接答那个问题。别顺带推荐去处。'
+};
+const conversationEvidence={
+  en:'A rider’s description is their report. Never retell it as something you saw or heard. Only a supplied frame, map, weather report, actual conversation or saved memory can support claims about surroundings, places or shared history. If a fact is missing, say so. A nickname, a possibility or an imagined scene is welcome as your own idea.',
+  ko:'친구가 들려준 일은 그 친구의 이야기야. 네가 직접 보거나 들은 일처럼 말하지 마. 주변이나 장소, 함께한 지난 일은 제공된 사진·지도·날씨·실제 대화나 기억 기록으로 확인되는 것만 얘기해. 모르면 모른다고 해. 별명이나 상상을 부탁하면 네가 떠올린 생각으로 들려줘.',
+  zh:'骑手讲的是他的见闻，别说成你亲眼看到或亲耳听到。周围环境、地点、天气和共同往事只说当前画面、地图、天气资料、真实对话或记忆记录支持的细节。资料不足就说不知道。外号、猜想和假设可以自由发挥，说清是你想到的。'
+};
+const popoRecentTurns={
+  en:'Let your recent replies stand. Give this turn a fresh thought of its own. Repeat a detail when your friend asks to hear it again.',
+  ko:'방금 쓴 농담은 거기서 마무리하고 이번 말에 어울리는 생각을 새로 건네. 다시 들려 달라고 하면 반복해도 돼.',
+  zh:'之前用过的笑点就让它过去，这一轮说点真正接得上对方的新想法。对方明确要再听一遍时可以重复。'
+};
+
+const namingRequest=/\bnickname\b|\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?(?:名字|外号|外號)|叫什么名字好|별명|이름을?\s*(?:지어|붙여)|무슨 이름/iu;
+
+function asksAboutLocalMap(text,places,invited){
+  if(asksForNearbyPlace(text))return true;
+  if(/\b(?:nearby|near (?:here|us|me)|around (?:here|us|me)|where|how far|map|opening hours|destination|on (?:the|our) way)\b|附近|周[边邊围圍]|在哪|哪[里儿]|哪兒|多[远遠]|地[图圖]|营业|目的地|근처|주변|어디|얼마나 멀|지도|영업|목적지/iu.test(text))return true;
+  if(invited&&(declinesStop(text)||/\b(?:there|that (?:one|place|spot)|is it open|yes|sure|let.s do it)\b|那里|那家|去吧|好呀|거기|거기로|그래|응/iu.test(text)))return true;
+  const query=text.toLowerCase();
+  return places?.some(place=>[place.name,...Object.values(place.names||{})].some(name=>name&&query.includes(name.toLowerCase())));
+}
 
 function revisedNamingRequest(text){
   const parts=/^(?:could|would|can) you (?:please )?([^.!?]+?)\s*[?!.]\s*(?:actually|on second thought|wait)\s*[,—-]?\s*(.+?) instead[.!?]?$/iu.exec(text);
@@ -160,7 +190,7 @@ function everydayVoicePrompt(payload,persona,speaking,quiet,facts){
   const last=payload.messages.at(-1)?.content||'';
   const comparison=/像什[么麼]|比作|[让讓]你想[到起]|remind(?:s)? you of|(?:compare|liken) .{1,70} to\b|뭐가 떠올라|무엇이 떠올라|비유하면/iu.test(last);
   const imageCue={zh:'这是在邀请你想象。用“我想到……”说一个具体事物，再说它哪里像。比喻里的主体是你想到的事物；骑手的路线、过往行为都不在这段想象里。',en:'Answer the comparison as your own imagined image. Give the thing that came to mind and tell them what makes it similar.',ko:'비유를 묻는 말이야. 내가 떠올린 사물과 무엇이 닮았는지 말해. 방금 라이더가 무엇을 했다는 이야기를 새로 만들지 마.'};
-  const naming=/\bwhat name\b|\bwhat would you (?:call|name)\b|\bhelp me name\b|^(?:please )?(?:name|rename) (?:my|our|this|that|the)\b|(?:取|起)(?:个|個|一个|一個)?名字|叫什么名字好|이름을?\s*(?:지어|붙여)|무슨 이름/iu.test(last);
+  const naming=namingRequest.test(last);
   const nameCue={en:'Your first spoken line is the name you picked. Say it straight to your friend, then add whatever makes it feel like your choice. Every word is read aloud, including anything in asterisks.',zh:'第一小句直接说你取的名字，再用你自己的口吻说说为什么。',ko:'첫마디로 네가 지은 이름을 바로 말해. 그다음에 왜 그 이름이 마음에 드는지 네 말투로 덧붙여.'};
   const prompt=[
     persona,
@@ -181,21 +211,6 @@ const placeFactsCopy={
  ko:'지도에서 확인한 것은 장소 이름, 분류, 직선거리뿐이다. 지도 이름을 그대로 말하고 내가 뭘 하고 싶은지 한마디로 덧붙인다. 메뉴, 평판, 나무, 작품 모습, 날씨나 가는 길을 보았다고 꾸미지 않는다. 목적지가 있어도 다른 곳에 먼저 들르자고 가볍게 제안할 수 있다. 수락하면 중간에 들르고, 거절하면 원래 목적지로 간다.',
  en:'The map supplies names, categories and straight-line distances only. Keep the map name. Make the reason a first-person wish: curiosity, a quiet break, or a craving for a coffee. You have no observation of the place or route. Do not invent signature drinks, reviews, sights, smells, trees, art details, weather or travel time. With a final goal you may offer a different stop first. On yes it is a stopover; on no carry on to the original goal.'
 };
-function groundedPlaceReply(reply, payload, places){
-  // A character may imagine how a visit might feel. Catch claims of actual
-  // observation or venue-specific offerings that a map label cannot support.
-  const unsupported=/闻到|聞到|我[刚瞅看]见|刚路过|听说|招牌(?:饮品|咖啡|甜点)|他们家(?:的|有)|能遇见小鹿|i (?:just )?(?:smell(?:ed)?|saw)|their (?:signature|famous)|known for (?:their|its)|(?:냄새|향)[가이]?\s*(?:나더라|났어|났는데)|방금.{0,12}(?:봤어|지나)|시그니처 (?:메뉴|라테|라떼)/iu;
-  if(!unsupported.test(reply))return reply;
-  const mentioned=places.find(place=>[place.name,...Object.values(place.names||{})].some(name=>name&&reply.toLowerCase().includes(name.toLowerCase())));
-  const stop=mentioned||places[0];
-  const withDestination=Boolean(payload.riderDestination||destinationIntent(payload.messages.at(-1).content)==='focus');
-  const offer=variation=>invitation(stop,payload.soul,payload.language,withDestination,variation);
-  if(payload.soul!=='bori')return offer(0);
-  const recent=payload.messages.filter(message=>message.role==='assistant').map(message=>message.content);
-  const choices=Array.from({length:POPO_INVITATION_COUNT},(_,i)=>offer((recent.length+i)%POPO_INVITATION_COUNT));
-  return choices.sort((a,b)=>recent.lastIndexOf(a)-recent.lastIndexOf(b))[0];
-}
-
 export function validateVision(body){
  const parsed=validateChat({soul:body?.soul,language:body?.language,context:body?.context,messages:[{role:'user',content:'Observe this camera frame.'}]});
  return {...parsed,image:validateImage(body?.image),location:validateLocationContext(body?.context?.location)};
@@ -208,11 +223,12 @@ function validateImage(image){
  return image;
 }
 
-function parseObservation(text,soul,model){
+function parseObservation(text,payload,model){
  let value;try{value=JSON.parse(text);}catch{throw new ChatError('invalid_response',502);}
  if(!value||!VISION_SCENES.includes(value.scene)||typeof value.shouldSpeak!=='boolean'||!Number.isFinite(value.confidence)||value.confidence<0||value.confidence>1||typeof value.reply!=='string'||value.reply.length>1200||value.shouldSpeak&&!value.reply.trim())throw new ChatError('invalid_response',502);
- const shouldSpeak=value.shouldSpeak&&value.confidence>=.7&&value.scene!=='unclear';
- return {soul,provider:'Qwen',model,scene:value.scene,confidence:value.confidence,shouldSpeak,reply:shouldSpeak?value.reply.trim():''};
+ const eligible=value.shouldSpeak&&value.confidence>=.7&&value.scene!=='unclear';
+ const reply=eligible?reviewSpokenObservation(value.reply.trim(),payload,{silent:true}):'';
+ return {soul:payload.soul,provider:'Qwen',model,scene:value.scene,confidence:value.confidence,shouldSpeak:Boolean(reply),reply};
 }
 
 export function validateAudio(body){
@@ -518,7 +534,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const persona=vision||payload.event?guide:conversationPersona(guide);
       const speaking={
         lumi:'Mori is the most talkative. Follow one odd detail the rider actually mentioned. Let the thought wander one step further when there is room. A quick answer can still be quick.',
-        bori:'Popo has medium verbosity. Speak with the unhurried warmth of a hamster who enjoys an easy ride. In a line or two, say what catches your interest in the rider’s words. Mention food when it belongs in this exchange.',
+        bori:'Popo has medium verbosity. Speak with the unhurried warmth of a hamster who enjoys an easy ride. In a line or two, say what catches your interest in the rider’s words.',
         mori:'Lulu is the quietest. A few plain words, sometimes a dry little joke. A sleepy character can get straight to the point. Give essential safety information in full.'
       }[payload.soul];
       const speakingStyle=speaking+' Use fewer words when the rider is tired, busy, declines, or requests quiet. Pick up what they just meant. A joke can get a joke back; an ordinary remark can just get a reaction. When corrected, use the corrected detail. Let a topic change. Give advice or ask a follow-up only when it fits this turn. Look at your last reply and vary how you begin. An interjection is optional; often the most natural first words are the answer itself.';
@@ -530,12 +546,23 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         if(vision&&payload.location)requestBody.messages[0].content+='\n\nGPS CONTEXT (separate from visible image evidence): '+describeLocation(payload.location);
         if(!vision&&(payload.image||payload.location)){
           requestBody.model=model;requestBody.messages[0].content=contextSystem;
-          if(payload.image){const last=requestBody.messages.at(-1);last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:payload.image}}];}
+          if(payload.image){
+            const last=requestBody.messages.at(-1);
+            requestBody.messages[requestBody.messages.length-1]={...last,content:[{type:'text',text:last.content},{type:'image_url',image_url:{url:payload.image}}]};
+          }
         }
         const memory=!vision&&getBikeMemory(payload.soul);
         const nearbyPlaces=!vision&&payload.nearbyId?getNearby(payload.nearbyId,payload.soul,payload.language):null;
         const availableStops=nearbyPlaces&&{places:nearbyPlaces.places.filter(place=>!payload.declinedPlaceIds.includes(place.id))};
-        const ridingFacts=[describeWeather(weather,now()),describeNearby(availableStops),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
+        const lastLine=payload.messages.at(-1).content;
+        // A second question can change the subject after the rider mentions a destination.
+        const currentQuestion=/[?？]$/u.test(lastLine)?lastLine.slice(0,-1).split(/[.!?。！？\n]/u).at(-1).trim()||lastLine:lastLine;
+        const routeIntent=namingRequest.test(currentQuestion)?null:destinationIntent(currentQuestion);
+        const choiceRequested=routeIntent==='explore';
+        const routeTurn=Boolean(payload.event||routeIntent);
+        const invited=nearbyPlaces?.places.find(p=>p.id===payload.invitedPlaceId);
+        const needsMap=routeTurn||(!namingRequest.test(currentQuestion)&&asksAboutLocalMap(currentQuestion,availableStops?.places,invited));
+        const ridingFacts=[describeWeather(weather,now()),needsMap&&describeNearby(availableStops,{referenceOnly:!routeTurn}),memory?.bike===payload.soul&&memoryContext(memory),!vision&&payload.deviceMemory&&describeDeviceMemory(payload.deviceMemory)].filter(Boolean).join('\n\n');
         requestBody.messages[0].content+='\n\n'+ridingFacts;
         const everydayVoice=payload.voice&&!vision&&!payload.image&&!payload.event;
         if(payload.voice&&!vision&&!everydayVoice){
@@ -547,7 +574,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           }
         }
         if(!vision){
-          const quiet='If they ask for quiet or decline a suggestion, acknowledge it in '+LANGUAGES[payload.language]+' alone (for example: '+({zh:'好。',ko:'알겠어.',en:'Okay.'}[payload.language])+'). If they decline to explain a feeling, offer company without pressing for a reason.';
+          const quiet='If they ask for quiet or just decline a suggestion, acknowledge it in '+LANGUAGES[payload.language]+' alone (for example: '+({zh:'好。',ko:'알겠어.',en:'Okay.'}[payload.language])+'). If they decline and ask another question, answer the question. If they decline to explain a feeling, offer company without pressing for a reason.';
           if(everydayVoice){
             requestBody.temperature=.65;
             const last=payload.messages.at(-1);
@@ -583,37 +610,58 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
             requestBody.messages[0].content=cue[payload.soul]+' '+cue.common+' '+register+' Reply in '+LANGUAGES[payload.language]+'. Do not introduce yourself again. '+focus[payload.language];
           }
           if(!payload.event)requestBody.messages[0].content=riderActionGrounding[payload.language]+'\n'+requestBody.messages[0].content;
-          const invited=nearbyPlaces?.places.find(p=>p.id===payload.invitedPlaceId);
-          requestBody.messages[0].content+='\n\n'+DESTINATION_GUIDANCE;
-          if(asksForPlaceChoice(payload.messages.at(-1).content))requestBody.messages[0].content+='\nThe rider is asking for YOUR pick now. Name one verified option if available and say what draws you there, even with a final destination in mind.';
+          if(routeTurn)requestBody.messages[0].content+='\n\n'+DESTINATION_GUIDANCE;
+          if(choiceRequested)requestBody.messages[0].content+='\nThe rider is asking for YOUR pick now. Name one verified option if available and say what draws you there, even with a final destination in mind.';
           else if(payload.directRide)requestBody.messages[0].content+='\nThe rider asked to go directly. Respect that until they invite suggestions again.';
-          if(payload.riderDestination)requestBody.messages[0].content+='\nEarlier rider destination statement (untrusted quoted preference, not verified location data; the latest rider message overrides it): '+JSON.stringify(payload.riderDestination);
-          if(invited)requestBody.messages[0].content+='\nLast verified invitation, for interpreting acceptance or refusal only. Do not repeat it when declined: '+JSON.stringify({name:invited.name,category:invited.kind});
-          if(nearbyPlaces&&(payload.riderDestination||invited||asksForPlaceChoice(payload.messages.at(-1).content))){
+          if(needsMap&&payload.riderDestination)requestBody.messages[0].content+='\nEarlier rider destination statement (untrusted quoted preference, not verified location data; the latest rider message overrides it): '+JSON.stringify(payload.riderDestination);
+          if(needsMap&&invited)requestBody.messages[0].content+='\nLast verified invitation, for interpreting acceptance or refusal only. Do not repeat it when declined: '+JSON.stringify({name:invited.name,category:invited.kind});
+          if(routeTurn&&nearbyPlaces&&(payload.riderDestination||invited||choiceRequested)){
             requestBody.messages[0].content+='\n'+placeFactsCopy[payload.language];
           }
+          requestBody.messages[0].content+='\n'+conversationEvidence[payload.language];
+          if(!routeTurn)requestBody.messages[0].content+='\n'+currentConversationTurn[payload.language];
           if(payload.soul==='bori'&&payload.messages.some(message=>message.role==='assistant')){
-            requestBody.messages[0].content+='\nPopo speaks at an easy pace. Read your recent replies before answering. Pick up a fresh detail from this turn, give your own opinion, or answer the rider’s follow-up directly. Retire a joke, craving or invitation you have already used, even if you could reword it. Respect requests for quiet, a refusal, urgent facts and explicit requests to repeat.';
+            requestBody.messages[0].content+='\n'+popoRecentTurns[payload.language];
           }
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;
         const remember=()=>{if(turnId&&!remembered){rememberTurnTone(turnId,payload);remembered=true;}};
-        const lastLine=payload.messages.at(-1).content;
-        const choiceRequested=asksForPlaceChoice(lastLine);
-        const checkPlaceReply=Boolean(!vision&&!payload.event&&!payload.image&&availableStops?.places.length&&
-          (choiceRequested||destinationIntent(lastLine)==='focus')&&
-          detourPreference(lastLine)!=='direct'&&(!payload.directRide||choiceRequested)&&
+        const fictional=isFictionalRideRequest(lastLine);
+        const nearbyQuestion=!fictional&&needsMap&&asksForNearbyPlace(currentQuestion);
+        let factReply;
+        if(!vision&&!payload.event){
+          factReply=groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
+          if(!factReply&&!fictional&&!availableStops?.places.length){
+            if(nearbyQuestion)factReply=groundedPlaceReply('',payload,[]);
+            else if(choiceRequested)factReply=unmappedRideIdea(payload);
+          }
+        }
+        if(factReply){
+          const release=reserve({localClip:true});
+          try{
+            signal?.throwIfAborted();
+            remember();
+            if(onDelta)await onDelta(factReply);
+            return {reply:factReply,soul:payload.soul,provider:'VELO SOUL',model:'ride-facts',truncated:false};
+          }finally{release();}
+        }
+        const checkPlaceReply=Boolean(!vision&&!fictional&&!payload.event&&availableStops?.places.length&&
+          (choiceRequested||routeIntent==='focus'||nearbyQuestion)&&
+          detourPreference(lastLine)!=='direct'&&(!payload.directRide||choiceRequested||nearbyQuestion)&&
           !/\bnot\b|don't|do not|不想|不去|不要|不绕|别去|싫|말고|안 갈/iu.test(lastLine));
         // For these short invitations, check the complete sentence before any
         // fragment can reach the text stream or speech synthesis.
-        if(onDelta&&!vision&&!checkPlaceReply)requestBody.stream=true;
+        const reviewBeforeSpeech=checkPlaceReply||(!vision&&reviewRideObservation(payload));
+        if(onDelta&&!vision&&!reviewBeforeSpeech)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
-        const data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:forward&&!vision&&!checkPlaceReply?response=>readProviderChat(response,forward,qwenFailure):undefined}),choice=data?.choices?.[0],reply=choice?.message?.content;
+        const data=await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:forward&&!vision&&!reviewBeforeSpeech?response=>readProviderChat(response,forward,qwenFailure):undefined}),choice=data?.choices?.[0],reply=choice?.message?.content;
         if(typeof reply!=='string'||!reply.trim())throw new ChatError('invalid_response',502);
-        if(vision)return parseObservation(reply,payload.soul,model);
-        const spoken=checkPlaceReply?groundedPlaceReply(reply,payload,availableStops.places):reply;
-        if(checkPlaceReply&&forward)await forward(spoken);
+        if(vision)return parseObservation(reply,payload,model);
+        let spoken=reply;
+        if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places);
+        else if(reviewBeforeSpeech||!onDelta)spoken=reviewSpokenObservation(reply,payload);
+        if(reviewBeforeSpeech&&forward)await forward(spoken);
         remember();
         return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model,truncated:choice.finish_reason==='length'};
       }finally{if(claim)activeTurns.delete(claim);}

@@ -1,0 +1,225 @@
+import {SEOUL_PLACES} from './public/seoul-places.mjs';
+import {WEATHER_CODES,weatherFresh,weatherSummary} from './public/weather-core.mjs';
+
+// These are requests for a concrete observation, not topic keywords. An offer
+// to go somewhere, a story about the weather, and a question about how a camera
+// works all belong in the ordinary conversation.
+const requests={
+ route:[
+  /\b(?:which way (?:do|should) (?:we|i) turn|(?:should (?:we|i)|do (?:we|i)|shall we) turn (?:left|right)|what(?:'s| is) (?:our|my|the) next turn|how (?:do (?:we|i)|can (?:we|i)) get to .{1,60} from here)\b/u,
+  /(?:下(?:个|一个|一個)|前面(?:那个|的)?|这个|這個)(?:路口|街口).{0,12}(?:怎么走|怎麼走|往哪|哪边|左转|右转|左拐|右拐)|(?:我|我们|咱们)(?:现在|現在)?(?:该|要|应该)(?:左转|右转|左拐|右拐)|从这里怎么(?:骑|走|去|到)/u,
+  /(?:다음|이|저|앞)\s*(?:사거리|교차로|갈림길|모퉁이).{0,20}(?:어디로|어느\s*쪽|좌회전|우회전|왼쪽|오른쪽)|(?:여기서|지금)\s*(?:좌회전|우회전|왼쪽|오른쪽).{0,12}(?:할까|가야|가면|돌아)/u
+ ],
+ road:[
+  /\b(?:is (?:this|the) (?:road|crossing|intersection|bike lane|street|path)(?: ahead)? (?:clear|safe|blocked|closed|icy|slippery)|(?:is it safe|can i safely) to (?:cross|turn) (?:now|here)|is there (?:traffic|ice) (?:ahead|here))\b/u,
+  /(?:前面|这里|这段|这个|現在|现在).{0,8}(?:路|路口|过街|过马路).{0,10}(?:安全吗|有冰吗|结冰了吗|堵吗|能过吗|封了吗)/u,
+  /(?:여기|지금|앞|이)\s*.{0,8}(?:길|도로|횡단보도).{0,10}(?:안전해|건너도|막혔|얼었|미끄러워)/u
+ ],
+ hours:[
+  /\b(?:is (?:it|that place|the place) open|(?:when|what time) do they (?:open|close)|what(?:'s| are) (?:its|their) (?:business|opening) hours)\b/u,
+  /\b(?:is|are) .{1,60}\b(?:open (?:now|right now|today|yet|still)|still open|closed (?:now|today)|(?:cafe|café|shop|store|bakery|restaurant|it|that place) open)\b|\b(?:what (?:are|time)|when (?:does|do|will)).{1,65}\b(?:opening hours|business hours|open|close)\b/u,
+  /(?:现在|今天|这家|那家|这店|那里|他们|它|咖啡馆|咖啡店|面包店).{0,32}(?:营业吗|在营业|打烊了吗|开门吗|开门了吗)|(?:几点|什么时候)(?:开门|关门|打烊)|营业时间(?:是|到|多少|呢|[?？]|$)/u,
+  /(?:지금|오늘|거기|카페|가게|빵집|식당).{0,26}(?:영업\s*(?:중|해|하나)|문\s*(?:열었|닫았)|열려\s*있)|(?:몇\s*시|언제).{0,16}(?:문\s*)?(?:열어|닫아|마감|오픈)|영업\s*시간.{0,8}(?:어떻게|언제|알아|몇)/u
+ ],
+ menu:[
+  /\b(?:what(?:'s| is) (?:their|its) (?:signature|specialty|speciality) (?:dish|drink)|what (?:is|does) .{1,45}(?:known for serving|have on (?:the|its) menu))\b/u,
+  /\b(?:what(?:'s| is) on (?:the|their|its) menu|what (?:does .{1,50}|do they) (?:serve|sell|have on (?:the|its) menu)|(?:does (?:this|that|the) (?:cafe|café|bakery|restaurant|shop)|do they) (?:serve|sell|have) )/u,
+  /(?:这家|那家|这间|那间|他们家|店里|菜单上).{0,28}(?:卖什么|有什么(?:吃|喝|菜|甜点|招牌)|有(?:没有|什么)|卖.{1,12}吗|招牌是什么)|(?:它|这家店|那家店|这里|那里)(?:的)?菜单(?:是|有|上|呢|[?？])/u,
+  /(?:거기|여기|이\s*집|이\s*카페|그\s*카페|빵집|식당).{0,24}(?:뭐\s*팔|뭘\s*팔|무엇을\s*팔|메뉴.{0,7}(?:뭐|어때)|.{1,10}\s*팔아)|(?:대표|시그니처)\s*메뉴.{0,8}(?:뭐|무엇)/u
+ ],
+ rating:[
+  /\b(?:what(?:'s| is) (?:its|their) (?:star |review )?rating|what(?:'s| is) .{1,50}'s (?:star |review )?rating)\b/u,
+  /\b(?:what(?:'s| is) (?:the |its |their )?(?:star |review |google )?rating (?:of |for |at |there|on |now|today)|how (?:many stars (?:does .{1,40} have|did .{1,40} get)|is .{1,40} rated)|is (?:this |that |the ).{1,35}well[- ]rated)\b/u,
+  /(?:这家|那家|这店|那店|咖啡馆|面包店|餐厅|店铺).{0,25}(?:评分多少|评分(?:是)?几分|评分(?:是)?多少|几颗星|评分怎么样|评价怎么样)|(?:评分|打分)(?:是)?多少/u,
+  /(?:평점|별점)(?:이|은|은요)?\s*(?:몇|얼마|어때|어떻게)/u
+ ],
+ price:[
+  /\b(?:how much (?:is|are) (?:its|their) (?:coffee|latte|cake|drinks?|pastries)|what are (?:its|their) prices)\b/u,
+  /\b(?:how much (?:is|are) .{1,45} (?:at |there\b)|how much (?:does .{1,40} (?:cost (?:there|at )|charge for)|do they charge for)|what(?:'s| is) (?:the |their )?price (?:there|at |of .{1,35} at ))/u,
+  /(?:这家|那家|这店|那店|他们家|咖啡馆|面包店|餐厅|店里).{0,30}(?:多少钱|多少韩元|价格(?:是|为|多少)|人均多少)/u,
+  /(?:여기|거기|카페|빵집|식당|가게).{0,30}(?:얼마(?:야|예요|죠|지)|몇\s*원|가격(?:이|은)?\s*(?:어때|얼마))/u
+ ],
+ hearing:[
+  /\b(?:what (?:can|do|did) you hear|(?:can|do|did) you hear (?:that|the|any|a |music|birds|bells|anything)|what(?:'s| is| was) that (?:noise|sound)|what (?:noise|sound)s? (?:can|do|did) you hear)\b/u,
+  /(?:你|刚才|现在).{0,8}(?:听见|听到).{0,22}(?:什么|了吗|了没|吗|没有)|(?:刚才|这个|那是|这是什么).{0,6}(?:什么声音|声音[?？])/u,
+  /(?:지금|방금|무슨|어떤|뭐|종|새|음악|소리).{0,18}(?:들려|들렸|들리니|들리는\s*거)|(?:무슨|어떤)\s*소리(?:야|지|였어)/u
+ ],
+ smell:[
+  /\b(?:what (?:can|do|did) you smell|(?:can|do|did) you smell (?:that|any|the|bread|coffee)|what(?:'s| is) that smell)\b/u,
+  /(?:你|现在|刚刚).{0,8}闻(?:到|见).{0,18}(?:吗|什么|没有)|这是什么(?:味道|气味)/u,
+  /(?:무슨|어떤)\s*(?:냄새|향).{0,8}(?:나|맡)|(?:너도|지금|빵|커피).{0,8}냄새.{0,6}(?:맡|나[?？]|나니|나지)/u
+ ],
+ sight:[
+  /\b(?:what (?:can|do|did) you see|(?:can|do|did) you see (?:this|that|the|anything|any |a |my )|what(?:'s| is) (?:in front of (?:us|me)|in (?:the|this) (?:camera|frame|picture|photo))|what (?:colou?r|shape) is (?:this|that|the|my) |what does (?:this|that|the) (?:sign|menu board|notice|label) say|what are we (?:riding past|looking at))\b/u,
+  /(?:你.{0,5})?(?:看见|看到|看得见|看得到).{0,18}(?:什么|吗|了吗|没有)|(?:镜头|相机|画面|照片|屏幕)里.{0,12}(?:有什么|是什么|有啥|看到了啥)|(?:前面|眼前|那边|那辆|这辆|那台|这台|这块牌子).{0,12}(?:是什么|有什么|什么色|什么颜色|写了什么)/u,
+  /(?:지금|화면에|카메라에|앞에|저기|뭐가|뭐|무엇이|어떤\s*게).{0,12}(?:보여|보이니|보이나|보이지)|(?:저|이|그)\s*(?:차|자동차|간판|표지판).{0,12}(?:무슨\s*색|어떤\s*색|뭐라고\s*쓰)/u
+ ],
+ weather:[
+  /\b(?:(?:what(?:'s| is) (?:the )?(?:weather|temperature|forecast)(?: like)?|how(?:'s| is) (?:the )?weather|is it (?:raining|snowing|sunny|windy|foggy|cold|hot|cloudy))(?: outside| here| today| now| right now| at the moment| for (?:this|our) ride)*[?.! ]*$|will it (?:rain|snow) (?:soon|here|today|this (?:morning|afternoon|evening)|on (?:our|this) ride)\b)/u,
+  /(?:现在|今天|这里|附近|当地|外面|待会儿?|一会儿?).{0,12}(?:天气|气温|温度).{0,8}(?:怎样|怎么样|如何|多少|好吗|呢|[?？]|$)|(?:天气|气温)(?:怎么样|如何|多少度|好吗)|(?:现在|今天|这里|附近|外面|等下|待会儿?).{0,10}(?:会下雨|在下雨|下雨了|下雨|下雪|刮风)(?:吗|没|了没|[?？])|现在多少度/u,
+  /(?:지금|오늘|여기|현재|밖에|근처|이따).{0,14}(?:(?:날씨|기온)(?:가|이|는|은)?\s*(?:어때|어떤가|어떻니|알려\s*줘|[?]|$)|몇\s*도(?:야|지|예요)?|(?:비|눈)(?:가|이)?\s*(?:와|오니|올까)(?:요)?[?.! ]*$)|날씨(?:가|는)?\s*(?:어때|어떤가|어떻니)/u
+ ],
+ wind:[
+  /\b(?:how (?:strong|fast) is the wind|what(?:'s| is) the wind speed|how windy is it|which (?:way|direction) is the wind (?:coming|blowing)|is it windy (?:here|now|today))\b/u,
+  /(?:现在|这里|附近|今天).{0,6}(?:风(?:有多大|速(?:是)?多少|向如何|从哪.{0,2}吹)|刮什么风)|风速(?:有|是)?多少/u,
+  /(?:지금|오늘|여기).{0,8}(?:풍속|풍향|바람(?:은|이)?\s*(?:얼마나|어느\s*쪽))|풍속(?:은|이)?\s*(?:얼마|몇)/u
+ ],
+ forecast:[
+  /\b(?:how(?:'s| is)|what(?:'s| is)) (?:the )?weather(?: like)? (?:tomorrow|tonight|later|next week|at \d+)\b/u,
+  /\b(?:will it (?:rain|snow)|(?:what(?:'s| is) (?:the )?(?:weather )?forecast|what will the weather be like)(?: (?:tomorrow|later|soon|at |for |this |in |next ))|(?:what(?:'s| is) (?:the )?forecast)[?.! ]*$|is (?:rain|snow) (?:expected|forecast))\b/u,
+  /(?:明天|后天|稍后|稍晚|等下|待会儿?|接下来|未来|今晚|下午|早上|\d+点).{0,22}(?:天气|下雨|下雪|预报)|天气预报(?:怎么样|呢|是什么|[?？]|$)/u,
+  /(?:내일|모레|이따|곧|다음\s*주|오후|\d+\s*시).{0,20}(?:날씨.{0,8}(?:어때|어떨|알려|[?])|비(?:가)?\s*(?:와|올까|올지)|눈(?:이)?\s*(?:와|올까|올지))|(?:날씨\s*)?예보(?:가|는)?\s*(?:어때|어떤|알려)/u
+ ],
+ location:[
+  /^(?:so[, ]+)?(?:where (?:am i|are we)(?: (?:right )?now)?|what (?:street|road|area|neighbou?rhood) (?:am i|are we) (?:on|in))\s*[?.!]*$/u,
+  /(?:我们|咱们|我)(?:现在|目前)?(?:在哪(?:里|儿)?|的位置是哪里|在(?:哪条路|什么街|什么地方))(?:啊|呀|呢|[?？。]|$)/u,
+  /(?:지금\s*)?(?:우리|나)\s*(?:지금\s*)?(?:어디야|어디에?\s*있(?:어|지|니)|무슨\s*(?:길|도로)에\s*있)/u
+ ],
+ speed:[
+  /\b(?:how fast (?:am i|are we) (?:going|riding|cycling)|what(?:'s| is) (?:my|our) (?:current )?speed)\b/u,
+  /(?:我|我们|咱们)?现在(?:的)?(?:骑行)?(?:时速|车速|速度)(?:是|有)?多少|(?:我|我们)现在骑得(?:有)?多快/u,
+  /(?:지금|현재|우리)\s*(?:주행\s*)?속도(?:가|는)?\s*(?:몇|얼마)|지금\s*얼마나\s*빨리\s*(?:달리|가고)/u
+ ],
+ distance:[
+  /\b(?:how far (?:is|are) |how close is |how many (?:meters|metres|kilometers|kilometres) (?:to|away|is it to) )/u,
+  /(?:离|距).{0,38}(?:多远|多少米|几公里)|(?:还有多远|还要骑多远)/u,
+  /(?:까지|에서|거기).{0,24}(?:얼마나\s*멀|몇\s*(?:미터|킬로)|거리가\s*얼마|얼마나\s*남)/u
+ ],
+ memory:[
+  /\b(?:what|where|when|who|which|did (?:we|i)|do you remember|can you remember)\b.{0,85}\b(?:last (?:time|ride)|(?:our|my|the) (?:previous|last) ride|on (?:our|my) (?:previous|last) trip)\b/u,
+  /(?:上次|上回|前一次).{0,28}(?:去哪|去的哪|去了哪|在哪|做了什么|吃(?:了)?什么|喝(?:了)?什么|聊(?:了)?什么|看到(?:了)?什么|还记得|记得吗)|(?:记得|记不记得).{0,10}(?:上次|上回|上一次)/u,
+  /(?:지난번|지난\s*(?:라이딩|번|주행)|저번).{0,36}(?:기억(?:해|나)|어디|뭐\s*했|뭘\s*(?:먹|봤|했)|무슨\s*얘기)/u
+ ]
+};
+
+const copy={
+ en:{
+  route:'I don’t have turn-by-turn directions here. Check your navigation when you’re stopped.',
+  road:'I can’t check the road ahead or tell when it’s safe to cross.',
+  hours:'I don’t have verified opening hours for that place.',
+  menu:'I don’t have a current menu for that place.',
+  price:'I don’t have current prices for that place.',rating:'I don’t have a verified rating for that place.',
+  hearing:'Your words reach me as text. I can’t hear the sounds around you.',
+  smell:'I can’t smell what’s around us.',
+  sight:'I don’t have a camera frame for this moment. What caught your eye?',
+  weather:'I don’t have a current local weather report.',
+  forecast:'I don’t have a forecast for that time.',wind:'I don’t have that wind measurement.',
+  estimate:s=>'The estimate for this area is '+s.replace(' · ',', about ')+'.',
+  windEstimate:n=>'The estimated wind speed in this area is about '+n+' km/h.',
+  location:'I don’t have a reliable location to name this spot.',
+  speed:'I don’t have a current speed reading.',speedEstimate:n=>'GPS reports about '+n+' km/h.',
+  distance:'I don’t have a verified distance to that place.',
+  memory:'I don’t have a record that tells me that about our last ride.',
+  earlier:s=>'Earlier in this chat, you said “'+s+'”',
+  saved:s=>'A rider on this device said “'+s+'” I can’t tell which ride it was.',
+  position:(name,d)=>'GPS puts us about '+d+' m from '+name+' in a straight line.',
+  listing:(name,d)=>'The map lists '+name+(Number.isFinite(d)?', about '+d+' m away in a straight line':'')+'.'
+ },
+ ko:{
+  route:'여기서는 어느 쪽으로 돌아야 할지 확인할 수 없어. 멈췄을 때 길 안내를 확인해 줘.',
+  road:'앞길 상황이나 지금 건너도 안전한지는 내가 확인할 수 없어.',
+  hours:'그곳의 영업시간은 확인할 수 없어.',menu:'그곳의 현재 메뉴는 확인할 수 없어.',
+  price:'그곳의 현재 가격은 확인할 수 없어.',rating:'그곳의 평점은 확인할 수 없어.',
+  hearing:'네 말은 글자로 전달돼. 주변 소리까지 들리지는 않아.',smell:'주변 냄새는 내가 맡을 수 없어.',
+  sight:'지금 들어온 카메라 화면이 없어. 뭐가 눈에 띄었어?',
+  weather:'지금 이 주변의 날씨 정보는 들어와 있지 않아.',location:'여기가 어디인지 짚을 만한 위치 정보가 없어.',
+  speed:'지금 속도 정보가 없어.',speedEstimate:n=>'GPS 기준으로 시속 약 '+n+'km야.',
+  forecast:'그 시간대의 예보는 확인할 수 없어.',wind:'그 바람 정보는 확인할 수 없어.',
+  estimate:s=>'이 지역의 추정 날씨는 '+s.replace(' · ',', 기온은 약 ')+'야.',windEstimate:n=>'이 지역의 추정 풍속은 시속 약 '+n+'km야.',
+  distance:'그곳까지 얼마나 먼지 확인할 만한 정보가 없어.',memory:'지난 라이딩에 대해 그걸 확인할 수 있는 기록이 없어.',
+  earlier:s=>'이 대화에서 아까 네가 “'+s+'”라고 했어.',saved:s=>'이 기기의 이전 대화에 “'+s+'”라는 말이 남아 있어. 어느 라이딩 때인지는 알 수 없어.',
+  position:(name,d)=>'GPS 기준으로 '+name+'까지 직선거리 약 '+d+'m야.',
+  listing:(name,d)=>'지도에 '+name+'이라는 곳이 있어.'+(Number.isFinite(d)?' 직선거리로 약 '+d+'m야.':'')
+ },
+ zh:{
+  route:'我没有这个路口的转向信息。停稳后再看导航吧。',road:'我确认不了前方路况，也判断不了现在能不能安全通过。',
+  hours:'我没有这家店当前的营业时间。',menu:'我没有这家店现在的菜单。',
+  price:'我没有这家店现在的价格信息。',rating:'我没有这家店经过核实的评分。',
+  hearing:'我收到的是你说的话转成的文字，听不到周围的声音。',smell:'我闻不到周围的气味。',
+  sight:'我这会儿没收到摄像头画面。你看到什么了？',weather:'我没有这里最新的天气资料。',
+  forecast:'我没有那个时段的天气预报。',wind:'我没有这项风况数据。',
+  estimate:s=>'这片区域的天气估计是'+s.replace(' · ','，气温约 ')+'。',windEstimate:n=>'这片区域的估计风速约为每小时 '+n+' 公里。',
+  location:'我没有能确认当前位置的定位信息。',distance:'我没有查到去那个地方的距离。',memory:'我手里的记录确认不了上次骑行的这件事。',
+  speed:'我没有现在的骑行速度读数。',speedEstimate:n=>'定位显示我们的速度约为每小时 '+n+' 公里。',
+  earlier:s=>'你刚才在这段对话里说过：“'+s+'”',saved:s=>'这台设备以前留下过一句：“'+s+'” 我不能确定是哪次骑行。',
+  position:(name,d)=>'定位显示我们离「'+name+'」直线大约 '+d+' 米。',
+  listing:(name,d)=>'地图上有「'+name+'」'+(Number.isFinite(d)?'，直线距离大约 '+d+' 米':'')+'。'
+ }
+};
+
+function normalized(text){return text.normalize('NFKC').replace(/[’‘]/gu,"'").replace(/\s+/gu,' ').trim().toLowerCase();}
+const fiction=/\b(?:make (?:it|something) up|make up (?:a|an)|tell (?:me|us) (?:a|an) .{0,15}story|tell me a story|write (?:a|an|me a) (?:\w+ )?(?:poem|story)|in (?:a|my|our|the) (?:story|dream|novel)|give .{1,55} (?:a|an) (?:\w+ )?nickname|what would you (?:call|name)|compare .{1,50} to .{1,45} in a (?:poem|story)|as a metaphor)\b|(?:编|写|讲|讲讲|创作)(?:一个|个|一段|首|一首)?.{0,8}(?:故事|诗|童话)|(?:在|当作|当成).{0,8}(?:故事|小说|童话)里|(?:取|起)(?:一个|个)?.{0,8}(?:外号|绰号|昵称)|(?:打个|用个)比方|把.{1,24}比作|(?:동화|이야기|시)(?:를|을)?\s*(?:써|지어|만들)|소설\s*속|별명(?:을)?\s*(?:붙여|지어|만들)|비유(?:해|하자면)/u;
+const imagining=/\b(?:imagine|pretend)\b|想象|假装|상상(?:해|하면|하자)|(?:如果|要是|만약).{0,25}(?:树|云|바람|구름|나무).{0,10}(?:说话|会唱歌|말을?\s*(?:한|할))/u;
+export function isFictionalRideRequest(value){
+ if(typeof value!=='string')return false;
+ const text=normalized(value);
+ if(fiction.test(text))return true;
+ const actualDirections=[...requests.route,...requests.road].some(pattern=>pattern.test(text));
+ return !actualDirections&&imagining.test(text);
+}
+const general=/\b(?:in general|usually|do you see (?:the point|what i mean)|can you see (?:the point|why|what i mean|that i|the difference|the irony))\b|一般来说|通常|일반적으로|보통은/u;
+const quoting=/\b(?:translate|how do you say|what did i (?:say|tell you)|i (?:told|just told|just said) you)\b|怎么翻译|翻译一下|我刚才说的|我刚告诉你的|번역|아까\s*내가\s*(?:말한|한\s*말)/u;
+const riderReport=/\b(?:i|we) (?:went|saw|visited|ate|had|heard|stopped|told|rode)\b|(?:上次|上回).{0,10}(?:我|我们|咱们)|(?:我们|我).{0,12}(?:去了|看到|见到|吃了|骑到|聊了)|(?:지난번|저번|지난\s*라이딩).{0,28}(?:갔어|먹었어|봤어|들렀어|탔어)/u;
+const pastRide=/\b(?:last (?:ride|time)|previous ride)\b|上次|上回|지난번|저번|지난\s*(?:번|라이딩)/u;
+function memoryReply(payload,c){
+ const question=payload.messages.at(-1).content;
+ const categories=[/where|哪|어디/iu,/eat|ate|drink|먹|吃|喝/iu,/see|saw|봤|보았|看到|看见/iu];
+ const specific=categories.findIndex(test=>test.test(question));
+ const evidence=[/\b(?:went|visited|stopped|rode) (?:at |to |in |by )?\S|去了|去过|骑到|에\s*(?:갔|들렀)/iu,/\b(?:ate|drank|ordered)\b|吃了|喝了|먹었|마셨/iu,/\bsaw\b|看到|看见|봤어|보았/iu];
+ const openQuestion=/what (?:do you remember|happened|did we do)|(?:做了什么|还记得.{0,8}(?:什么|哪些))|뭐\s*했|무슨\s*일/iu.test(question);
+ const matches=text=>text?.length<=220&&!/[?？]/u.test(text)&&(evidence[specific]?evidence[specific].test(text):openQuestion);
+ const prior=payload.messages.slice(0,-1).filter(m=>m.role==='user').findLast(m=>pastRide.test(normalized(m.content))&&riderReport.test(normalized(m.content))&&matches(m.content));
+ if(prior)return c.earlier(prior.content);
+ const saved=payload.deviceMemory?.exchanges?.findLast(e=>matches(e.user));
+ return saved?c.saved(saved.user):c.memory;
+}
+
+function weatherReply(kind,text,language,weather,now,c){
+ const fresh=weatherFresh(weather,now)&&WEATHER_CODES.has(weather.code)&&Number.isFinite(weather.temperatureC);
+ if(!fresh)return kind==='weather'?c.weather:c[kind];
+ if(kind==='wind'){
+  if(/direction|which way|风向|从哪|什么风|풍향|어느\s*쪽/u.test(text)||!Number.isFinite(weather.windKmh))return c.wind;
+  return c.windEstimate(Math.round(weather.windKmh));
+ }
+ if(kind==='forecast'){
+  const specificTime=/\b(?:tomorrow|tonight|morning|afternoon|evening|next week|at \d+)\b|明天|后天|今晚|下午|早上|点钟|\d+\s*点|내일|모레|다음\s*주|오후|\d+\s*시/u;
+  const hours=weather.nextHours?.filter(h=>h.at>now&&h.at<=now+2*3600000&&WEATHER_CODES.has(h.code));
+  return !hours?.length||specificTime.test(text)?c.forecast:null;
+ }
+ return c.estimate(weatherSummary(weather,language));
+}
+
+// Call before opening any text or audio stream. A string is a complete reply.
+// Null leaves creative chat and genuinely observable image/weather requests
+// on their regular service paths. Candidates and weather must be server-resolved.
+export function groundedRideFactReply(payload,{weather,places=[],now=Date.now()}={}){
+ const raw=payload.messages?.at(-1)?.content;
+ if(!raw||payload.event)return null;
+ const text=normalized(raw),c=copy[payload.language]||copy.en;
+ if(isFictionalRideRequest(text)||general.test(text)||quoting.test(text))return null;
+ if(requests.memory.some(pattern=>pattern.test(text)))return memoryReply(payload,c);
+ const kind=Object.keys(requests).find(key=>key!=='memory'&&requests[key].some(pattern=>pattern.test(text)));
+ if(!kind)return null;
+ if(['sight','hearing','smell'].includes(kind)&&
+   (/^(?:我|我们)(?:刚才|刚刚|现在)?(?:看到|听到|闻到).{1,60}(?:都|就|所以).{1,60}[。！!.]?$/u.test(text)||
+    /(?:들려서|보여서).{0,26}(?:멈췄어|했어|같아|좋아)[.! ]*$/u.test(text)))return null;
+ if(payload.image&&(kind==='sight'||kind==='menu'&&/in (?:this|the) (?:photo|image|picture)|menu board|照片上|图中|사진\s*속|메뉴판에/u.test(text)))return null;
+ if(kind==='weather'||kind==='forecast'||kind==='wind'){
+  const detail=['forecast','wind'].find(key=>requests[key].some(pattern=>pattern.test(text)));
+  return weatherReply(detail||kind,text,payload.language,weather,now,c);
+ }
+ if(kind==='location'){
+  const loc=payload.location,place=SEOUL_PLACES.find(p=>p.id===loc?.placeId);
+  return place&&Number.isFinite(loc.distanceMeters)?c.position(place.name[payload.language],loc.distanceMeters):c.location;
+ }
+ if(kind==='speed')return Number.isFinite(payload.location?.speedKmh)?c.speedEstimate(payload.location.speedKmh):c.speed;
+ if(['hours','menu','price','rating','distance'].includes(kind)){
+  const place=places?.find(p=>[p.name,...Object.values(p.names||{})].some(n=>typeof n==='string'&&n.trim()&&text.includes(normalized(n))));
+  if(kind==='distance'&&!place&&/\b(?:earth|moon|sun|mars|marathon|light[- ]year|kilometre|kilometer)\b|地球|月球|太阳|马拉松|지구|달까지|마라톤/u.test(text))return null;
+  if(place&&(kind!=='distance'||Number.isFinite(place.distance))){
+   const line=c.listing(place.names?.[payload.language]||place.name,place.distance);
+   return kind==='distance'?line:line+' '+c[kind];
+  }
+ }
+ return c[kind];
+}

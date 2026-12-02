@@ -106,8 +106,27 @@ test('Popo keeps recent dialogue and can move beyond the last joke on ordinary a
   for(const voice of [false,true]){
    await service.reply({soul:'bori',language,voice,messages});
    assert.deepEqual(sent.messages.slice(1),messages);
-   assert.match(sent.messages[0].content,/Retire a joke, craving or invitation/);
+   assert.ok(sent.messages[0].content.includes({en:'a fresh thought',ko:'이번 말에 어울리는 생각',zh:'新想法'}[language]));
    assert.doesNotMatch(sent.messages[0].content,/My little paws/);
+  }
+ }
+});
+test('all three companions keep ordinary questions separate from place pitches and firsthand claims',async()=>{
+ const place={id:'map-cafe',name:'Spoke Cafe',kind:'cafe',distance:110};
+ const context={nearbyId:'00000000-0000-0000-0000-000000000002',invitedPlaceId:place.id,riderDestination:'Seoul Forest'};
+ let prompt;
+ const service=createChatService({env,getNearby:()=>({places:[place]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return success();}});
+ for(const soul of ['lumi','mori','bori']){
+  for(const [language,text,grounded,onTopic] of [
+   ['en',"Let’s skip cafés today and stay on the way to Seoul Forest. What should I listen for on this quiet stretch?",'their report','declined idea is settled'],
+   ['en','Give the seventh lamppost a nickname. You choose the nickname.','their report','declined idea is settled'],
+   ['ko','파란 종이 기억나서 기분이 좋아.','네가 직접 보거나 들은','그 질문에 바로 답해'],
+   ['zh','把我的车铃声比作什么好？','别说成你亲眼看到','直接答那个问题']
+  ])for(const voice of [false,true]){
+   await service.reply({soul,language,voice,context,messages:[{role:'user',content:text}]});
+   assert.ok(prompt.includes(grounded));
+   assert.ok(prompt.includes(onTopic));
+   assert.doesNotMatch(prompt,/Spoke Cafe|SERVER-VERIFIED NEARBY PLACES|Without a verified candidate|place you would enjoy|Last verified invitation/);
   }
  }
 });
@@ -202,7 +221,12 @@ test('short spoken disclosures keep their own character and history, while quest
   assert.deepEqual(sent.messages.slice(1),messages);
  }
  const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
- for(const [content,extra] of [['好开心，今天的天气预报呢',{}],['我有点烦，帮我看看路线',{}],['我有点烦，别说话',{}],['我有点担心会有来车',{}],['我好开心', {image}]]){
+ sent=null;
+ const missingWeather=await service.reply({soul:'lumi',language:'zh',voice:true,messages:[{role:'user',content:'好开心，今天的天气预报呢'}]});
+ assert.equal(sent,null);
+ assert.equal(missingWeather.model,'ride-facts');
+ assert.match(missingWeather.reply,/没有.*天气预报/);
+ for(const [content,extra] of [['我有点烦，帮我看看路线',{}],['我有点烦，别说话',{}],['我有点担心会有来车',{}],['我好开心', {image}]]){
   await service.reply({soul:'lumi',language:'zh',voice:true,messages:[{role:'user',content}],...extra});
   assert.match(sent.messages[0].content,/When the rider asks a practical question/);
  }

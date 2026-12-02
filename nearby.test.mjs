@@ -7,6 +7,17 @@ import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
 import {createChatService} from './chat-service.mjs';
 import {nearbyTiles,mapPlace,createMapPlaceLookup} from './map-places.mjs';
 import {destinationIntent} from './public/destination-intent.mjs';
+import {asksForNearbyPlace,groundedPlaceReply,unmappedRideIdea} from './grounded-place.mjs';
+
+test('a real request to choose a stop with no map results cannot stream an invented address',async()=>{
+ for(const soul of ['lumi','mori','bori']){
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:()=>{throw Error('Missing map should be handled before generation');}});
+  const messages=[{role:'user',content:'Where should we go?'}],chunks=[];
+  const result=await service.reply({soul,language:'en',voice:true,messages},{onDelta:text=>chunks.push(text)});
+  assert.equal(result.reply,unmappedRideIdea({soul,language:'en',messages}));
+  assert.equal(chunks.join(''),result.reply);
+ }
+});
 const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
 const fixture={elements:[
  {type:'node',id:1,lat:37.545,lon:127.040,tags:{name:'Test Museum','name:ko':'시험 박물관',tourism:'museum'}},
@@ -180,6 +191,26 @@ test('a chat invitation, a pass, and a later request for ideas keep the rider in
  assert.deepEqual(a.c.context().declinedPlaceIds,['node/3']);assert.equal(a.c.context().riderDestination,'我想去首尔森林');
  a.now(time+200000);a.gps({...point,time:time+200000});await a.c.search();a.c.tick();assert.equal(a.spoken.length,0);
 });
+test('a direct trip suppresses suggestions, while naming a goal or skipping one café keeps later invitations open',async t=>{
+ const cafe=rankPlaces(parsePlaces(fixture),point,'bori')[0];
+ const next={...cafe,id:'node/7',name:'Next Bakery',names:{},kind:'bakery'};
+ const cases=[
+  ['I want to go to Seoul Forest.','Let’s skip that café.','Let’s skip cafés today and stay on the way to Seoul Forest.','Where should we go?'],
+  ['서울숲에 가고 싶어.','그 카페에는 들르지 말자.','오늘은 카페에 안 들르고 서울숲으로 쭉 갈래','우리 어디로 갈까?'],
+  ['我想去首尔森林。','这家咖啡馆就不去了。','今天不去咖啡馆，咱们直奔首尔森林。','我们去哪儿？']
+ ];
+ for(const [goal,pass,direct,open] of cases){
+  const a=companion(async()=>Response.json({id:'choice',soul:'bori',places:[cafe,next]}),{autoStart:true,showEntry:false,canSpeak:()=>true});
+  t.after(()=>a.c.destroy());await flush();
+  a.c.riderTurn(goal);assert.equal(a.c.directRide,false);a.c.tick();assert.equal(a.spoken.length,1);
+  a.c.recordConversation({user:goal,reply:'Test Cafe?'});
+  a.c.riderTurn(pass);assert.equal(a.c.directRide,false);assert.deepEqual(a.c.context().declinedPlaceIds,[cafe.id]);
+  a.now(time+190000);a.gps({...point,time:time+190000});await a.c.search();
+  a.c.riderTurn(direct);assert.equal(a.c.context().directRide,true);a.c.tick();assert.equal(a.spoken.length,1);
+  assert.equal(destinationIntent(direct),'focus');
+  a.c.riderTurn(open);a.c.tick();assert.equal(a.spoken.length,2);assert.match(a.spoken[1],/Next Bakery/);
+ }
+});
 test('text and voice receive a free in-character pick from verified candidates even with an existing goal',async()=>{
  let prompt;const id='00000000-0000-0000-0000-000000000002';
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[{id:'known',name:'Test Cafe',kind:'cafe'},{id:'skipped',name:'Declined Cafe',kind:'cafe'}]}),fetchImpl:async(_,options)=>{prompt=JSON.parse(options.body).messages[0].content;return Response.json({choices:[{message:{content:'Test Cafe would be my pick.'}}]});}});
@@ -193,6 +224,46 @@ test('a mapped invitation is checked before any generated sensory claim reaches 
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places:[place]}),fetchImpl:async()=>Response.json({choices:[{message:{content:'我刚路过 Test Cafe 时闻到了他们家的拿铁。我们去那里吧。'}}]})});
  const result=await service.reply({soul:'bori',language:'zh',voice:true,context:{nearbyId:'00000000-0000-0000-0000-000000000002',riderDestination:'首尔森林'},messages:[{role:'user',content:'我们去哪里？'}]},{onDelta:part=>frames.push(part)});
  assert.match(result.reply,/Test Cafe/);assert.match(result.reply,/要不要/);assert.doesNotMatch(result.reply,/闻到|拿铁/);assert.equal(frames.join(''),result.reply);
+});
+test('verified picks can keep a simple invitation, but never pass extra venues, hours or ratings to any character',()=>{
+ const places=[
+  {name:'First Map Entry',distance:30},
+  {name:'Second Map Entry',names:{ko:'두 번째 장소',zh:'第二个地点'},distance:125}
+ ];
+ for(const soul of ['lumi','mori','bori'])for(const [language,name,extra] of [
+  ['en','Second Map Entry','Or try Moonlight Castle: it has five stars and a peach pie until 22:00.'],
+  ['ko','두 번째 장소','달빛성도 가자. 거기 평점 5점이고 밤 10시까지 복숭아 파이를 팔아.'],
+  ['zh','第二个地点','还有月光城堡也不错，评分五星，蜜桃派卖到晚上十点。']
+ ]){
+  const messages=[{role:'user',content:'Where should we go?'}];
+  const payload={soul,language,messages,riderDestination:'Seoul Forest'};
+  const known={en:'How about '+name+'?',ko:name+' 어때?',zh:'要不要去「'+name+'」看看？'}[language];
+  assert.equal(groundedPlaceReply(known,payload,places),known);
+  for(const reply of [known+' '+extra,extra]){
+   const safe=groundedPlaceReply(reply,payload,places);
+   assert.ok(safe.includes(reply.startsWith(known)?name:places[0].name));
+   assert.doesNotMatch(safe,/Moonlight|Castle|22:00|peach pie|달빛성|평점|복숭아|月光城堡|评分|蜜桃/iu);
+  }
+ }
+});
+test('nearby place requests distinguish an invitation from ordinary conversation and unsupported venue details',()=>{
+ for(const ask of ['Is there a cafe nearby?','Any parks around here?','附近有什么咖啡店？','哪里有附近的公园？','근처에 카페 있어?','이 주변에 공원 추천해 줘.'])assert.ok(asksForNearbyPlace(ask),ask);
+ for(const other of ['I like the cafe nearby.','Is the nearby cafe open?','附近有个咖啡店，我刚路过。','附近那家咖啡店几点关门？','근처에 카페가 있어서 좋아.','근처 카페 영업시간 알아?'])assert.equal(asksForNearbyPlace(other),false,other);
+});
+test('open choices without a verified place rotate character wishes without promoting unverified names from history',()=>{
+ for(const language of ['en','ko','zh'])for(const soul of ['lumi','mori','bori']){
+  const messages=[{role:'assistant',content:'Unverified Rose Pavilion'},{role:'user',content:'Your pick?'}];
+  const ideas=[];
+  for(let i=0;i<4;i++){
+   const idea=unmappedRideIdea({soul,language,messages});
+   assert.match(idea,{en:/don't have|haven't found|can't name/,ko:/아직|못 찾았/,zh:/还没|还说不出/}[language]);
+   assert.doesNotMatch(idea,/Rose Pavilion/);
+   ideas.push(idea);
+   messages.push({role:'assistant',content:idea},{role:'user',content:'Another idea?'});
+  }
+  assert.equal(new Set(ideas.slice(0,3)).size,3);
+  assert.equal(ideas[3],ideas[0]);
+ }
 });
 test('route cancellation ignores late responses and clearing does not draw a fake line',async t=>{
  let finish;const a=companion(async url=>url.endsWith('/route')?new Promise(r=>finish=r):Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();const job=a.c.plan('node/3');a.c.reset();finish(Response.json(parseRoute(routeFixture(),point,{lat:37.547,lon:127.042})));await job;assert.equal(a.c.route,null);
