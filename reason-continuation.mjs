@@ -1,4 +1,4 @@
-import {firstReasonDetail,keepsStatedReason,requiresReasonEdit} from './followup-reason.mjs';
+import {continuesChanceEncounter,firstCreativeDevice,firstReasonDetail,requiresReasonEdit} from './followup-reason.mjs';
 
 const languages={en:'English',ko:'Korean',zh:'Simplified Chinese'};
 const voices={
@@ -94,7 +94,13 @@ const needsGrounding=plan=>plan?.kind==='choice'&&plan.followupOfReason===true&&
 function usesFirstReasonDetail(line,plan){
  const detail=firstReasonDetail(plan);
  if(!detail)return true;
- if(!keepsStatedReason(detail,line))return false;
+ const sameMotive=continuesChanceEncounter(detail,line);
+ if(sameMotive!==undefined)return sameMotive;
+ // A reader can explain a gesture or a transparent excuse without naming it
+ // twice. Accept its specific function as an anchor as well as its literal words.
+ const device=firstCreativeDevice(plan);
+ if(device?.kind==='gesture'&&/\b(?:without (?:a word|words|saying|spelling)|unspoken (?:answer|hint)|letting (?:you|the reader) (?:guess|fill in))\b|不用(?:开口|明说)|不把.{0,7}说破|不说破|让.{0,5}(?:读者|人|你)自己猜|말 (?:대신|없이)|말로 하지 않아도/iu.test(line))return true;
+ if(device?.kind==='excuse'&&/\b(?:see through (?:the|its|that) excuse|give away (?:its|the) (?:motive|game)|a mind of its own)\b|露(?:出)?(?:了)?(?:点|一点)?马脚|拆穿.{0,5}借口|像.{0,12}找借口|另有打算|핑계.{0,10}들통|속셈.{0,10}들키/iu.test(line))return true;
  const earlier=earlierTerms(plan);
  const stated=[...terms(detail,plan.language)].filter(word=>!earlier.has(word));
  if(!stated.length)return true;

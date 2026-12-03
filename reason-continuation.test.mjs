@@ -73,13 +73,15 @@ for(const t of causalChecks)test(t.language+' second why carries the new judgmen
 test('first why develops a stated preference or the actual wording, including when editing falls back',()=>{
  const examples=[
   {language:'zh',prompt:'把一张特别的纸票夹在书里还是贴到本子上，你选什么？',answer:'我会夹在书里。我喜欢下次翻到那一页，跟它碰个巧。',question:'为什么？',
-   parallel:'因为夹在书里可以防止纸票磨损。',premise:'跟它碰个巧',effect:'没准备好的惊喜',line:'碰个巧就不一样了，我喜欢那一下没准备好的惊喜。',fallback:/特意去找/},
+   parallel:'下次翻到那一页就能快点找到纸票，夹着很省时间。',premise:'跟它碰个巧',effect:'没准备好的惊喜',line:'碰个巧就不一样了，我喜欢那一下没准备好的惊喜。',fallback:/特意去找/},
   {language:'zh',prompt:'副手今天只有一个任务：替我忘带的那双手套写一句请假理由。',answer:'手套请假？它说：“昨晚被风偷走，今早还在路边躲雨，实在没力气来上班了。”——我替它写得挺像那么回事，就差没盖个公章。',question:'为什么要这么写？',
    parallel:'因为手套要是真来了，连车篮都站不稳，更别说替你握把了。',premise:'没力气来上班',effect:'离谱的借口写得一本正经',line:'我用了“来上班”，把一个离谱的借口写得一本正经，这才有那股好笑劲儿。',fallback:/来上班.*假条/},
   {language:'en',prompt:'Would you pin the little drawing up or slip it into a record sleeve?',answer:"I'd slip it into the sleeve. I like finding it again by chance.",question:'Why?',
    parallel:'The sleeve protects the drawing from damage.',premise:'again by chance',effect:'it gets my attention all over again',line:'Finding it by chance means it gets my attention all over again.',fallback:/caught off guard/},
   {language:'ko',prompt:'그림 조각은 벽에 붙일까, 상자 안에 둘까?',answer:'상자에 둘래. 나중에 우연히 다시 보는 게 좋아.',question:'왜?',
-   parallel:'상자가 그림을 잘 보호해 줘.',premise:'우연히 다시',effect:'눈길이 한 번 더 가거든',line:'우연히 마주치면 눈길이 한 번 더 가거든.',fallback:/미리 알잖아/}
+   parallel:'상자가 그림을 잘 보호해 줘.',premise:'우연히 다시',effect:'눈길이 한 번 더 가거든',line:'우연히 마주치면 눈길이 한 번 더 가거든.',fallback:/미리 알잖아/},
+  {language:'en',prompt:'Write a silly sign for an imaginary library.',answer:'“Shh. Even the comma is napping.”',question:'Why did you write it that way?',
+   parallel:'A library should have plenty of books.',premise:'the comma is napping',effect:'makes silence sound like a choice',line:'Napping makes silence sound like a choice. The comma can wake up whenever it likes.',fallback:/land on its own/}
  ];
  for(const {language,prompt,answer,question,parallel,premise,effect,line,fallback} of examples){
   const p=planReasonFollowup({soul:'bori',language,messages:[user(prompt),assistant(answer),user(question)]});
@@ -89,8 +91,38 @@ test('first why develops a stated preference or the actual wording, including wh
   assert.equal(parseStructuredReason({premise,consequence:effect,reply:line},p),line);
   const safe=reasonFallback(p);
   assert.match(safe,fallback);assert.doesNotMatch(safe,/[?？]/u);
+  if(prompt.includes('纸票')){
+   const second=planReasonFollowup({soul:'bori',language,messages:[...p.history,user(question),assistant(safe),user('为什么呢？')]});
+   assert.match(reasonFallback(second),/上回没留意的小地方/u);
+  }
  }
  const plain=planReasonFollowup({soul:'bori',language:'en',messages:[user('Which stitch?'),assistant('The cross stitch.'),user('Why?')]});
  assert.doesNotMatch(reasonFallback(plain),/[?？]|chance|paperwork/u);
  assert.equal(groundedContinuation('It gives me a clear rhythm to follow.',plain),true);
+});
+
+test('a first why about an authored gesture or a character’s excuse explains the device without retelling the scene',()=>{
+ const examples=[
+  ['en','It looks like a colon waiting for the rest of a sentence. How would you finish it?','With a wink.','Why that ending?',
+   'It answers without words and lets the reader in on the joke.',/wink.*without saying a word/],
+  ['zh','替我忘带的那双手套写一句请假理由。','手套说它被一阵风拐跑了，正躲在便利店后巷偷吃关东煮呢——毕竟它也想当个临时队长的配角。','为什么要这么写？',
+   '我想让它嘴上找借口，心里却另有打算，听的人一下就能识破。',/偷吃.*露出一点马脚/],
+  ['zh','想象一下，替忘在家里的雨伞编个请假的借口。','雨伞说它在等通知，其实在被窝里赖床。','为什么这么写？',
+   '我想让它像个赶紧找借口的人，读的人可以先看穿它。',/赖床.*露出一点马脚/],
+  ['en','How would you draw the last panel of the comic?','A tiny shrug.','Why that ending?',
+   'It leaves an unspoken hint for the reader to untangle.',/shrug.*without saying a word/]
+ ];
+ for(const [language,topic,answer,why,spoken,device] of examples){
+  const thread=[user(topic),assistant(answer),user(why)];
+  const p=planReasonFollowup({soul:language==='en'?'lumi':'bori',language,messages:thread});
+  const fallback=reasonFallback(p);
+  assert.match(fallback,device);assert.doesNotMatch(fallback,/[?？]|真的去过|真在便利店/u);
+  assert.equal(groundedContinuation(spoken,p),true);
+  assert.equal(parseStructuredReason({premise:answer,consequence:spoken,reply:spoken},p),spoken);
+  assert.equal(groundedContinuation(language==='en'?'The paper will last much longer.':'这样比较省时间。',p),false);
+  const follow=planReasonFollowup({soul:p.soul,language,messages:[...thread,assistant(fallback),user(language==='en'?'Why?':'为什么？')]});
+  assert.equal(follow.followupOfReason,true);assert.notEqual(reasonFallback(follow),fallback);
+  const unrelated=language==='en'?'Why do bicycle chains rust?':'为什么自行车链条会生锈？';
+  assert.equal(planReasonFollowup({soul:p.soul,language,messages:[...thread.slice(0,2),user(unrelated)]}),null);
+ }
 });

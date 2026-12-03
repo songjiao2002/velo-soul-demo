@@ -134,11 +134,26 @@ export function firstReasonDetail(plan){
   return sentences.findLast(line=>/\bbecause\b|因为|덕분|때문|거든|잖아/iu.test(line))||
     (sentences.length>1&&sentences.slice(1).findLast(line=>/\bi (?:like|love|enjoy)|我(?:很|挺)?喜欢|좋아|마음에 들/iu.test(line)))||'';
 }
-const unexpected=/\b(?:by chance|by accident|unexpected\w*|chance encounter|stumble[ds]? (?:across|upon)|surpris\w*|caught (?:me |off guard)|wasn['’]t looking for|didn['’]t expect)\b|碰个巧|碰巧|凑巧|偶然|意外|不经意|不期而遇|惊喜|没料到|没预料|没想到|没准备|没打算找|우연|뜻밖|깜짝|예상하지|생각지도/iu;
+const unexpected=/\b(?:by chance|by accident|unexpected\w*|chance encounter|stumble[ds]? (?:across|upon)|surpris\w*|caught (?:me |us )?off guard|wasn['’]t looking for|didn['’]t expect)\b|碰个巧|碰巧|凑巧|偶然|意外|不经意|不期而遇|惊喜|没料到|没预料|没想到|没准备|没打算找|우연|뜻밖|깜짝|예상하지|생각지도/iu;
 function chanceEncounter(text){
   return /\b(?:again|next time|another day|rediscover|find it later)\b|下次|下一次|哪天|重逢|重遇|再(?:见|碰|看|遇|翻)|나중에|다음에|다시/iu.test(text)&&unexpected.test(text);
 }
-export function keepsStatedReason(detail,line){return !chanceEncounter(detail)||unexpected.test(line);}
+export function continuesChanceEncounter(detail,line){
+  if(chanceEncounter(detail))return unexpected.test(line);
+}
+// A short authored line need not contain the explanation the rider wants yet.
+// Identify the device from the actual exchange, never from the character bio.
+export function firstCreativeDevice(plan){
+  if(plan?.kind!=='choice'||plan.followupOfReason||!wordingWhy.test(reasonCore(plan.question)))return null;
+  const last=plan.precedingAnswer,task=plan.history.findLast(m=>m.role==='user')?.content||'';
+  const gesture=last.match(/\b(?:wink|nod|shrug|wave|grin|raised eyebrow|head tilt)\b|眨(?:了眨)?眼|点点头|耸肩|挥手|挑眉|윙크|끄덕임|어깨를 으쓱/iu);
+  if(gesture&&/\b(?:line|ending|finish|caption|panel|comic|story|draw|joke)\b|结尾|收尾|最后一格|台词|漫画|故事|画|마무리|마지막|만화|그릴|대사|이야기/iu.test(task))
+    return {kind:'gesture',word:gesture[0]};
+  if(!/\b(?:excuse|sick note|leave note)\b|请假|假条|借口|결근|병가|핑계/iu.test(task)||
+     !/\b(?:write|make up|imagine|invent|pretend)\b|替.{1,30}写|编|假如|想象|써|지어|상상/iu.test(task))return null;
+  const motive=last.match(/\b(?:slack(?:ing)? off|sleep(?:ing)? in|sneak(?:ing)? (?:off|away)|play(?:ing)? hooky|skip(?:ping)? work)\b|偷吃|偷懒|摸鱼|睡懒觉|赖床|开小差|땡땡이|늦잠|몰래 먹|농땡이/iu);
+  return motive?{kind:'excuse',word:motive[0]}:null;
+}
 const stageCue=/[（(\[*【]\s*(?:小声|低声|耳语|压低声音|轻声|微笑|眨眼|笑(?:着|了)?|清清嗓子|whisper\w*|softly|quietly|sigh\w*|chuckl\w*|smil\w*|in a (?:low|soft) voice|속삭|작은 목소리|나지막|작게|웃으며|한숨)[^()（）\]*】]{0,24}[)）\]*】]/iu;
 const imaginary=/\b(?:imagin(?:e|ed|ary)|fictional|suppose|in (?:my|our|the|this) story|could (?:stand for|represent)|if we (?:were|had))\b|假(?:想|设|如)|如果|要是|想象|故事里|상상|만약|이야기 속|라면|다면/iu;
 const referentFlip=/\b(?:am i (?:important|what matters)|i don['’]?t matter|i['’]?m not important)\b|(?:我(?:很|才)?重要(?:吗|么)?[?？]|我重不重要|重要的是我吗)|내가\s*중요(?:해\?|하냐|한 게 아)/iu;
@@ -320,6 +335,13 @@ export function reasonFallback(plan){
     // An initial choice can already contain the reason the rider is asking about.
     // Don't swap in a fresh but unrelated justification when editing failed.
     const last=plan.precedingAnswer;
+    const device=firstCreativeDevice(plan);
+    if(device?.kind==='gesture')
+      offer({en:`I used “${device.word}” so the ending could answer without saying a word. I like leaving you a second to work out what it means.`,ko:`‘${device.word}’이라는 몸짓으로 말 대신 답하게 하고 싶었어. 무슨 뜻인지는 잠깐 네가 짐작할 수 있게.`,zh:`我让它用“${device.word}”这个动作回答。意思没有说破，读到最后还能自己猜一下。`},/answer without saying a word|말 대신 답|意思没有说破/iu);
+    if(device?.kind==='excuse')
+      offer({en:`I slipped in “${device.word}” to give the character a motive it would rather keep quiet. It’s funnier when you can see through its excuse.`,ko:`‘${device.word}’이라는 속셈을 살짝 들키게 썼어. 그러면 핑계를 대는 목소리까지 상상돼서 난 더 웃겨.`,zh:`我故意写了“${device.word}”，让它编借口时露出一点马脚。这样就像有个小家伙站在那儿，嘴上请假，心里另有打算。`},/see through its excuse|속셈을 살짝|露出一点马脚/iu);
+    if(plan.followupOfReason&&unexpected.test(last)&&/\b(?:another look|look again|attention)\b|重新看看|再看一眼|多看一眼|새삼 눈길|한 번 더 보/iu.test(last))
+      offer({en:'That second look gives me time to notice a detail I no longer remember. I like finding out what I missed the first time.',ko:'다시 보면 처음엔 그냥 지나쳤던 한 군데가 눈에 들어올 수도 있잖아. 난 그걸 찾아내는 재미가 좋아.',zh:'多看一眼，我才有机会发现上回没留意的小地方。我挺好奇，同一样东西，这回会先看到哪儿。'},/detail I no longer remember|지나쳤던 한 군데|上回没留意的小地方/iu);
     if(chanceEncounter(last))
       offer({en:'If I go looking for it, I already know what to expect. I like getting caught off guard long enough to give it another look.',ko:'일부러 찾으면 뭘 보게 될지 미리 알잖아. 뜻밖에 마주치면 새삼 눈길이 가는 게 좋아.',zh:'特意去找，我早就知道会看到什么。碰个巧就不一样了，我会愿意停一下，重新看看它。'},/know what to expect|미리 알잖아|早就知道会看到什么/iu);
     const office=last.match(/\b(?:official stamp|clock (?:in|out)|sick leave|report for work)\b|(?:盖个?|加盖)公章|来上班|病假条|공식 도장|출근|병가/iu);
@@ -346,9 +368,14 @@ export function reasonFallback(plan){
       offer({en:'Putting something away for later feels like a small act of care to me. That’s what I liked about the image.',ko:'나중을 위해 하나 챙겨 두는 게 내게는 작은 다정함처럼 느껴져. 그 장면에서 좋았던 건 그거야.',zh:'我在意的是收好它的那个动作。愿意给一样东西留个位置，听起来就有一点珍惜它的意思。'},/act of care|작은 다정함|留个位置/iu);
     if(/own (?:words|ending|idea)|room for (?:you|someone else)|leave.{0,20}(?:line|ending|words).{0,18}(?:to|for) (?:you|someone else)|네가.{0,12}(?:이을|채울)|다른 사람.{0,9}(?:이어|채울)|你的联想|自己的(?:话|想法|联想)|留白|(?:最后一(?:句|行)|结尾).{0,10}留给(?:你|别人)|让(?:你|别人).{0,7}接(?:下去|着说)/iu.test(last))
       offer({en:'If I decide the ending too, there’s no room for your reading to surprise me. I’d like to hear where you take it.',ko:'끝까지 내가 정해 버리면 네 해석이 날 놀라게 할 틈이 없잖아. 네가 어디로 이어 갈지 궁금해.',zh:'要是连结尾都由我来定，你的读法就没机会让我意外了。我还挺想听你会怎么接。'},/surprise me|놀라게 할|让我意外/iu);
-    offer({en:'I’ve reached the edge of what I can honestly explain there. That last connection is a personal preference for me.',ko:'그 대목은 내 취향에서 나온 거야. 그보다 더 깊은 이유까지 있다고 말하긴 어려워.',zh:'说到刚才那一步，我能确定的就是自己的偏好。再往下，我还真说不出一个靠得住的理由。'},/edge of what|내 취향에서|自己的偏好/iu);
-    offer({en:'I still lean that way. I haven’t found a better reason for it than the one I gave.',ko:'여전히 그쪽이 더 끌려. 아까 말한 것보다 더 분명한 이유는 떠오르지 않아.',zh:'我还是偏爱刚才那个选择。真要说得更深一点，我还没想明白。'},/still lean|여전히 그쪽|偏爱刚才/iu);
-    return (options.find(o=>!o.overlap.test(used)&&!earlier.includes(o.line))||options.find(o=>o.line!==earlier.at(-1))||options[0]).line;
+    if(plan.followupOfReason){
+      offer({en:'I’ve reached the edge of what I can honestly explain there. That last connection is a personal preference for me.',ko:'그 대목은 내 취향에서 나온 거야. 그보다 더 깊은 이유까지 있다고 말하긴 어려워.',zh:'说到刚才那一步，我能确定的就是自己的偏好。再往下，我还真说不出一个靠得住的理由。'},/edge of what|내 취향에서|自己的偏好/iu);
+      offer({en:'I still lean that way. I haven’t found a better reason for it than the one I gave.',ko:'여전히 그쪽이 더 끌려. 아까 말한 것보다 더 분명한 이유는 떠오르지 않아.',zh:'我还是偏爱刚才那个选择。真要说得更深一点，我还没想明白。'},/still lean|여전히 그쪽|偏爱刚才/iu);
+    }
+    if(!options.length&&wordingWhy.test(reasonCore(plan.question))&&
+      /\b(?:imaginary|silly|comic|poem|punchline|story)\b|假想|虚构|笑话|漫画|童话|想象|농담|상상|만화|동화/iu.test(origin))
+      offer({en:'I wanted to let the line land on its own. If I explained it straight away, you wouldn’t get that little moment of putting it together yourself.',ko:'그 한 줄에서 끊고 싶었어. 곧바로 뜻까지 풀어 주면 네가 알아채는 재미가 줄어들잖아.',zh:'我想写到那儿就收住。要是我紧接着把意思也讲完，你就少了自己琢磨明白的那一下。'},/land on its own|한 줄에서 끊고|写到那儿就收住/iu);
+    if(options.length)return (options.find(o=>!o.overlap.test(used)&&!earlier.includes(o.line))||options.find(o=>o.line!==earlier.at(-1))||options[0]).line;
   }
   if(plan.kind==='name'&&choice){
     if(lang==='zh'&&choice.startsWith('小')&&choice.length>1){
