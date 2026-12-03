@@ -1,9 +1,38 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {groundedRideFactReply as respond,isFictionalRideRequest} from './ride-facts.mjs';
+import {reviewCreativeVoteReply} from './ride-observations.mjs';
 
 const ask=(content,language='en',soul='lumi',extra={})=>({soul,language,messages:[{role:'user',content}],...extra});
 const places=[{id:'c1',name:'Moon Cafe',names:{ko:'달카페',zh:'月亮咖啡馆'},distance:184,kind:'cafe'}];
+test('a creative ballot keeps the selected name and drops unsupported ride memories',()=>{
+ const ballot=ask("Our imaginary cycling club needs a name. I prefer Spokes, but Side Street is on the ballot. What’s your vote?");
+ const vote='Side Street—because every time you pass the bakery where you nearly missed your turn, the ride gets interesting.';
+ assert.equal(reviewCreativeVoteReply(vote,ballot),'Side Street.');
+ assert.equal(reviewCreativeVoteReply('Since you took the wrong road, I vote for Side Street.',ballot),'I vote for Side Street.');
+ const asserted='Side Street, because you almost missed your turn at the bridge.';
+ const report=content=>({...ballot,messages:[{role:'user',content},...ballot.messages]});
+ assert.equal(reviewCreativeVoteReply(asserted,report('I nearly missed my turn at the bridge.')),asserted);
+ for(const message of [
+   {role:'assistant',content:'You almost missed your turn at the bridge.'},
+   {role:'user',content:'Imagine if I nearly missed my turn at the bridge.'},
+   {role:'user',content:'I almost missed my turn at the bakery.'},
+   {role:'user',content:'I never said I almost missed my turn at the bridge.'}
+ ])assert.equal(reviewCreativeVoteReply(asserted,{...ballot,messages:[message,...ballot.messages]}),'Side Street.');
+ const hypothetical='Side Street. Imagine we took a wrong turn and called it club tradition.';
+ assert.equal(reviewCreativeVoteReply(hypothetical,ballot),hypothetical);
+ assert.equal(reviewCreativeVoteReply('I choose Side Street for the winding alley where you fell.',ballot),'Side Street.');
+ assert.equal(reviewCreativeVoteReply('Side Street — imagine we took another road, but remember when you fell at the mill?',ballot),'Side Street.');
+ const harmless='Side Street. I like how it sounds like an invitation.';
+ assert.equal(reviewCreativeVoteReply(harmless,ballot),harmless);
+ assert.equal(reviewCreativeVoteReply(vote,ask('Which would you choose, the park or the bridge?')),vote);
+});
+test('creative votes also retain the original Chinese and Korean name',()=>{
+ const zh=ask('车队名字叫“二轮诗人”还是“慢半拍”？你投哪一个？','zh');
+ assert.equal(reviewCreativeVoteReply('我选“慢半拍”，因为你上次骑错了路。',zh),'我选“慢半拍”。');
+ const ko=ask('동아리 이름 후보는 페달별과 뒷북이야. 어디에 한 표 줄래?','ko');
+ assert.equal(reviewCreativeVoteReply('뒷북에 한 표 — 지난번 네가 골목을 잘못 들었잖아.',ko),'뒷북에 한 표.');
+});
 test('site-specific questions in each language only get the evidence available to that companion',()=>{
  const cases=[
   ['en','What can you see nearby?',/camera frame/],['ko','지금 앞에 뭐가 보여?',/카메라/],['zh','前面那辆车是什么颜色？',/摄像头/],

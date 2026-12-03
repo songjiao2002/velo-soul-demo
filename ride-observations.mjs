@@ -100,6 +100,75 @@ function unsupportedCreative(sentence,reports){
     });
   });
 }
+const voteRequest=/\b(?:your vote|vote for|would you vote|cast (?:a|your) vote|which (?:one|name|title|nickname)|(?:which|what) (?:would you|do you) (?:pick|choose|prefer)|pick one)\b|(?:你投|投哪|投一票|你选|你更喜欢哪|选一个)|(?:투표|어디에?\s*한\s*표|어느\s*쪽|뭐가\s*(?:좋|나)|하나(?:만)?\s*골라)/iu;
+const creativeBallot=/\b(?:name|names|nickname|title|slogan|mascot|fictional|imaginary|imagined)\b|名字|名称|外号|标题|口号|吉祥物|虚构|假想|이름|별명|제목|구호|마스코트|가상의/iu;
+// Personal, past or habitual ride details, independent of the name being voted on.
+const rideAnecdote=/\b(?:(?:you|we)\s+(?:(?:almost|nearly|once|just|also|both|previously|had|have|actually|already|even)\s+)*(?:missed|took|turned|stopped|parked|rode|pedalled|pedaled|spotted|saw|found|lost|fell|crashed|passed|met|forgot|hit|crossed|got lost)|(?:every time|whenever) (?:you|we)\b|remember (?:when|that time)\b)|(?:你|我们|咱们)(?:上次|那次|之前|曾经|刚才|昨天|每次|又|也|还|差点儿?|险些)*(?:错过|骑过|骑错|转错|拐错|走错|摔过|摔了|撞到|路过|碰到|看见|看到|发现|迷路)|(?:지난번|저번|네가|너랑|우리가|우리 둘이|그때).{0,65}(?:놓칠 뻔|놓쳤|잘못 (?:돌|들)|길을 잃|지나쳤|넘어졌|봤잖|봤던|봤지|발견했)|(?:갈림길|회전|길|골목|모퉁이)(?:을|를)?\s*(?:놓칠 뻔|놓쳤|잘못 (?:들|돌))/iu;
+const imaginedRide=/\b(?:(?:if|suppose|supposing|imagine|imagining|picture|what if) (?:that )?(?:you|we|us)\b|in (?:my|our|the) (?:story|imagined scene|imaginary ride)\b)|(?:假如|如果|要是|想象)(?:一下)?(?:你|我们|咱们)|(?:만약|상상 속에서).{0,55}(?:라면|다면|상상)|(?:놓쳤|들었|돌았|봤|넘어졌)다면/iu;
+const voteReasonBreak=/\s*(?:[—–]|\s-\s|[,，]\s*(?=(?:because|since|after|remember|for|it reminds|given|因为|毕竟|上次|네가|지난번|저번|그때))|\s+(?=(?:because|since|given that|reminds me of)\s)|(?=因为|毕竟))\s*/iu;
+const explicitVote=/\b(?:(?:I(?:['’]d)?\s+(?:vote|choose|pick|prefer)|my vote (?:goes to|is)|gets my vote)\b)|我(?:投|选|更喜欢)|我的票|한\s*표|(?:내가|나는|난)\s*(?:고른|고를|고르)/iu;
+
+function voteFactText(text){
+  // Accept an attributable account across “I”/“you”, while retaining the
+  // rider's actual details. “I missed a turn” doesn't establish a named café.
+  return text.normalize('NFKC').toLowerCase()
+    .replace(/\b(?:you|we|i)\b/gu,'rider').replace(/\b(?:your|our|my)\b/gu,'their').replace(/\bnearly\b/gu,'almost')
+    .replace(/(?:我们|咱们|你|我)/gu,'人').replace(/(?:네가|내가|우리가)/gu,'누가')
+    .replace(/[\p{P}\s]+/gu,' ').trim();
+}
+
+function voteAnecdoteUnsupported(sentence,reports){
+  return sentence.split(/[,，;；]|\bbut\b|\band (?:then )?(?=(?:you|we|remember)\b)|但是|但(?=你)|하지만/iu).some(part=>{
+    if(unsupportedCreative(part,reports))return true;
+    if(!rideAnecdote.test(part)||imaginedRide.test(part))return false;
+    const fact=part.replace(/^.*?\b(?:because|since|remember when)\s+/iu,'')
+      .replace(/^.*?(?:因为|毕竟)/u,'').replace(/^[—–\s]+/u,'');
+    const normalized=voteFactText(fact);
+    return !reports.some(report=>(' '+voteFactText(report)+' ').includes(' '+normalized+' '));
+  });
+}
+
+function ballotNameInAnswer(sentence,rider){
+  const quoted=Array.from(sentence.matchAll(/[“「『‘"]([^”」』’"\r\n]+)[”」』’"]/gu),m=>m[1]).filter(name=>rider.includes(name));
+  if(quoted.length===1)return quoted[0];
+  const choice=sentence.match(/\b(?:I(?:['’]d)?\s+(?:vote for|pick|choose|prefer)|my vote goes to)\s+(.+)/iu)?.[1]
+    ||sentence.match(/^\s*(.+?)\s+(?:gets my vote|for me)\b/iu)?.[1];
+  if(!choice)return '';
+  // Try complete words from the answer's affirmative choice, longest first.
+  // The literal candidate must also occur in the rider's ballot.
+  const words=choice.split(/\s+/u);
+  while(words.length){
+    const name=words.join(' ').replace(/[,.!?;:”’"()]+$/u,'');
+    if(name&&rider.toLowerCase().includes(name.toLowerCase()))return name;
+    words.pop();
+  }
+  return '';
+}
+
+export function reviewCreativeVoteReply(reply,payload){
+  const rider=payload.messages.at(-1)?.content||'';
+  if(!voteRequest.test(rider)||!creativeBallot.test(rider))return reply;
+  const reports=payload.messages.filter(m=>m.role==='user')
+    .flatMap(m=>m.content.split(/(?<=[.!?。！？])|[;；\n]/u)).filter(line=>!uncertainReport.test(line));
+  const sentences=reply.match(/[^.!?。！？\n]+(?:[.!?。！？]+[)”’」』"]*)?/gu)||[];
+  if(!sentences.some(sentence=>voteAnecdoteUnsupported(sentence,reports)))return reply;
+  const kept=[];
+  for(const sentence of sentences){
+    if(!voteAnecdoteUnsupported(sentence,reports)){kept.push(sentence.trim());continue;}
+    // Retain the actual ballot answer on either side of a discarded anecdote.
+    const [lead]=sentence.split(voteReasonBreak);
+    if(lead!==sentence&&lead.trim()&&!voteAnecdoteUnsupported(lead,reports)){
+      kept.push(lead.trim().replace(/[,，;；:\s]+$/u,'')+(payload.language==='zh'?'。':'.'));
+      continue;
+    }
+    const ending=sentence.split(/[,，;；—–]/u).at(-1).trim();
+    if(explicitVote.test(ending)&&!voteAnecdoteUnsupported(ending,reports)){kept.push(ending);continue;}
+    const choice=ballotNameInAnswer(sentence,rider);
+    if(choice)kept.push(choice+(payload.language==='zh'?'。':'.'));
+  }
+  return kept.join(payload.language==='zh'?'':' ')||({en:'I’ll leave that vote open.',ko:'이번 한 표는 남겨 둘게.',zh:'这一票我先留着。'}[payload.language]);
+}
+
 function reviewCreativeReply(reply,payload,explanation){
   const reports=payload.messages.filter(m=>m.role==='user').flatMap(m=>m.content.split(/(?<=[.!?。！？])|[;；\n]/u)).filter(line=>!uncertainReport.test(line));
   const sentences=reply.split(/(?<=[.!?。！？])\s*|\n+/u).filter(Boolean);

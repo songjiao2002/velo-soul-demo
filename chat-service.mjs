@@ -19,7 +19,7 @@ import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
 import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea,anotherVerifiedStop} from './grounded-place.mjs';
 import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
-import {reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
+import {reviewCreativeVoteReply,reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
 import {requestsSingleCreativeAnswer,singleCreativeAnswer} from './single-creative-answer.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
 import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_LENGTH} from './public/nearby-core.mjs';
@@ -871,8 +871,11 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(signal?.aborted)throw new ChatError('cancelled',499);
         }else if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
-        else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload,{creative});
-        if(singleAnswer)spoken=singleCreativeAnswer(spoken);
+        else if(reviewBeforeSpeech||!onDelta||repeated){
+          const draft=singleAnswer?reviewCreativeVoteReply(reply,payload):reply;
+          spoken=reviewSpokenObservation(draft,payload,{creative});
+          if(singleAnswer)spoken=singleCreativeAnswer(spoken,payload);
+        }
         if((reviewBeforeSpeech||repeated)&&forward)await forward(spoken);
         remember();
         return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model:structured?config.model:model,truncated:choice?.finish_reason==='length'};

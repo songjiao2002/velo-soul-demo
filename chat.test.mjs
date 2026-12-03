@@ -147,6 +147,16 @@ test('quiet direct riding ends a conversation with just the short acknowledgment
  assert.equal(result.reply,'응.');
  assert.equal(deltas.join(''),result.reply);
 });
+test('a spoken club-name vote cannot introduce a past ride the rider never mentioned',async()=>{
+ const service=createChatService({env,fetchImpl:async()=>success('Plot Twist—because you almost missed your turn at the café.')});
+ const deltas=[];
+ const result=await service.reply({...input('lumi','en'),voice:true,messages:[{role:'user',
+  content:"Our imaginary bicycle club needs a name. I’d pick Finish Line, but Plot Twist is also on the ballot. What’s your vote?"}]},
+  {onDelta:text=>deltas.push(text)});
+ assert.match(result.reply,/Plot Twist/i);
+ assert.doesNotMatch(result.reply,/missed|café/i);
+ assert.equal(deltas.join(''),result.reply);
+});
 test('ordinary chat and short spoken jokes use only the chosen localized exchange guidance; a letdown keeps its own prompt',async()=>{
  const skills=await loadSoulSkills();
  const probes={

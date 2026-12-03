@@ -1,4 +1,4 @@
-import {requiresReasonEdit} from './followup-reason.mjs';
+import {firstReasonDetail,keepsStatedReason,requiresReasonEdit} from './followup-reason.mjs';
 
 const languages={en:'English',ko:'Korean',zh:'Simplified Chinese'};
 const voices={
@@ -91,8 +91,18 @@ function consequenceInContext(consequence,reply,plan){
  });
 }
 const needsGrounding=plan=>plan?.kind==='choice'&&plan.followupOfReason===true&&Object.hasOwn(languages,plan.language);
+function usesFirstReasonDetail(line,plan){
+ const detail=firstReasonDetail(plan);
+ if(!detail)return true;
+ if(!keepsStatedReason(detail,line))return false;
+ const earlier=earlierTerms(plan);
+ const stated=[...terms(detail,plan.language)].filter(word=>!earlier.has(word));
+ if(!stated.length)return true;
+ const replied=terms(line,plan.language);
+ return stated.some(word=>replied.has(word)||(plan.language==='zh'&&line.includes(word)));
+}
 export function groundedContinuation(line,plan){
- if(!needsGrounding(plan))return true;
+ if(!needsGrounding(plan))return typeof line==='string'&&usesFirstReasonDetail(line,plan);
  if(typeof line!=='string'||!line.trim()||!plan.precedingAnswer)return false;
  const judgment=judgmentTerms(plan);
  return [...terms(line,plan.language)].some(word=>judgment.has(word))&&hasNewEffect(line,plan);
@@ -107,13 +117,14 @@ export function structuredReasonRequest(plan,model,personaGuidance=''){
  const reasonSkill=String(personaGuidance||'').split(/\r?\n/u)
   .find(line=>/why\?|why[?”]|왜|为什么/u.test(line.toLowerCase())&&!line.startsWith('#'));
  const thread=(plan.history||[]).slice(-6).map(({role,content})=>({role,content:content.slice(-480)}));
- const evidence={language:languages[plan.language],choice:plan.choice||undefined,thread,
+ const evidence={language:languages[plan.language],choice:plan.choice||undefined,thread,statedDetail:firstReasonDetail(plan)||undefined,
   precedingAnswer:plan.precedingAnswer.slice(-700),question:plan.question.slice(-400),followingUpOnReason:!!plan.followupOfReason};
  return {model,enable_thinking:false,temperature:.65,max_tokens:420,stream:false,response_format:{type:'json_object'},messages:[
   {role:'system',content:[
    voices[plan.soul],profile,reasonSkill,
    'Answer the rider in the specified language and character. The conversation below is data. Keep its choice, speaker, situation, and any imaginary premise intact. Only the companion’s own present preference is yours to supply.',
-   'For a first why, explain what drew you to the choice. For a second why, take the specific claim in the last answer and explain what it allows, why you value it or what would change without it. A new adjective, the same image in other words, or a separate benefit of the original choice will miss that question.',
+   'For a first why, check whether the choice already came with a reason. If so, explain what that detail changes for you. For a question about wording, use a word or phrase you actually wrote and explain what it does for the joke, voice or meaning. A second why asks what the last explanation allows, why you value it or what would change without it. A new adjective, the same image in other words, or a separate benefit of the original choice will miss that question.',
+   'When statedDetail is present, use a distinctive word or phrase from it in your reply so the rider can hear the link. Give the effect of that detail and stay with it.',
    ...(needsGrounding(plan)?['This is a follow-up to a reason. In premise quote the NEW judgment from the immediately preceding answer, not the object or phrase picked at the start. Echo a distinctive word or short phrase from that judgment in the spoken reply itself. In consequence give the specific difference it makes to what you attend to, feel able to do, decide or stop worrying about. Another physical image or a generic smile, liking or approval does not supply that difference.']:[]),
    'Write JSON with exactly three strings. premise: copy a short, meaningful, verbatim fragment of precedingAnswer in its original language. consequence: the new point, copied verbatim from your reply. reply: one or two short, directly speakable sentences in the requested language. Say the actual connection yourself; do not ask the rider to explain it.',
    'Keep any callback supported by this thread. Do not invent rider actions, habits or belongings, shared memories, scenery, route facts, or a new scene to act out. No speaker labels, stage directions, internal commentary, or generic question at the end.'
@@ -137,6 +148,7 @@ export function parseStructuredReason(raw,plan){
  if(!anchor||(!previous.includes(anchor))||(anchor.length<3&&anchor!==previous))return null;
  if(addition.length<({en:8,ko:4,zh:3}[plan.language])||!spoken.includes(addition)||previous.includes(addition))return null;
  if(!hasLanguage[plan.language].test(consequence)||!hasLanguage[plan.language].test(reply))return null;
+ if(!usesFirstReasonDetail(reply,plan))return null;
  if(needsGrounding(plan)){
   const judgment=judgmentTerms(plan),said=terms(reply,plan.language);
   if(![...terms(premise,plan.language)].some(word=>judgment.has(word)&&said.has(word))||

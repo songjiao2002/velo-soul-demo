@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planReasonFollowup} from './followup-reason.mjs';
+import {planReasonFollowup,reasonFallback} from './followup-reason.mjs';
 import {structuredReasonRequest,parseStructuredReason,groundedContinuation} from './reason-continuation.mjs';
 
 const user=content=>({role:'user',content});
@@ -68,4 +68,29 @@ for(const t of causalChecks)test(t.language+' second why carries the new judgmen
  assert.equal(parseStructuredReason({premise:t.anchor,consequence:t.effect,reply:t.good},p),t.good);
  assert.equal(groundedContinuation(t.detour,{...p,kind:'place'}),true);
  assert.equal(groundedContinuation(t.image,{...p,followupOfReason:false}),true);
+});
+
+test('first why develops a stated preference or the actual wording, including when editing falls back',()=>{
+ const examples=[
+  {language:'zh',prompt:'把一张特别的纸票夹在书里还是贴到本子上，你选什么？',answer:'我会夹在书里。我喜欢下次翻到那一页，跟它碰个巧。',question:'为什么？',
+   parallel:'因为夹在书里可以防止纸票磨损。',premise:'跟它碰个巧',effect:'没准备好的惊喜',line:'碰个巧就不一样了，我喜欢那一下没准备好的惊喜。',fallback:/特意去找/},
+  {language:'zh',prompt:'副手今天只有一个任务：替我忘带的那双手套写一句请假理由。',answer:'手套请假？它说：“昨晚被风偷走，今早还在路边躲雨，实在没力气来上班了。”——我替它写得挺像那么回事，就差没盖个公章。',question:'为什么要这么写？',
+   parallel:'因为手套要是真来了，连车篮都站不稳，更别说替你握把了。',premise:'没力气来上班',effect:'离谱的借口写得一本正经',line:'我用了“来上班”，把一个离谱的借口写得一本正经，这才有那股好笑劲儿。',fallback:/来上班.*假条/},
+  {language:'en',prompt:'Would you pin the little drawing up or slip it into a record sleeve?',answer:"I'd slip it into the sleeve. I like finding it again by chance.",question:'Why?',
+   parallel:'The sleeve protects the drawing from damage.',premise:'again by chance',effect:'it gets my attention all over again',line:'Finding it by chance means it gets my attention all over again.',fallback:/caught off guard/},
+  {language:'ko',prompt:'그림 조각은 벽에 붙일까, 상자 안에 둘까?',answer:'상자에 둘래. 나중에 우연히 다시 보는 게 좋아.',question:'왜?',
+   parallel:'상자가 그림을 잘 보호해 줘.',premise:'우연히 다시',effect:'눈길이 한 번 더 가거든',line:'우연히 마주치면 눈길이 한 번 더 가거든.',fallback:/미리 알잖아/}
+ ];
+ for(const {language,prompt,answer,question,parallel,premise,effect,line,fallback} of examples){
+  const p=planReasonFollowup({soul:'bori',language,messages:[user(prompt),assistant(answer),user(question)]});
+  assert.equal(p.followupOfReason,false);
+  assert.equal(groundedContinuation(parallel,p),false,parallel);
+  assert.equal(parseStructuredReason({premise,consequence:parallel,reply:parallel},p),null);
+  assert.equal(parseStructuredReason({premise,consequence:effect,reply:line},p),line);
+  const safe=reasonFallback(p);
+  assert.match(safe,fallback);assert.doesNotMatch(safe,/[?？]/u);
+ }
+ const plain=planReasonFollowup({soul:'bori',language:'en',messages:[user('Which stitch?'),assistant('The cross stitch.'),user('Why?')]});
+ assert.doesNotMatch(reasonFallback(plain),/[?？]|chance|paperwork/u);
+ assert.equal(groundedContinuation('It gives me a clear rhythm to follow.',plain),true);
 });

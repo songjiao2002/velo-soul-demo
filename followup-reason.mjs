@@ -2,7 +2,9 @@
 // stays on the normal answer path even when it happens to start with "why".
 const reasonWord=/\b(?:why|how come|what makes|what made|reason|reasoning)\b|为什么|为何|怎么会|什么原因|哪(?:里|一点).{0,8}(?:值得|吸引)|理由|왜|이유|어떤 점이/iu;
 const shortWhy=/^(?:but )?(?:why(?: not)?|how (?:so|come)|为什么(?:呢)?|为何|什么原因|理由呢|왜(?:요|지|일까|일까요)?|무슨 이유(?:야|예요)?)[?!？。！.\s]*$/iu;
+const wordingWhy=/^(?:why (?:that (?:wording|ending|line)|(?:did|would) you (?:write|phrase|word|end|say) (?:it|that) (?:that|this) way)|(?:你)?(?:为什么|为何)(?:你)?(?:要|会)?(?:这么|这样)(?:写|形容|措辞|接)(?:的|呢)?|왜\s*(?:그렇게\s*(?:썼어|썼어요|표현했어|표현했어요)|그\s*(?:표현|단어)(?:을|를)?\s*썼어))[。？！.!?\s]*$/iu;
 const connectedWhy=[
+ wordingWhy,
  /^(?:你)?(?:为什么|为何)(?:你)?(?:要|会)?(?:这么|这样)(?:写|画|回答|形容|接)(?:的|呢)?[。？！.!?\s]*$/u,
  /\b(?:why (?:that|this|the one|so)\b|what (?:makes|made) (?:it|that|this|you choose|you pick)\b|what(?:'s| is) (?:the|your) reason (?:for|behind) (?:it|that|this)\b|(?:why|how come) (?:did|do|would|have) you (?:like|pick|choose|prefer|say|recommend|suggest|call|name|go for|think|find)\b.{0,55}\b(?:it|this|that|those|them|one|so)\b|why (?:is|was) (?:it|that|this) (?:your |a |the )?(?:pick|choice|favorite|favourite|worth|special|better)\b)/iu,
  /(?:为什[么麼]|为何|怎么会).{0,20}(?:这么(?:说|想|叫|选)|这样(?:说|想|叫|选)|选(?:它|这|那)|推荐(?:它|这|那)|(?:喜欢|看中|选择|想到)(?:它|这个|那个|这句|那句)|这么巧)|(?:这|那)(?:个(?:名字|选择|想法|地点)?|句(?:话|诗)?|里|一点).{0,12}(?:好在|值得|吸引|什么原因|理由)/u,
@@ -122,6 +124,21 @@ export function reasonGenerationCue(plan){
 }
 
 const segmenters=Object.fromEntries(['en','zh','ko'].map(lang=>[lang,new Intl.Segmenter(lang,{granularity:'sentence'})]));
+
+// The first "why" may already follow an explanation. Use the speaker's actual
+// reason or authored words, leaving a bare choice free to get its first reason.
+export function firstReasonDetail(plan){
+  if(plan?.kind!=='choice'||plan.followupOfReason||!plan.precedingAnswer)return '';
+  if(wordingWhy.test(reasonCore(plan.question)))return quoted(plan.precedingAnswer).join(' ')||plan.precedingAnswer;
+  const sentences=[...segmenters[plan.language].segment(plan.precedingAnswer)].map(s=>s.segment.trim());
+  return sentences.findLast(line=>/\bbecause\b|因为|덕분|때문|거든|잖아/iu.test(line))||
+    (sentences.length>1&&sentences.slice(1).findLast(line=>/\bi (?:like|love|enjoy)|我(?:很|挺)?喜欢|좋아|마음에 들/iu.test(line)))||'';
+}
+const unexpected=/\b(?:by chance|by accident|unexpected\w*|chance encounter|stumble[ds]? (?:across|upon)|surpris\w*|caught (?:me |off guard)|wasn['’]t looking for|didn['’]t expect)\b|碰个巧|碰巧|凑巧|偶然|意外|不经意|不期而遇|惊喜|没料到|没预料|没想到|没准备|没打算找|우연|뜻밖|깜짝|예상하지|생각지도/iu;
+function chanceEncounter(text){
+  return /\b(?:again|next time|another day|rediscover|find it later)\b|下次|下一次|哪天|重逢|重遇|再(?:见|碰|看|遇|翻)|나중에|다음에|다시/iu.test(text)&&unexpected.test(text);
+}
+export function keepsStatedReason(detail,line){return !chanceEncounter(detail)||unexpected.test(line);}
 const stageCue=/[（(\[*【]\s*(?:小声|低声|耳语|压低声音|轻声|微笑|眨眼|笑(?:着|了)?|清清嗓子|whisper\w*|softly|quietly|sigh\w*|chuckl\w*|smil\w*|in a (?:low|soft) voice|속삭|작은 목소리|나지막|작게|웃으며|한숨)[^()（）\]*】]{0,24}[)）\]*】]/iu;
 const imaginary=/\b(?:imagin(?:e|ed|ary)|fictional|suppose|in (?:my|our|the|this) story|could (?:stand for|represent)|if we (?:were|had))\b|假(?:想|设|如)|如果|要是|想象|故事里|상상|만약|이야기 속|라면|다면/iu;
 const referentFlip=/\b(?:am i (?:important|what matters)|i don['’]?t matter|i['’]?m not important)\b|(?:我(?:很|才)?重要(?:吗|么)?[?？]|我重不重要|重要的是我吗)|내가\s*중요(?:해\?|하냐|한 게 아)/iu;
@@ -299,10 +316,17 @@ export function reasonFallback(plan){
   const used=earlier.join(' ');
   const options=[];
   const offer=(lines,overlap)=>options.push({line:lines[lang],overlap});
-  if(plan.followupOfReason){
-    // On a second "why", use the point that actually ended the last turn.
+  if(plan.followupOfReason||firstReasonDetail(plan)){
+    // An initial choice can already contain the reason the rider is asking about.
     // Don't swap in a fresh but unrelated justification when editing failed.
     const last=plan.precedingAnswer;
+    if(chanceEncounter(last))
+      offer({en:'If I go looking for it, I already know what to expect. I like getting caught off guard long enough to give it another look.',ko:'일부러 찾으면 뭘 보게 될지 미리 알잖아. 뜻밖에 마주치면 새삼 눈길이 가는 게 좋아.',zh:'特意去找，我早就知道会看到什么。碰个巧就不一样了，我会愿意停一下，重新看看它。'},/know what to expect|미리 알잖아|早就知道会看到什么/iu);
+    const office=last.match(/\b(?:official stamp|clock (?:in|out)|sick leave|report for work)\b|(?:盖个?|加盖)公章|来上班|病假条|공식 도장|출근|병가/iu);
+    const origin=plan.history.find(m=>m.role==='user')?.content||'';
+    if(office&&wordingWhy.test(reasonCore(plan.question))&&/\b(?:excuse|sick note|leave note)\b|请假|假条|결근|병가/iu.test(origin)&&
+      /\b(?:joke|pretend|imaginary)\b|替.{1,20}(?:写|请)|假如|想象|농담|상상|대신/iu.test(origin))
+      offer({en:`I used “${office[0]}” to make the excuse sound like actual paperwork. I like the joke better when the voice delivering it stays completely serious.`,ko:`‘${office[0]}’이라는 말로 진짜 서류처럼 들리게 하고 싶었어. 엉뚱한 핑계를 시치미 뚝 떼고 쓰는 게 난 더 웃기거든.`,zh:`我特意用了“${office[0]}”，想让这张假条像真要交给谁批一样。借口越离谱，口气越正经，我越觉得好笑。`},/actual paperwork|진짜 서류|真要交给谁批/iu);
     // These are meanings of the previous sentence, not subjects of the ride.
     // A receipt or a bell by itself says nothing about the speaker's reason.
     if(/\b(?:trace|mark|record|souvenir|receipt|crease|object|keepsake)\b|痕迹|记号|记录|物件|票根|纸条|小票|纪念物|흔적|기록|기념품|영수증/iu.test(last)&&
@@ -323,7 +347,7 @@ export function reasonFallback(plan){
     if(/own (?:words|ending|idea)|room for (?:you|someone else)|leave.{0,20}(?:line|ending|words).{0,18}(?:to|for) (?:you|someone else)|네가.{0,12}(?:이을|채울)|다른 사람.{0,9}(?:이어|채울)|你的联想|自己的(?:话|想法|联想)|留白|(?:最后一(?:句|行)|结尾).{0,10}留给(?:你|别人)|让(?:你|别人).{0,7}接(?:下去|着说)/iu.test(last))
       offer({en:'If I decide the ending too, there’s no room for your reading to surprise me. I’d like to hear where you take it.',ko:'끝까지 내가 정해 버리면 네 해석이 날 놀라게 할 틈이 없잖아. 네가 어디로 이어 갈지 궁금해.',zh:'要是连结尾都由我来定，你的读法就没机会让我意外了。我还挺想听你会怎么接。'},/surprise me|놀라게 할|让我意外/iu);
     offer({en:'I’ve reached the edge of what I can honestly explain there. That last connection is a personal preference for me.',ko:'그 대목은 내 취향에서 나온 거야. 그보다 더 깊은 이유까지 있다고 말하긴 어려워.',zh:'说到刚才那一步，我能确定的就是自己的偏好。再往下，我还真说不出一个靠得住的理由。'},/edge of what|내 취향에서|自己的偏好/iu);
-    offer({en:'Which part didn’t add up for you? I might have skipped the bit you meant.',ko:'어디서 말이 안 이어졌어? 네가 궁금한 대목을 내가 건너뛰었나 봐.',zh:'你是从哪一步开始觉得没说通的？也许我漏掉了你真正好奇的那一层。'},/didn’t add up|안 이어졌어|没说通/iu);
+    offer({en:'I still lean that way. I haven’t found a better reason for it than the one I gave.',ko:'여전히 그쪽이 더 끌려. 아까 말한 것보다 더 분명한 이유는 떠오르지 않아.',zh:'我还是偏爱刚才那个选择。真要说得更深一点，我还没想明白。'},/still lean|여전히 그쪽|偏爱刚才/iu);
     return (options.find(o=>!o.overlap.test(used)&&!earlier.includes(o.line))||options.find(o=>o.line!==earlier.at(-1))||options[0]).line;
   }
   if(plan.kind==='name'&&choice){
@@ -346,10 +370,7 @@ export function reasonFallback(plan){
     offer({en:'I wanted one line that could stand on its own, even on a tiny label with no room for a second sentence.',ko:'작은 쪽지에는 다음 문장을 못 써도 되잖아. 딱 그 한 줄만 남겨도 좋을 것 같았어.',zh:'我希望只把这一行写在一张很小的纸上，也不用在背面再解释一句。'},/tiny label|작은 쪽지|很小的纸/iu);
   }
   if(!options.length){
-    // No dependable object or connection can be recovered mechanically.
-    // Ask which aspect matters instead of manufacturing a factual argument.
-    offer({en:'That was my first impression. Would it help more to hear what drew me to it, or what would make me change my mind?',ko:'그건 내 첫인상이었어. 어떤 점에 끌렸는지, 어떤 점이 달라지면 마음이 바뀔지, 어느 쪽이 더 궁금해?',zh:'那是我的第一感觉。你更想知道哪一点吸引了我，还是换掉哪一点我就会改主意？'},/first impression|첫인상|第一感觉/iu);
-    offer({en:'I only have a preference here. What part of my answer would you like me to look at more closely?',ko:'내 취향으로 고른 거야. 방금 말한 것 중 어떤 부분을 더 짚어 보면 좋을까?',zh:'这次我凭个人喜好选的。刚才那句话里，哪一点你想和我再琢磨一下？'},/preference here|내 취향|个人喜好/iu);
+    offer({en:'That was the one I felt like choosing. I couldn’t tell you what tipped it for me.',ko:'그쪽에 마음이 갔어. 딱 뭐 때문에 그랬는지는 나도 잘 모르겠어.',zh:'我当时就偏向那个选项。真要挑出是哪一点让我动了心，我也说不准。'},/tipped it|마음이 갔어|动了心/iu);
   }
   return (options.find(o=>!o.overlap.test(used)&&!earlier.includes(o.line))||options.find(o=>!earlier.includes(o.line))||options.find(o=>o.line!==earlier.at(-1))||options[0]).line;
 }

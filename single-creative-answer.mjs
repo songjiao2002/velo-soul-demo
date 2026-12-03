@@ -12,24 +12,26 @@ const literalMarkup=/\b(?:emoji|markdown|asterisks?)\b|表情符号|星号|이�
 const quiet=/\b(?:stop talking|stay quiet|be quiet|don['’]t speak|say nothing)\b|安静|别再?说|不用说|조용히|말하지\s*마/iu;
 const creativeOutput=/\b(?:excuse for (?:my|our|the) (?:lost|missing|forgotten)|nickname|caption|title|ending|punchline|verse)\b|(?:替|帮|给).{1,25}(?:忘带|丢了|落下).{0,18}请假|诗句|小名|昵称|外号|台词|结尾|标题|标语|별명|시구|대사|결말|제목/iu;
 const referenceToWork=/\b(?:on it|for it|for the same|in the design|on the paper)\b|(?:画|写|用)在(?:它|这|那)|거기(?:에|다가)|그\s*그림에/u;
+const ballot=/\b(?:what(?:['’]s| is) your vote|which (?:one )?gets your vote|who (?:gets your vote|would you vote for)|cast your vote)\b|你(?:的票投给谁|投(?:哪|谁)|会投(?:哪|谁))|(?:어디|누구|어느\s*쪽)에\s*한\s*표/iu;
+const originalWording=/\b(?:verbatim|word for word|original wording|exact (?:quote|words)|quote (?:me|the original))\b|逐字|原文|原话|原句|照抄|원문|그대로\s*(?:인용|읽|옮|써)/iu;
 
 export function requestsSingleCreativeAnswer(payload){
   if(payload?.image||payload?.event||!Array.isArray(payload?.messages))return false;
   const message=payload.messages.at(-1);
   if(message?.role!=='user'||typeof message.content!=='string')return false;
   const current=message.content.trim();
-  if(!current||protectedTopic.test(current)||several.test(current)||explanation.test(current)||literalMarkup.test(current)||quiet.test(current))return false;
+  if(!current||protectedTopic.test(current)||several.test(current)||explanation.test(current)||literalMarkup.test(current)||quiet.test(current)||originalWording.test(current))return false;
   const previous=payload.messages.slice(0,-1).findLast(turn=>turn.role==='user')?.content||'';
   const currentScene=artistic.test(current);
   const inScene=currentScene||(!protectedTopic.test(previous)&&artistic.test(previous));
   if(composeOne.test(current))return inScene||creativeOutput.test(current);
-  if(chooseDesign.test(current))return currentScene||(inScene&&referenceToWork.test(current));
+  if(chooseDesign.test(current)||ballot.test(current))return currentScene||(inScene&&referenceToWork.test(current));
   return inScene&&(continueWork.test(current)||roleInvite.test(current));
 }
 
 // Look for a second, independently offered idea only after a closed sentence.
 // A mid-sentence contrast and the two halves of a quoted joke stay together.
-const newOffer=/^(?:or (?:maybe|perhaps|instead|what if)\b|alternatively\b|wait[,—\s]+what if\b|or[,…]\s*(?:[“"‘']|maybe\b)|或者(?:说|也可以|换成|再)|要不(?:然|换|改|你让)|不过(?:我猜|你要是|你要真|如果)|아니면(?:\s|,)|혹은(?:\s|,)|또\s*다른\s*(?:방법|생각|후보)|그런데\s*내\s*생각엔)/iu;
+const newOffer=/^(?:or\b(?![\s.…,—–]*(?:(?:did|do) you mean|am I (?:wrong|misunderstanding)|is that what you meant)\b)|alternatively\b|wait[,—\s]+what if\b|或者(?:说|也可以|换成|再)|要不(?:然|换|改|你让)|不过(?:我猜|你要是|你要真|如果)|아니면(?:\s|,)|혹은(?:\s|,)|또\s*다른\s*(?:방법|생각|후보)|그런데\s*내\s*생각엔)/iu;
 const endOfSentence=/([.!?。！？][”’"'」』)）]*)\s*(?:[—–]+\s*)?/gu;
 const setupOnly=/^(?:(?:sure|okay|here['’]s one|knock knock|好呀?|我想到了|알겠어|좋아)[,.!。！\s]*)+$/iu;
 function quotesOpen(text){
@@ -39,15 +41,38 @@ function quotesOpen(text){
 }
 const emoji=/(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*)/gu;
 
-export function singleCreativeAnswer(text){
+// Only unwrap a finished spoken line when the rider explicitly asked for one
+// and the words on either side can be identified as attribution or commentary.
+const oneLine=/\b(?:(?:one|single|a single)[- ](?:spoken |short )?(?:line|sentence))\b|(?:一[句行]|一条台词)|한\s*(?:줄|문장)/iu;
+const lineIntro=/(?:\b(?:says?|said|reads?|wrote|writes?)\s*[,：:]|(?:它|他|她|我)(?:会说|说|写道|写的是)[：:,，]|(?:이렇게\s*)?(?:말해|말했어|썼어|적었어)[：:,，])$/iu;
+const authorAside=/^(?:[—–-]+\s*)?(?:我(?:替它写|写得|觉得这句|想这句)|这句(?:写得|算是|应该)|\b(?:I (?:wrote (?:that|it)|think (?:that|this) (?:line|one))|(?:all it needs|just needs) (?:is )?a|that['’]s my (?:line|excuse))\b|내가\s*(?:써|썼)|이\s*(?:대사|문장)(?:는|은))/iu;
+function quotedSpokenLine(text){
+  const quotes=[...text.matchAll(/“([^“”\n]+)”|「([^「」\n]+)」|『([^『』\n]+)』|"([^"\n]+)"/gu)];
+  if(quotes.length!==1)return text;
+  const quote=quotes[0];
+  const line=quote.slice(1).find(value=>value!==undefined)?.trim();
+  const intro=text.slice(0,quote.index).trim();
+  const aside=text.slice(quote.index+quote[0].length).trim();
+  if(!line||!/[.!?。！？]$/u.test(line)||(intro&&!lineIntro.test(intro))||(aside&&!authorAside.test(aside)))return text;
+  // A source quote or set-up inside a longer passage is not the requested line.
+  if((intro.match(/[.!?。！？]/gu)||[]).length>1)return text;
+  return line;
+}
+
+export function singleCreativeAnswer(text,payload){
   if(typeof text!=='string'||!text.trim()||protectedTopic.test(text))return text;
-  const spoken=text.replace(/\*\*([^*\n]+)\*\*|(?<!\S)\*([^*\n]+)\*(?=[\s,.;:!?—]|$)/gu,(_,strong,em)=>strong??em)
+  if(payload!==undefined&&!requestsSingleCreativeAnswer(payload))return text;
+  let spoken=text.replace(/\*\*([^*\n]+)\*\*|(?<!\S)\*([^*\n]+)\*(?=[\s,.;:!?—]|$)/gu,(_,strong,em)=>strong??em)
     .replace(emoji,'').trim();
   for(const end of spoken.matchAll(endOfSentence)){
     const at=end.index+end[0].length;
     if(!newOffer.test(spoken.slice(at)))continue;
     const first=spoken.slice(0,end.index+end[1].length).trimEnd();
-    if(first&&!setupOnly.test(first)&&!quotesOpen(first))return first;
+    if(first&&!setupOnly.test(first)&&!quotesOpen(first)){
+      spoken=first;
+      break;
+    }
   }
+  if(payload&&oneLine.test(payload.messages.at(-1).content))spoken=quotedSpokenLine(spoken);
   return spoken||text;
 }
