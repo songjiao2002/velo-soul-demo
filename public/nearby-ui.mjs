@@ -28,7 +28,11 @@ export class NearbyCompanion{
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.lastPlayedInvitation=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
+ reset(){this.cancel();this.awaitingPlayback=null;this.retrySpeechAfter=0;this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.lastPlayedInvitation=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
+ cancelUnheardOffer(){
+  if(!this.awaitingPlayback)return;
+  this.speechSerial++;this.awaitingPlayback=null;this.setSpeechStatus('');
+ }
  riderTurn(text=''){
   const quiet=rideIntent(text)==='quiet';
   const intent=quiet?null:destinationIntent(text);
@@ -37,10 +41,13 @@ export class NearbyCompanion{
   const preference=quiet||asksForQuiet.test(text.trim())?'direct':detourPreference(text);
   this.requestedIdea=asksForPlaceChoice(text);
   if(declinesStop(text)){
+   const unheard=this.awaitingPlayback?.place||this.blockedPlace;
+   if(unheard&&!this.declinedPlaces.some(q=>samePlace(q,unheard)))this.declinedPlaces.push(unheard);
+   this.blockedPlace=null;this.cancelUnheardOffer();
    if(this.lastInvited&&this.now()-this.lastSpoken<300000&&!this.declinedPlaces.some(place=>samePlace(place,this.lastInvited)))this.declinedPlaces.push(this.lastInvited);
    this.declineUntil=this.now()+150000;
   }
-  if(preference)this.directRide=preference==='direct';
+  if(preference){this.directRide=preference==='direct';if(this.directRide)this.cancelUnheardOffer();}
  }
  recordConversation(turn){
   if(this.session!==this.getSession()||(turn.soul&&turn.soul!==this.getSoul()))return;
@@ -103,29 +110,37 @@ export class NearbyCompanion{
   const variation=(this.offerStart||0)+(placeIndex<0?this.seen.length:placeIndex);
   const savedTurn=this.spokenTurns.findLast(turn=>turn.language===language&&samePlace(turn.place,p));
   const turn=savedTurn||rideInvitation(p,soul,language,Boolean(this.riderDestination),variation,{previous:this.previousOffer,approaching,recent:this.recentForms});
+  const pending=this.awaitingPlayback={place:p,at:this.now()};
   const onState=state=>{
    if(serial!==this.speechSerial||session!==this.session||session!==this.getSession()||soul!==this.getSoul())return;
    this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');
    if(state==='blocked'&&this.autoStart&&!manual){this.audioBlocked=true;this.blockedPlace=p;}
    if(state==='playing'){
+    if(this.awaitingPlayback!==pending)return;
+    this.awaitingPlayback=null;this.retrySpeechAfter=0;
     this.lastInvited=p;this.blockedPlace=null;
     this.lastPlayedInvitation=turn.key&&turn.line.length<=MAX_INVITATION_QUOTE_LENGTH
      ?{soul,placeId:p.id,at:this.now(),quote:{form:turn.key,language,line:turn.line}}:null;
+    if(!savedTurn){
+     this.spokenTurns.push({...turn,place:p,language});
+     this.recentForms=[...this.recentForms,turn.key].slice(-12);
+     try{
+      this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));
+      this.doc.defaultView?.localStorage.setItem(storageKey+'.forms',JSON.stringify(this.recentForms));
+     }catch{}
+    }
+    if(placeIndex<0)this.seen.push(p);
+    this.markOffer(p);this.lastSpoken=this.now();
+    if(this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;
+   }else if(state!=='loading'&&this.awaitingPlayback===pending){
+    this.awaitingPlayback=null;
+    if(state==='blocked'&&manual&&this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;
+    if(state!=='blocked'||manual||!this.autoStart)this.retrySpeechAfter=this.now()+60000;
    }
   };
-  try{const result=this.speak(turn.line,language,onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
+  try{const result=this.speak(turn.line,language,onState);if(result===false){this.awaitingPlayback=null;this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
   catch{onState('failed');return false;}
-  if(!savedTurn){
-   this.spokenTurns.push({...turn,place:p,language});
-   this.recentForms=[...this.recentForms,turn.key].slice(-12);
-   try{
-    this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));
-    this.doc.defaultView?.localStorage.setItem(storageKey+'.forms',JSON.stringify(this.recentForms));
-   }catch{}
-  }
-  if(placeIndex<0)this.seen.push(p);
-  this.markOffer(p);
-  this.lastSpoken=this.now();if(this.pendingSpeech&&samePlace(this.pendingSpeech,p))this.pendingSpeech=null;return true;
+  return true;
  }
  listen(id){const p=this.result?.places.find(p=>p.id===id);if(p)this.say(p,true);}
  tick(){
@@ -151,7 +166,11 @@ export class NearbyCompanion{
   const age=this.now()-this.lastSearch;
   const refreshArea=this.lastPoint&&age>=90000&&metersBetween(point,this.lastPoint)>=240;
   if(!this.controller&&(!this.lastPoint||this.retryInterrupted||liveRetry||refreshArea||age>1500000||(this.autoStart&&this.failureAt!==null&&age>=60000)))void this.search();
-  if(this.directRide||this.audioBlocked)return;
+  if(this.awaitingPlayback){
+   if(this.now()-this.awaitingPlayback.at<35000)return;
+   this.cancelUnheardOffer();this.retrySpeechAfter=this.now()+60000;
+  }
+  if(this.directRide||this.audioBlocked||this.now()<this.retrySpeechAfter)return;
   if(this.blockedPlace&&this.canSpeak()){const retry=this.blockedPlace;this.blockedPlace=null;if(!this.say(retry))this.blockedPlace=retry;return;}
   const moving=this.hasMoved(point);
   if(!this.result||!this.canSpeak()||(!this.requestedIdea&&this.now()<this.declineUntil))return;

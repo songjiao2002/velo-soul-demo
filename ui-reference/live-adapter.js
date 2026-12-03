@@ -32,7 +32,8 @@ window.addEventListener('velo:ready',()=>{
  });
  document.addEventListener('velo:screen',()=>{
   // The screen renderer releases its previous GPS watch. Keep the encounter's
-  // spoken places and destination, then reconnect from the new screen.
+  // spoken places and destination. A canceled loading clip can be retried.
+  liveNearby.cancelUnheardOffer();
   if(liveNearby.isActive()&&pe==='off'){
    liveNearby.gpsRequested=false;
    liveNearby.enabled=false;

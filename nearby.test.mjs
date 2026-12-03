@@ -120,7 +120,7 @@ test('nearby endpoints enforce origin, methods and bounded request bodies',async
 function companion(fetchImpl,options={}){
  let soul='bori',now=time,gps=point,allow=false,calls=0;const spoken=[];
  const doc={hidden:false,addEventListener(){},removeEventListener(){},querySelector(){return {querySelector:()=>true};},querySelectorAll(){return [];}};
- const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:line=>spoken.push(line),...options,fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
+ const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:(line,language,state)=>{spoken.push(line);state('playing');state('ended');},...options,fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
  return {c,spoken,get calls(){return calls;},soul:value=>soul=value,gps:value=>gps=value,allow:()=>allow=true,now:value=>now=value};
 }
 test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
@@ -195,7 +195,17 @@ test('duplicate map labels collapse without dropping separate branches or changi
 test('a manual suggestion can play before an automatic greeting and a rejected automatic attempt stays pending',async t=>{
  let accepted=false;const data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};
  const a=companion(async()=>Response.json(data),{canSpeakManual:()=>true});t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.listen('node/3');assert.equal(a.spoken.length,1,'manual playback does not require automatic-greeting readiness');
- const b=companion(async()=>Response.json(data),{canSpeak:()=>true,speak:()=>accepted});t.after(()=>b.c.destroy());b.c.enable();await flush();b.c.tick();assert.ok(b.c.pendingSpeech);accepted=true;b.c.tick();assert.equal(b.c.pendingSpeech,null);assert.equal(b.c.seen.length,1);
+ const b=companion(async()=>Response.json(data),{canSpeak:()=>true,speak:(line,lang,state)=>{if(accepted)state('playing');return accepted;}});t.after(()=>b.c.destroy());b.c.enable();await flush();b.c.tick();assert.ok(b.c.pendingSpeech);accepted=true;b.c.tick();assert.equal(b.c.pendingSpeech,null);assert.equal(b.c.seen.length,1);
+});
+test('a screen change retries an unheard offer once and ignores playback callbacks from the previous screen',async t=>{
+ const calls=[],data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};
+ const a=companion(async()=>Response.json(data),{autoStart:true,showEntry:false,canSpeak:()=>true,speak:(line,lang,state)=>{calls.push({line,state});state('loading');}});
+ t.after(()=>a.c.destroy());await flush();a.c.tick();a.c.tick();
+ assert.equal(calls.length,1);assert.equal(a.c.seen.length,0);assert.equal(a.c.context().playedInvitation,undefined);
+ a.c.cancelUnheardOffer();a.c.tick();assert.equal(calls.length,2);assert.equal(calls[0].line,calls[1].line);
+ calls[0].state('playing');assert.equal(a.c.seen.length,0);
+ calls[1].state('playing');calls[1].state('ended');a.c.tick();
+ assert.equal(a.c.seen.length,1);assert.equal(a.c.context().playedInvitation.line,calls[1].line);assert.equal(calls.length,2);
 });
 test('search opt-in and manual replay prepare browser audio synchronously before playback',async t=>{
  const events=[],data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};const a=companion(async()=>Response.json(data),{canSpeakManual:()=>true,prepareSpeech:()=>{events.push('prepare');return Promise.resolve(true);},speak:(line,language,callback)=>{events.push('speak');callback('playing');}});t.after(()=>a.c.destroy());a.c.enable();assert.deepEqual(events,['prepare']);await flush();a.c.listen('node/3');assert.deepEqual(events,['prepare','prepare','speak']);assert.equal(a.c.speechStatus,'voicePlaying');

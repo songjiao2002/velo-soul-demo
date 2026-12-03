@@ -1595,7 +1595,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile122";
+  var se = "20261203-mobile123";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1608,7 +1608,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile122").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile123").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4729,7 +4729,8 @@ window.addEventListener('velo:ready',()=>{
  });
  document.addEventListener('velo:screen',()=>{
   // The screen renderer releases its previous GPS watch. Keep the encounter's
-  // spoken places and destination, then reconnect from the new screen.
+  // spoken places and destination. A canceled loading clip can be retried.
+  liveNearby.cancelUnheardOffer();
   if(liveNearby.isActive()&&pe==='off'){
    liveNearby.gpsRequested=false;
    liveNearby.enabled=false;
