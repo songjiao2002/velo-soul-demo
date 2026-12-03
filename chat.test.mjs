@@ -126,6 +126,33 @@ test('real follow-up turns load the active character’s reason guidance in the 
   }
  }
 });
+test('ordinary chat and short spoken jokes use only the chosen localized exchange guidance; a letdown keeps its own prompt',async()=>{
+ const skills=await loadSoulSkills();
+ const probes={
+  en:['Which design would you put on the badge?','Haha, the badge has promoted itself.','I feel sad about losing that badge.'],
+  ko:['배지에 어떤 무늬가 어울릴까?','농담인데 배지가 자기한테 상을 줬어.','배지를 잃어버려서 속상했어.'],
+  zh:['徽章上你会画什么图案？','哈哈，徽章给自己颁了个奖。','徽章弄丢了，我有点难过。']
+ };
+ const rules=[];
+ for(const [soul,guide] of Object.entries(skills)){
+  const block=guide.split('### Everyday exchanges')[1]?.split(/^## /m)[0];
+  for(const language of Object.keys(probes)){
+   const line=block?.split(/\r?\n/u).find(s=>s.startsWith(language+' · '));
+   assert.ok(line,soul+' / '+language);rules.push({soul,language,line:line.slice(5)});
+  }
+ }
+ for(const rule of rules){
+  const {soul,language}=rule;
+  for(const [i,content] of probes[language].entries()){
+   const calls=[],messages=[{role:'user',content}];
+   const service=createChatService({env,fetchImpl:async(_,opts)=>{calls.push(JSON.parse(opts.body));return success();}});
+   await service.reply({soul,language,voice:i!==0,messages});
+   assert.equal(calls.length,1);assert.deepEqual(calls[0].messages.slice(1),messages);
+   const prompt=calls[0].messages[0].content;
+   assert.deepEqual(rules.filter(other=>prompt.includes(other.line)),i===2?[]:[rule],soul+' / '+language+' / '+content);
+  }
+ }
+});
 test('Popo keeps recent dialogue and can move beyond the last joke on ordinary and emotional turns',async()=>{
  let sent;
  const service=createChatService({env,fetchImpl:async(_,options)=>{sent=JSON.parse(options.body);return success();}});

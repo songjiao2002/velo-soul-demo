@@ -7,6 +7,14 @@ const assistant=content=>({role:'assistant',content});
 const make=(language,messages,invitation)=>planReasonFollowup({language,soul:{en:'lumi',ko:'mori',zh:'bori'}[language],messages},invitation);
 const invitation={place:{name:'Center Coffee',kind:'cafe',distance:284},line:'How about Center Coffee?'};
 
+test('asking why the companion phrased a joke that way follows its last line',()=>{
+ const answer='手套请一天假，理由是它也想摸一天鱼。';
+ const thread=[user('替我的手套写一句请假理由。'),assistant(answer)];
+ const plan=make('zh',[...thread,user('为什么要这么写？')]);
+ assert.equal(plan.precedingAnswer,answer);
+ assert.deepEqual(plan.history,thread);
+ assert.equal(make('zh',[...thread,user('为什么要这么写地址才符合邮寄规定？')]),null);
+});
 test('build a reason plan in each language with the preceding choice, including existing reasons',()=>{
  const examples=[
   ['en','Suppose the basket were a museum. Which object would you exhibit?','A crumpled receipt. Its creases look like decisions.','What makes that worth exhibiting?','exhibit'],

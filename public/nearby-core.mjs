@@ -36,21 +36,27 @@ const popoOffers={
   n=>`My stomach perked up at the name ${n}. How's yours doing? We could stop if you're hungry.`,
   (n,d)=>`How about ${n} for a break? ${d?`It's about ${d} as the crow flies. `:''}I can wait till the ride back, too.`,
   n=>`I vote for a peek at ${n}. Just a peek. Well… that's what I always say. What do you think?`,
-  n=>`I'm quite comfy back here. But say the word and I'll come snack-hunting with you at ${n}.`
+  n=>`I'm quite comfy back here. But say the word and I'll come snack-hunting with you at ${n}.`,
+  n=>`Fancy a stop at ${n}? If we find a treat we both like, my vote’s to split it.`,
+  n=>`We could stop at ${n} for a chat. You pick the topic. I’ll supply the completely biased opinion.`
  ],
  ko:[
   (n,d,thought,detour)=>`지도에 ‘${n}’ 보인다. ${d?`직선으로 ${d}쯤이야. `:''}${thought} ${detour?'계속 가기 전에 잠깐':'잠깐'} 들러 볼까?`,
   n=>`‘${n}’ 이름을 보니까 내 배가 먼저 대답하네. 넌 어때? 출출하면 들렀다 가자.`,
   (n,d)=>`잠깐 쉴 거면 ‘${n}’ 어때? ${d?`직선으로 ${d} 정도래. `:''}난 돌아오는 길까지 기다려도 돼.`,
   n=>`난 ‘${n}’에 한 표. 딱 구경만 하자고 해 놓고 매번 내가 제일 오래 고르긴 하지. 넌 어때?`,
-  n=>`여기 바구니도 꽤 편하네. 그래도 ‘${n}’에 먹을 거 보러 갈 땐 나도 데려가 줘.`
+  n=>`여기 바구니도 꽤 편하네. 그래도 ‘${n}’에 먹을 거 보러 갈 땐 나도 데려가 줘.`,
+  n=>`‘${n}’에 잠깐 들를까? 둘 다 마음에 드는 걸 찾으면 반씩 나눠 먹고 싶어.`,
+  n=>`‘${n}’에서 수다 좀 떨다 갈래? 주제는 네가 골라. 난 마음 가는 쪽 편들래.`
  ],
  zh:[
   (n,d,thought,detour)=>`「${n}」${d?`离这里直线大约 ${d}`:'就在附近'}。${thought}要不要${detour?'先':''}去看看开门了没？`,
   n=>`一看到「${n}」这名字，我的肚子就醒了。你的呢？要是也饿了，咱们可以去看看。`,
   (n,d)=>`想歇脚的话，「${n}」怎么样？${d?`直线大约 ${d}。`:''}回程再去，我也等得起。`,
   n=>`我投「${n}」一票。就去瞄一眼……好吧，每回说这话的都是我。你想去吗？`,
-  n=>`窝在车篮里还挺舒服的。不过，要是你想去「${n}」找点吃的，记得叫我。`
+  n=>`窝在车篮里还挺舒服的。不过，要是你想去「${n}」找点吃的，记得叫我。`,
+  n=>`想去「${n}」看看吗？要是真有咱俩都馋的，我申请一人一半。`,
+  n=>`要不去「${n}」歇会儿，聊个天？话题你挑，意见嘛，我可不保证公正。`
  ]
 };
 const moriOffers={
@@ -60,7 +66,9 @@ const moriOffers={
   n=>`What do you imagine when you hear “${n}”? I’m tempted to go and see if we guessed right.`,
   (n,d)=>`My vote goes to ${n}${d?`, about ${d} away in a straight line`:''}. Want to take a peek, or keep rolling?`,
   n=>`I wonder what I’d miss on a quick visit to ${n}. Fancy taking a proper look?`,
-  n=>`${n} belongs on my “come back someday” list. Unless you’d like to explore it now?`
+  n=>`${n} belongs on my “come back someday” list. Unless you’d like to explore it now?`,
+  n=>`I wonder what you’d hear if we stopped at ${n} for a moment. Shall we try?`,
+  n=>`Suppose you were showing me round ${n}. Where would you start? We could stop and let you play guide.`
  ],
  ko:[
   (n,d,_,detour)=>`‘${n}’에선 뭐가 제일 먼저 눈에 들어올까? ${d&&!detour?`직선으로 ${d}쯤이래. `:''}${detour?'가던 길 계속 가기 전에 잠깐':'우리 잠깐'} 들러 볼래?`,
@@ -68,7 +76,9 @@ const moriOffers={
   n=>`‘${n}’ 하면 뭐가 떠올라? 난 우리가 상상한 거랑 얼마나 비슷한지 보러 가고 싶어.`,
   (n,d)=>`나라면 ‘${n}’에 한 표야. ${d?`직선으로 ${d} 정도래. `:''}잠깐 구경할까, 좀 더 달릴까?`,
   n=>`‘${n}’에서 딱 한 가지만 자세히 볼 수 있다면 뭘 고르게 될까? 내키면 같이 찾아보자.`,
-  n=>`‘${n}’은 다음에 궁금한 곳으로 남겨 둬도 좋겠다. 아니면 이번에 한번 볼래?`
+  n=>`‘${n}’은 다음에 궁금한 곳으로 남겨 둬도 좋겠다. 아니면 이번에 한번 볼래?`,
+  n=>`‘${n}’에 잠깐 멈추면 어떤 소리가 들릴까? 내키면 귀 기울여 보자.`,
+  n=>`네가 나한테 ‘${n}’을 소개한다면 어디부터 보여 주고 싶어? 잠깐 들러서 네가 안내해 줘도 좋겠다.`
  ],
  zh:[
   (n,d,_,detour)=>`我想凑近看看「${n}」。${d&&!detour?`直线大约 ${d}。`:''}要不要${detour?'先':''}绕过去瞧一眼？`,
@@ -76,7 +86,9 @@ const moriOffers={
   n=>`听见「${n}」这个名字，你会想到什么？我有点想去对对答案。`,
   (n,d)=>`我投「${n}」一票。${d?`直线大约 ${d}。`:''}你想去探个究竟，还是再骑一段？`,
   n=>`要是在「${n}」只能仔细看一样东西，我会挑什么呢？有兴趣的话一起去找找。`,
-  n=>`我想把「${n}」记在下次探险的清单上。除非你现在就想去？`
+  n=>`我想把「${n}」记在下次探险的清单上。除非你现在就想去？`,
+  n=>`我有点好奇「${n}」那边会有什么声音。想过去停一停，一起听听吗？`,
+  n=>`想不想在「${n}」当一回我的向导？我好奇你会先带我看哪儿。`
  ]
 };
 const luluOffers={
@@ -86,7 +98,9 @@ const luluOffers={
   n=>`Could we have a minute at ${n}, just to ourselves? Another day would suit me too.`,
   (n,d)=>`How does a breather at ${n} sound?${d?` It’s about ${d} away as the crow flies.`:''} There’s no hurry.`,
   n=>`I like a ride with room to linger. If you feel that way too, we could stop at ${n}.`,
-  n=>`Shall we save ${n} for the way back? I’m enjoying riding along with you just now.`
+  n=>`Shall we save ${n} for the way back? I’m enjoying riding along with you just now.`,
+  n=>`We could pause at ${n} and see how long we feel like staying. That’s all the planning I need.`,
+  n=>`Fancy stopping at ${n} to trade one favourite bit of the ride? I’d like to hear yours.`
  ],
  ko:[
   (n,d,_,detour)=>`‘${n}’이 근처에 있어. ${d&&!detour?`직선으로 ${d}쯤이야. `:''}${detour?'먼저 잠깐':'잠깐'} 쉬어 갈래?`,
@@ -94,7 +108,9 @@ const luluOffers={
   n=>`‘${n}’에서 우리끼리 잠깐 조용히 있어 볼까? 오늘 그냥 지나가도 괜찮아.`,
   (n,d)=>`숨 한번 돌리고 싶으면 ‘${n}’에 들러도 좋겠다. ${d?`직선으로 ${d} 정도야. `:''}서두를 건 없어.`,
   n=>`난 한 곳에 조금 오래 머무는 쪽이 좋아. 너도 그런 기분이면 ‘${n}’에 잠깐 들를래?`,
-  n=>`‘${n}’은 돌아오는 길로 남겨 둘까? 난 지금 이렇게 나란히 달리는 것도 좋아.`
+  n=>`‘${n}’은 돌아오는 길로 남겨 둘까? 난 지금 이렇게 나란히 달리는 것도 좋아.`,
+  n=>`‘${n}’에 잠깐 들를까? 얼마나 머물지는 그때 정해도 되잖아.`,
+  n=>`‘${n}’에서 잠깐 쉬면서 오늘 좋았던 순간을 하나씩 얘기해 볼래? 네 얘기가 듣고 싶어.`
  ],
  zh:[
   (n,d,_,detour)=>`「${n}」${d&&!detour?`离这里直线大约 ${d}`:'就在附近'}。想${detour?'先':''}去那儿安静地歇一会儿吗？`,
@@ -102,7 +118,9 @@ const luluOffers={
   n=>`想去「${n}」留一分钟给我们自己吗？今天先路过也好。`,
   (n,d)=>`要是想缓口气，「${n}」怎么样？${d?`直线大约 ${d}。`:''}咱们不赶时间。`,
   n=>`我喜欢在一个地方多待一会儿。你也有这个兴致的话，可以在「${n}」停一停。`,
-  n=>`把「${n}」留到回程再去，好不好？我还挺喜欢现在这样陪着你骑。`
+  n=>`把「${n}」留到回程再去，好不好？我还挺喜欢现在这样陪着你骑。`,
+  n=>`想去「${n}」停一停吗？待多久，到时候咱们再商量。`,
+  n=>`要不要在「${n}」歇一会儿，各说一件这趟骑得开心的小事？我想听听你挑哪件。`
  ]
 };
 const soulOffers={lumi:moriOffers,mori:luluOffers,bori:popoOffers};

@@ -3,6 +3,7 @@
 const reasonWord=/\b(?:why|how come|what makes|what made|reason|reasoning)\b|为什么|为何|怎么会|什么原因|哪(?:里|一点).{0,8}(?:值得|吸引)|理由|왜|이유|어떤 점이/iu;
 const shortWhy=/^(?:but )?(?:why(?: not)?|how (?:so|come)|为什么(?:呢)?|为何|什么原因|理由呢|왜(?:요|지|일까|일까요)?|무슨 이유(?:야|예요)?)[?!？。！.\s]*$/iu;
 const connectedWhy=[
+ /^(?:你)?(?:为什么|为何)(?:你)?(?:要|会)?(?:这么|这样)(?:写|画|回答|形容|接)(?:的|呢)?[。？！.!?\s]*$/u,
  /\b(?:why (?:that|this|the one|so)\b|what (?:makes|made) (?:it|that|this|you choose|you pick)\b|what(?:'s| is) (?:the|your) reason (?:for|behind) (?:it|that|this)\b|(?:why|how come) (?:did|do|would|have) you (?:like|pick|choose|prefer|say|recommend|suggest|call|name|go for|think|find)\b.{0,55}\b(?:it|this|that|those|them|one|so)\b|why (?:is|was) (?:it|that|this) (?:your |a |the )?(?:pick|choice|favorite|favourite|worth|special|better)\b)/iu,
  /(?:为什[么麼]|为何|怎么会).{0,20}(?:这么(?:说|想|叫|选)|这样(?:说|想|叫|选)|选(?:它|这|那)|推荐(?:它|这|那)|(?:喜欢|看中|选择|想到)(?:它|这个|那个|这句|那句)|这么巧)|(?:这|那)(?:个(?:名字|选择|想法|地点)?|句(?:话|诗)?|里|一点).{0,12}(?:好在|值得|吸引|什么原因|理由)/u,
  /(?:왜|어떤 점이).{0,35}(?:그(?:걸|게|게요|곳|래|렇게|거|런|\s+(?:말|이름|시|생각|장소|곳|쪽|걸|게|문장))|이(?:걸|게|곳)|추천|골랐|선택)|(?:그|이)(?:걸|게|곳|\s+(?:이름|말|시|문장|곳|생각)).{0,24}(?:이유|왜|어떤 점)/u
