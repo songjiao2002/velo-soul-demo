@@ -10,6 +10,22 @@ const body={soul:'lumi',language:'zh',image};
 const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,visibleDetail:'purple car',reply:'That purple car looks like a little grape on wheels!'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
 const upstream=v=>json({choices:[{message:{content:JSON.stringify(v)},finish_reason:'stop'}]});
+test('asking for the current scene uses the same photo and observation request as the automatic watcher',async()=>{
+ const questions={zh:'我在咖啡馆，现在是晚上，你看到啥了？',en:'It’s night and I’m in a café. What can you see?',ko:'지금 밤이고 카페 안이야. 눈앞에 뭐가 있어?'};
+ for(const [language,question] of Object.entries(questions)){
+  const calls=[];
+  const svc=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_,options)=>{
+   calls.push(JSON.parse(options.body));return upstream({...observed,scene:'other',visibleDetail:'blue cup',reply:'blue cup'});
+  }});
+  const payload={language,soul:'bori',image};
+  await svc.reply(payload,{vision:true});
+  await svc.reply({...payload,messages:[{role:'user',content:question}]});
+  assert.equal(calls.length,2);assert.deepEqual(calls[1],calls[0]);
+  const specific='Is that the sun?';
+  await svc.reply({...payload,messages:[{role:'user',content:specific}]});
+  assert.ok(calls[2].messages.at(-1).content.some(part=>part.text===specific));
+ }
+});
 test('invented rider habits in creative replies stay inside a story with varied framing',()=>{
  for(const [language,line] of [['en','Your thumb always rests there when you think.'],['ko','네 손이 늘 그 자리에 머물러.'],['zh','因为每次你往里塞点心，它就鼓起小肚子。']]){
   const payload={language,messages:[{role:'user',content:'Imagine a story.'}]};
