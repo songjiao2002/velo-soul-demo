@@ -204,7 +204,7 @@ test('ride microphone status, retry and text fallback follow the live session in
   assert.equal(toggle['aria-pressed'],'false');assert.equal(replay.hidden,true);assert.equal(caption.textContent,'');
  }
 });
-import {questionCameraContext} from './public/soul-vision.mjs';
+import {questionCameraContext,awaitQuestionFrame,createVisionProbe,captureVisionFrame} from './public/soul-vision.mjs';
 test('a rider asking to look can use a live preview independently of background commentary',()=>{
  const video={readyState:4,videoWidth:640,videoHeight:480};
  let count=0;
@@ -219,4 +219,24 @@ test('a rider asking to look can use a live preview independently of background 
  for(const [extra,reason] of cases)assert.equal(request(extra).context.cameraFrameStatus,reason);
  assert.deepEqual(request({withImage:false}),{cameraConnected:true});
  assert.equal(count,1);
+});
+test('a visual question waits briefly for first pixels, and never captures a held or disconnected preview',async()=>{
+ const starting={context:{cameraFrameStatus:'starting'}},ready={image:'fresh-jpeg'};
+ let reads=0;
+ const read=()=>++reads===2?ready:starting;
+ assert.deepEqual(await awaitQuestionFrame(starting,read,undefined,async()=>{}),ready);
+ assert.equal(reads,2);
+ for(const video of [{paused:true},{ended:true},{srcObject:null},{srcObject:{getVideoTracks:()=>[]}},
+   {srcObject:{getVideoTracks:()=>[{enabled:false}]}},{srcObject:{getVideoTracks:()=>[{muted:true}]}}]){
+  const preview={videoWidth:640,videoHeight:480,readyState:4,...video};
+  const current=questionCameraContext({state:'live',video:preview,withImage:true,capture:()=>assert.fail('Frozen pixels')});
+  assert.equal(current.context.cameraFrameStatus,'unavailable');
+  assert.equal(createVisionProbe(()=>preview)(),undefined);
+  assert.throws(()=>captureVisionFrame(preview),/camera/);
+ }
+ const paused={context:{cameraFrameStatus:'paused'}};
+ assert.equal(await awaitQuestionFrame(starting,()=>paused,undefined,async()=>{}),paused);
+ assert.equal(await awaitQuestionFrame(paused,()=>assert.fail('Sharing off')),paused);
+ const controller=new AbortController();
+ await assert.rejects(awaitQuestionFrame(starting,()=>assert.fail('Ride closed'),controller.signal,async()=>controller.abort()),{name:'AbortError'});
 });

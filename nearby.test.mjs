@@ -26,6 +26,13 @@ test('a real request to choose a stop with no map results cannot stream an inven
  }
 });
 const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
+test('a rider asking before the map is ready hears that the lookup is pending',async()=>{
+ const svc=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:()=>{throw Error('No invented stop while waiting');}});
+ for(const soul of ['lumi','mori','bori']){
+  const reply=await svc.reply({soul,language:'en',voice:true,context:{nearbyPending:true},messages:[{role:'user',content:'Where should we go?'}]});
+  assert.match(reply.reply,/waiting for the nearby map results/);
+ }
+});
 const fixture={elements:[
  {type:'node',id:1,lat:37.545,lon:127.040,tags:{name:'Test Museum','name:ko':'시험 박물관',tourism:'museum'}},
  {type:'way',id:2,center:{lat:37.546,lon:127.041},tags:{name:'Test Garden',leisure:'garden'}},
@@ -256,6 +263,42 @@ test('a screen change retries an unheard offer once and ignores playback callbac
 });
 test('search opt-in and manual replay prepare browser audio synchronously before playback',async t=>{
  const events=[],data={id:'search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')};const a=companion(async()=>Response.json(data),{canSpeakManual:()=>true,prepareSpeech:()=>{events.push('prepare');return Promise.resolve(true);},speak:(line,language,callback)=>{events.push('speak');callback('playing');}});t.after(()=>a.c.destroy());a.c.enable();assert.deepEqual(events,['prepare']);await flush();a.c.listen('node/3');assert.deepEqual(events,['prepare','prepare','speak']);assert.equal(a.c.speechStatus,'voicePlaying');
+});
+test('moderate GPS gives each companion an optional area stop after a destination, without a distance or routing claim',async t=>{
+ const gps={...point,accuracy:140};
+ const service=createNearbyService({fieldPlaces:[],now:()=>time,fetchImpl:async()=>Response.json(fixture)});
+ for(const [soul,kind] of [['lumi','museum'],['mori','garden'],['bori','cafe']]){
+  let location=null;
+  const a=companion(async(_,opts)=>Response.json(await service.search(JSON.parse(opts.body))),{
+   autoStart:true,getSoul:()=>soul,getSession:()=>soul,getPoint:()=>location,getGPSState:()=>location?'weak':'waiting',
+   canSpeak:()=>true,getRoutePoint:()=>null
+  });t.after(()=>a.c.destroy());
+  a.c.riderTurn('想去首尔森林');a.c.tick();assert.equal(a.calls,0);
+  location=gps;a.c.tick();await flush();a.c.tick();
+  assert.equal(a.spoken.length,1);assert.equal(a.c.lastInvited.kind,kind);
+  assert.equal(a.c.lastInvited.distance,null);assert.doesNotMatch(a.spoken[0],/\d+\s*(?:m|km)\b/i);
+  assert.equal(a.c.context().riderDestination,'想去首尔森林');
+  const place=service.resolve(a.c.context().nearbyId,soul).places[0];assert.equal(place.distance,null);
+  await a.c.plan(place.id);assert.equal(a.calls,1);
+  await assert.rejects(service.route({point:gps,searchId:a.c.result.id,placeId:place.id}),{code:'search_again'});
+  a.c.riderTurn('这次不去');assert.deepEqual(a.c.context().declinedPlaceIds,[place.id]);
+  a.c.riderTurn('不要绕路');a.c.tick();assert.equal(a.spoken.length,1);
+ }
+ await assert.rejects(service.search({point:{...gps,accuracy:251},soul:'bori'}),{code:'invalid_location'});
+ await assert.rejects(service.search({point:{...gps,time:time-31000},soul:'bori'}),{code:'invalid_location'});
+});
+test('a place request made before the first fix survives ordinary conversation and is fulfilled once the map is ready',async t=>{
+ for(const [soul,request] of [['lumi','추천할 만한 곳 있어?'],['mori','推荐个地方'],['bori','Recommend a café']]){
+  let location=null,finish;
+  const a=companion(()=>new Promise(resolve=>finish=resolve),{autoStart:true,getSoul:()=>soul,getSession:()=>soul,getPoint:()=>location,
+   getGPSState:()=>location?'connected':'waiting',canSpeak:()=>true});t.after(()=>a.c.destroy());
+  a.c.riderTurn('想去首尔森林');a.c.riderTurn(request);
+  assert.equal(a.c.context().nearbyPending,true,request);a.c.riderTurn('Thanks');
+  location=point;a.c.tick();assert.equal(a.calls,1);assert.equal(a.spoken.length,0);
+  finish(Response.json({id:'resolved',soul,places:rankPlaces(parsePlaces(fixture),point,soul)}));await flush();a.c.tick();a.c.tick();
+  assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyPending,undefined);
+  assert.equal(a.c.requestedIdea,false);assert.equal(a.c.riderDestination,'想去首尔森林');
+ }
 });
 test('automatic suggestions wait for quiet, deduplicate and stop with stale GPS',async t=>{
  const a=companion(async()=>Response.json({id:'test-search',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.tick();assert.equal(a.spoken.length,0);a.allow();a.c.tick();assert.equal(a.spoken.length,1);a.c.tick();assert.equal(a.spoken.length,1);assert.equal(a.c.context().nearbyId,'test-search');a.now(time+31000);a.c.tick();assert.deepEqual(a.c.context(),{});
@@ -524,6 +567,16 @@ test('fallback map locations are bounded and unrelated or malformed POIs stay ex
  for(const lat of [-84,-37,0,37,84])for(const lon of [-179.999,0,179.999]){const tiles=nearbyTiles({lat,lon});assert.ok(tiles.length>0&&tiles.length<=25);assert.ok(tiles.every(t=>t.x>=0&&t.x<2**t.z&&t.y>=0&&t.y<2**t.z));}
  const feature={id:123,type:1,properties:{name:'Test Gallery',subclass:'art_gallery','name:ko':'시험 전시관'},toGeoJSON:()=>({geometry:{type:'Point',coordinates:[127.04,37.544]}})};
  assert.equal(mapPlace(feature,{z:14,x:1,y:1}).kind,'gallery');assert.equal(mapPlace({...feature,properties:{name:'Hospital',subclass:'clinic'}},{z:14,x:1,y:1}),null);assert.equal(mapPlace({...feature,type:3},{z:14,x:1,y:1}),null);
+});
+test('a London map search requests local POI detail for all three companions',async()=>{
+ const london={...point,lat:51.5077,lon:-.1280};
+ const lookup=createMapPlaceLookup({now:()=>time,fetchImpl:async url=>url.endsWith('/planet')?Response.json({tiles:['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf']}):new Response(new Uint8Array([0])),decode:(_,tile)=>tile.z===14?[
+  {id:'m',name:'Museum',kind:'museum',lat:london.lat,lon:london.lon},
+  {id:'g',name:'Garden',kind:'garden',lat:london.lat,lon:london.lon},
+  {id:'c',name:'Cafe',kind:'cafe',lat:london.lat,lon:london.lon}
+ ]:[]});
+ const places=await lookup(london);
+ for(const [soul,kind] of [['lumi','museum'],['mori','garden'],['bori','cafe']])assert.equal(rankPlaces(places,london,soul)[0]?.kind,kind);
 });
 test('map fallback caches decoded tiles and rejects metadata pointing outside its provider',async()=>{
  let count=0;const lookup=createMapPlaceLookup({now:()=>time,fetchImpl:async url=>{count++;return url.endsWith('/planet')?Response.json({tiles:['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf']}):new Response(new Uint8Array([0]));},decode:()=>parsePlaces(fixture)});

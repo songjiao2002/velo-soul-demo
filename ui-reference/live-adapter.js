@@ -1,5 +1,40 @@
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
+let initialNearbyFix=null;
+const toggleRideGPS=It;
+It=function(){
+ initialNearbyFix=null;
+ toggleRideGPS();
+ if(de===null||pe!=='waiting')return;
+ const watch=li;
+ const current=()=>de!==null&&li===watch&&!document.hidden&&['waiting','weak'].includes(pe);
+ // A previously granted network fix may arrive before the high-accuracy watch.
+ // It supplies nearby ideas only. The watch still owns the route, speed and map.
+ const grant=H()?Cs.checkPermissions().then(p=>p.location==='granted'||p.coarseLocation==='granted'):
+  navigator.permissions?.query({name:'geolocation'}).then(p=>p.state==='granted');
+ Promise.resolve(grant).then(allowed=>{
+  if(!allowed||!current())return;
+  Je()?.getCurrentPosition(position=>{
+   if(!current())return;
+   const point=Gs(position);
+   if(point){initialNearbyFix={watch,point};liveNearby?.tick();}
+  },()=>{},{enableHighAccuracy:false,maximumAge:15000,timeout:6000});
+ }).catch(()=>{});
+};
+let backgroundGPSRide=null;
+const pauseRideInBackground=Wo,resumeRideInForeground=Bo;
+Wo=function(){
+ if(de!==null&&['welcome','camera','ride'].includes(D))backgroundGPSRide=y?.id||P;
+ pauseRideInBackground();
+};
+Bo=function(){
+ if(document.hidden)return;
+ const resumeGPS=backgroundGPSRide!==null&&backgroundGPSRide===(y?.id||P)&&['welcome','camera','ride'].includes(D);
+ backgroundGPSRide=null;
+ resumeRideInForeground();
+ if(resumeGPS&&de===null&&pe==='paused'&&!cameraPaused)It();
+ liveNearby?.tick();
+};
 nt=liveVisionCopy;
 let observationOffRide=null,quietSceneRide=null,backgroundCameraRide=null;
 let currentCameraError;
@@ -25,7 +60,9 @@ const referenceCatalogInvitation=yl;
 yl=function(place){if(!liveNearby?.enabled&&p('placeStatus'))return referenceCatalogInvitation(place);};
 window.addEventListener('velo:ready',()=>{
  liveNearby=new LiveNearby({
-  getPoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
+  getPoint:()=>de!==null&&['waiting','connected','weak'].includes(pe)?
+   (usableAreaFix(oe)?oe:initialNearbyFix?.watch===li?initialNearbyFix.point:null):null,
+  getRoutePoint:()=>de!==null&&pe==='connected'?oe:null,getSoul:()=>P,getLanguage:S,getVoiceLanguage:()=>liveOutputLanguage(W,P),
   getSession:()=>['welcome','camera','ride'].includes(D)?P:null,ensureGPS:()=>{if(de===null)It();},getGPSState:()=>pe,isPaused:()=>cameraPaused||!Z,
   autoStart:true,showEntry:false,isActive:()=>['welcome','camera','ride'].includes(D),
   canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&(!M?.active||!me.openingPending())&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),

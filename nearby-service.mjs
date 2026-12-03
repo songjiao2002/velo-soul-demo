@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {allowedRequestOrigin} from './native-origin.mjs';
-import {freshPoint,rankPlaces,placeName,samePlace,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {freshPoint,suggestionPoint,rankPlaces,placeName,samePlace,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 import {SEOUL_FOREST_PLACES} from './public/seoul-forest-catalog.mjs';
 const FOREST_PROVIDER='Seoul Forest catalog';
@@ -57,7 +57,7 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
   },
   async search(body){
    const p=body?.point,soul=body?.soul,language=['en','ko','zh'].includes(body?.language)?body.language:'en';
-   if(!freshPoint(p,now())||!INTERESTS[soul])throw new NearbyError('invalid_location',400);trim();
+   if(!suggestionPoint(p,now())||!INTERESTS[soul])throw new NearbyError('invalid_location',400);trim();
    const field=fieldPlaces.filter(place=>INTERESTS[soul].includes(place.kind)&&metersBetween(p,place)<=2000);
    // Share a roughly 200 m grid area with the POI provider, never a ride trail.
    const job=liveCell(Math.round(p.lat*500)/500,Math.round(p.lon*500)/500);
@@ -76,7 +76,7 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
    ]:live;
    const places=rankPlaces(candidates,p,soul,language,field.length?SEOUL_FOREST_RESULT_LIMIT:5);
    const hasField=places.some(place=>place.fieldCatalog),hasLive=places.some(place=>!place.fieldCatalog);
-   const provider=hasField?(hasLive?cached.provider+' + '+FOREST_PROVIDER:FOREST_PROVIDER):cached.provider;
+   const provider=hasField&&hasLive?cached.provider+' + '+FOREST_PROVIDER:hasField?FOREST_PROVIDER:cached?.provider??FOREST_PROVIDER;
    const id=randomUUID();searches.set(id,{soul,candidates:places,at:now()});while(searches.size>300)searches.delete(searches.keys().next().value);
    return {id,soul,places,fetchedAt:cached?.at??now(),provider,radius:2000,...(!cached&&{refreshLive:true})};
   },

@@ -9,6 +9,7 @@ import {allowsLiteralHesitation,isOnlyHesitation} from './spoken-hesitation.mjs'
 import {newVoiceTurnId,serverVoiceTurnId} from './speech-cache.mjs';
 import {appFetch} from './app-network.mjs';
 import {replyLanguage,needsCamera} from './input-language.mjs';
+import {awaitQuestionFrame} from './soul-vision.mjs';
 import {contextualRideQuickReply} from './ride-quick-replies.mjs';
 import {COMMUNICATION_LIMIT_COPY,conversationServiceError,isConversationLimit,conversationMessages} from './conversation-limits.mjs';
 
@@ -179,12 +180,12 @@ export class HandsFreeConversation {
   else this.stop(['not-allowed','service-not-allowed'].includes(reason)?'denied':'network');
  }
  requestFor(text,language){
-  const extra=this.getContext(needsCamera(text)),messages=conversationMessages(this.histories[this.soul],text);
+  const extra=this.getContext(needsCamera(text,this.histories[this.soul])),messages=conversationMessages(this.histories[this.soul],text);
   return {url:extra.image?'/api/chat/scene':'/api/chat',body:{voice:true,soul:this.soul,language,messages,context:extra.context,image:extra.image}};
  }
  beginRequest(request,text,controller,ticket,prepareInMemory=false){
   const voiceTurnId=ticket||newVoiceTurnId();
-  const id=request.url==='/api/chat'&&!needsCamera(text)&&this.canPrepareFirstSpeech()?serverVoiceTurnId(voiceTurnId):undefined;
+  const id=request.url==='/api/chat'&&!needsCamera(text,this.histories[this.soul])&&this.canPrepareFirstSpeech()?serverVoiceTurnId(voiceTurnId):undefined;
   const response=this.fetchImpl(request.url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/x-ndjson'},signal:controller.signal,body:JSON.stringify({...request.body,voiceTurnId:serverVoiceTurnId(voiceTurnId),firstSpeechId:id,inlineFirstSpeech:id?true:undefined,recognitionDraft:ticket})});
   const quiet=prepareInMemory&&id?prepareQuietVoice(response,{soul:request.body.soul,
     allowLiteralHesitation:allowsLiteralHesitation(text,request.body.messages.at(-2)?.content),joinReactions:true,signal:controller.signal}):null;
@@ -233,7 +234,7 @@ export class HandsFreeConversation {
   const language=replyLanguage(text,this.language,this.soul);
   if(this.matchingNameReason(text,language))return false;
   const shortFollowup=bareWhy(text);
-  if(this.draft||text.length>512||(!substantialPreview(text)&&!shortFollowup)||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
+  if(this.draft||text.length>512||(!substantialPreview(text)&&!shortFollowup)||needsCamera(text,this.histories[this.soul])||endConversation.test(text)||repeatRequest.test(text))return;
   if(contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]))return;
   try{
    const request=ticket&&recognitionContext?{url:'/api/chat',body:{voice:true,soul:this.soul,language,context:recognitionContext.context,
@@ -291,7 +292,11 @@ export class HandsFreeConversation {
   this.setState('thinking');const controller=draft?.controller||new AbortController();this.controller=controller;const timeout=this.setTimer(()=>controller.abort(),35000);
   let request=retryRequest||draft?.request||confirmedRequest,receivedReply=false;
   try{
-   request??=this.requestFor(text,language);
+   if(!request||retryRequest&&(request.body.image||request.body.context?.cameraFrameStatus))request=this.requestFor(text,language);
+   if(request.body.context?.cameraFrameStatus==='starting'){
+    const snapshot=await awaitQuestionFrame(request.body,()=>this.getContext(true),controller.signal);
+    request={url:snapshot.image?'/api/chat/scene':'/api/chat',body:{...request.body,context:snapshot.context,image:snapshot.image}};
+   }
    if(language==='en'&&spokenLetterY.test(text)){
     if(retryRequest)request=this.requestFor(text,language);
     const currentWhyPlace=this.placeWhyContext(request.body.context);

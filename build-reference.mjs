@@ -64,6 +64,7 @@ replace('p("rideSettings")?.querySelector("[name=ride-language]:checked")?.value
 replace('V.setInputLanguage(i.target.value), e ? (M.start(P, yi()), _n()) : !V.isOpen()', '!e && !V.isOpen()');
 replace('      if (M?.active) {\n        M.start(P, option.value);\n        _n();\n      }','');
 replace('fi(), M?.stop(), ae?.stop();','fi();');
+replace('if (ct && y && D === "ride") { ct = false; qt(); if (de === null) It(); }','if (ct && y && D === "ride") { ct = false; qt(); }');
 replace('W === "ko" ? Di.mori[0].line', 'W === "zh" ? "骑得有点快啦，我们慢一点吧。" : W === "ko" ? Di.mori[0].line');
 replace('playing: e === "ko" ? "한국어 목소리 재생 중" : "영어 목소리 재생 중"', 'playing: e === "zh" ? "正在播放中文语音" : e === "ko" ? "한국어 목소리 재생 중" : "English voice playing"');
 replace('playing: W === "en" ? "영어 목소리 재생 중" : "한국어 목소리 재생 중"', 'playing: W === "zh" ? "正在播放中文语音" : W === "ko" ? "한국어 목소리 재생 중" : "English voice playing"');

@@ -31,6 +31,17 @@ test('minimal speech in each language yields only the companion’s short afterw
  }
 });
 
+test('a translation cannot introduce speech-count or silence claims absent from the source',async()=>{
+ const sourceDiary={title:'A blue window',body:'I liked the blue window.'};
+ for(const [language,body] of [['en','Their silence was a kindness.'],['ko','라이더는 세 마디만 했다.'],['zh','骑手只说了三句话。']]){
+  const payload={...input('bori',language),sourceDiary};
+  const data={choices:[{message:{content:JSON.stringify({title:'Memory',paragraphs:[body]})}}]};
+  assert.throws(()=>diaryResult(data,payload,{ChatError,model:'test'}),{code:'invalid_diary_evidence'});
+  const fetchImpl=async()=>Response.json({rideId:payload.rideId,soul:payload.soul,language,title:'Memory',body});
+  await assert.rejects(generateRideDiary({id:payload.rideId,soul:payload.soul},language,{sourceDiary,fetchImpl}),/invalid_diary/);
+ }
+});
+
 test('extracting useful rider words preserves concise content and corrections without admitting partials from the same exchange',async()=>{
  const kept=['Tea.','서울숲','太累了。','That would be lovely.','That was a blue door.','No, I meant tea.'];
  for(const text of kept)assert.equal(isDiaryFragment(text),false,text);

@@ -1,7 +1,7 @@
 /* The Site previews a phone; installed apps already have real system bars. */
 html.native-app {
-  --screen-top: env(safe-area-inset-top, 0px);
-  --screen-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  --screen-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --screen-bottom: max(10px, env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
 }
 html.native-app .status-bar,
 html.native-app .gesture-area { display: none !important; }
@@ -171,6 +171,46 @@ body[data-screen="diary"]:not(.camera-open) > .app-tabbar {
 }
 
 /* Rider and companion take turns in the same camera balloon. */
+.camera-fullscreen[data-scene-mode] {
+  --ride-bottom: calc(16px + max(var(--screen-bottom), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+  display: grid;
+  grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+}
+html.mobile-layout .camera-fullscreen .camera-top {
+  padding-top: calc(10px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
+  padding-left: calc(13px + max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)));
+  padding-right: calc(13px + max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)));
+}
+.camera-fullscreen[data-scene-mode] .camera-bottom {
+  position: relative;
+  inset: auto;
+  grid-area: 3 / 1;
+  align-items: end;
+  width: min(100%, 440px);
+  margin: 0 auto var(--ride-bottom);
+}
+.camera-fullscreen .camera-capture-controls {
+  row-gap: 8px;
+}
+.camera-fullscreen .camera-capture-controls .camera-photo-preview {
+  position: relative;
+  bottom: auto;
+}
+.camera-fullscreen .camera-control-status {
+  position: relative;
+  inset: auto;
+  grid-area: 2 / 1;
+  justify-self: center;
+  max-width: min(34em, calc(100% - 36px));
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: #f8f8f8;
+  color: #242424;
+}
+@media (max-height: 500px) {
+  .camera-fullscreen .camera-live-caption { grid-area: 1 / 1 / 2 / 2; bottom: 8px; }
+}
 .camera-fullscreen .camera-live-caption #heardText {
   display: none;
   margin: 0 !important;

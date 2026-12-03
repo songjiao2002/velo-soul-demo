@@ -113,6 +113,11 @@ public class ExampleInstrumentedTest {
         awaitTrue("document.body.dataset.screen === 'journal' && !!document.querySelector('[data-diary-open]')");
         js("document.querySelector('[data-diary-open]').click()");
         awaitTrue("document.body.dataset.screen === 'diary' && !!document.querySelector('#diaryText')");
+        assertEquals("diary has its own scrollport between both fixed system regions", "true", js(
+            "(()=>{const app=document.querySelector('#app'),toolbar=document.querySelector('.app-utilities'),tabs=document.querySelector('.app-tabbar');" +
+            "const a=app.getBoundingClientRect(),t=toolbar.getBoundingClientRect(),b=tabs.getBoundingClientRect();" +
+            "app.scrollTop=app.scrollHeight;const last=document.querySelector('.diary-entry-time').getBoundingClientRect();" +
+            "return getComputedStyle(app).overflowY==='auto' && scrollY===0 && a.top>=t.bottom-1 && a.bottom<=b.top+1 && last.bottom<=b.top+1;})()"));
         assertEquals("3",js("document.querySelectorAll('#diaryText p').length"));
         assertEquals("true",js("document.querySelector('.diary-entry').dataset.diaryId === 'lulu-example' && document.querySelector('#diaryText p').textContent.startsWith('Lulu here. There’s no hurry to close this day.') && document.querySelector('#diaryText p:nth-child(2)').textContent.startsWith('Even without many words')"));
         js("document.querySelector('.diary-translation summary').click();document.querySelector('[data-diary-language=zh]').click()");
@@ -125,6 +130,14 @@ public class ExampleInstrumentedTest {
         awaitTrue("document.body.dataset.screen === 'welcome'");
         js("document.querySelector('[data-action=encounter]').click()");
         awaitTrue("['companion-pause','capture','companion-mic','camera-exit'].every(action => document.querySelector('[data-action='+action+']')?.getBoundingClientRect().height > 0)");
+        assertEquals("ride captions are legible and status clears the photo and camera controls", "true", js(
+            "(()=>{const q=s=>document.querySelector(s),heard=q('#heardText'),balloon=heard.parentElement,status=q('#cameraControlStatus'),photo=q('#downloadPhoto');" +
+            "const previous=[balloon.dataset.speaker,heard.textContent,[...status.childNodes],photo.disabled];" +
+            "try{balloon.dataset.speaker='rider';heard.textContent='What can you see?';status.textContent='Microphone on';photo.disabled=false;" +
+            "const rect=e=>e.getBoundingClientRect(),row=rect(status),thumb=rect(photo),camera=rect(q('#capturePhoto'));" +
+            "const menu=rect(q('[data-action=ride-settings-open]')),inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'))||0;" +
+            "return rect(heard).height>0 && getComputedStyle(heard).color==='rgb(36, 36, 36)' && getComputedStyle(balloon,'::before').backgroundColor==='rgb(248, 248, 248)' && menu.top>=inset && row.height>0 && thumb.height>0 && row.bottom<=thumb.top && thumb.bottom<=camera.top;" +
+            "}finally{if(previous[0]===undefined)delete balloon.dataset.speaker;else balloon.dataset.speaker=previous[0];heard.textContent=previous[1];status.replaceChildren(...previous[2]);photo.disabled=previous[3];}})()"));
         js("document.querySelector('[data-action=companion-pause]').click()");
         awaitTrue("document.querySelector('[data-action=companion-pause]').getAttribute('aria-pressed') === 'false'");
         js("document.querySelector('[data-action=companion-pause]').click()");

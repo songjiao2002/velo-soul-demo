@@ -1,7 +1,8 @@
 import {metersBetween} from './seoul-places.mjs';
 export const INTERESTS={lumi:['museum','gallery','attraction','historic','artwork','viewpoint'],mori:['park','garden','nature_reserve','viewpoint','rest_area'],bori:['cafe','bakery','restaurant','ice_cream','food_court']};
 export const CATEGORY_NAMES={en:{museum:'museum',gallery:'gallery',attraction:'sight',historic:'historic place',artwork:'public art',viewpoint:'viewpoint',park:'park',garden:'garden',nature_reserve:'nature reserve',rest_area:'rest area',cafe:'café',bakery:'bakery',restaurant:'restaurant',ice_cream:'ice cream shop',food_court:'food court'},ko:{museum:'박물관',gallery:'갤러리',attraction:'명소',historic:'역사 장소',artwork:'공공 미술',viewpoint:'전망대',park:'공원',garden:'정원',nature_reserve:'자연 보호 구역',rest_area:'쉼터',cafe:'카페',bakery:'빵집',restaurant:'음식점',ice_cream:'아이스크림 가게',food_court:'푸드 코트'},zh:{museum:'博物馆',gallery:'画廊',attraction:'景点',historic:'历史地点',artwork:'公共艺术',viewpoint:'观景点',park:'公园',garden:'花园',nature_reserve:'自然保护区',rest_area:'休息点',cafe:'咖啡馆',bakery:'面包店',restaurant:'餐厅',ice_cream:'冰淇淋店',food_court:'美食广场'}};
-export function freshPoint(p,now=Date.now()){return !!p&&[p.lat,p.lon,p.accuracy,p.time].every(Number.isFinite)&&Math.abs(p.lat)<=85&&Math.abs(p.lon)<=180&&p.accuracy>=0&&p.accuracy<=60&&now-p.time<=30000&&p.time-now<=5000;}
+export function suggestionPoint(p,now=Date.now()){return !!p&&[p.lat,p.lon,p.accuracy,p.time].every(Number.isFinite)&&Math.abs(p.lat)<=85&&Math.abs(p.lon)<=180&&p.accuracy>=0&&p.accuracy<=250&&now-p.time<=30000&&p.time-now<=5000;}
+export function freshPoint(p,now=Date.now()){return suggestionPoint(p,now)&&p.accuracy<=60;}
 export function placeName(p,language){return p.names?.[language]||p.name;}
 export const SEOUL_FOREST_RESULT_LIMIT=12;
 export function samePlace(a,b){
@@ -15,7 +16,7 @@ export function rankPlaces(places,point,soul,language='en',limit=5){
  const interests=INTERESTS[soul];if(!interests)return [];
  const compare=(a,b)=>(interests.indexOf(a.kind)*100+a.distance)-(interests.indexOf(b.kind)*100+b.distance)||a.id.localeCompare(b.id);
  const ranked=places.filter(p=>interests.includes(p.kind)).map(p=>({...p,name:placeName(p,language),distance:metersBetween(point,p)}))
-  .filter(p=>p.distance<=2000).sort(compare);
+  .filter(p=>p.distance+(point.accuracy>60?point.accuracy:0)<=2000).sort(compare);
  const selected=[];
  if(limit>5){
   // Reserve one slot per available interest before filling the rest by the usual score.
@@ -23,7 +24,7 @@ export function rankPlaces(places,point,soul,language='en',limit=5){
   for(const p of ranked)if(!represented.has(p.kind)&&!selected.some(q=>samePlace(p,q))){selected.push(p);represented.add(p.kind);}
  }
  for(const p of ranked){if(selected.length>=limit)break;if(!selected.some(q=>samePlace(p,q)))selected.push(p);}
- return selected.sort(compare).map(p=>({...p,distance:Math.round(p.distance)}));
+ return selected.sort(compare).map(p=>({...p,distance:point.accuracy>60?null:Math.round(p.distance)}));
 }
 const popoThoughts={
  en:{cafe:"I could make one cup last all afternoon.",bakery:"For a bread break, I’d put my nap on hold.",restaurant:"Lunch is the one thing I never like to rush.",ice_cream:"I could spend all day choosing a flavour.",food_court:"Deciding what to eat counts as exercise, right?"},

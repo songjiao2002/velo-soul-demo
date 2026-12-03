@@ -25,6 +25,33 @@ test('the diary list, detail, translation and export use a grounded replacement 
  assert.equal(usesBriefDiary({...record,sample:true}),false);
 });
 
+test('archived afterwords with photos or missing transcripts and paraphrased translations cannot revive the fragment story',async()=>{
+ const store=new JourneyStore({indexedDB:new IDBFactory(),KeyRange:IDBKeyRange});
+ const variants=[
+  {title:'Three little words',body:'The rider said just three short phrases. Their silence was a kindness.',language:'en'},
+  {title:'세 마디',body:'라이더는 세 마디만 했다. 그 침묵은 배려였어.',language:'ko'},
+  {title:'三句话',body:'骑手只说了三句话。他们的沉默是一种体贴。',language:'zh'}
+ ];
+ const good={title:'The blue door',body:'A blue door caught my eye.',language:'en'};
+ for(const [index,bad] of variants.entries()){
+  const record={id:'archived-'+index,createdAt:index+1,soul:['bori','lumi','mori'][index],photos:['my-photo'],note:'My note',
+   ...[{diary:bad},{generatedDiary:bad},{generatedDiary:{...good,baseDiary:bad}}][index],diaryTranslations:{[bad.language]:bad}};
+  await store.run('readwrite',s=>s.put(record));
+  const saved=await store.run('readonly',s=>s.get(record.id));
+  assert.ok(fragmentAfterword(saved.diaryTranslations[bad.language]));
+  for(const lang of ['en','ko','zh']){
+   const diary=rideDiary(saved,lang);
+   assert.equal(diary.body,briefDiary(record.soul,lang).body);
+   assert.ok(diary.text.endsWith(record.note));
+  }
+  assert.deepEqual(saved,record);
+ }
+ const singleTurn={soul:'bori',photos:[],generatedDiary:good,conversation:[{user:'So. That would. Yeah.'}]};
+ assert.ok(usesBriefDiary(singleTurn));
+ assert.equal(usesBriefDiary({...singleTurn,conversation:[{user:'So. That would. Tea.'}]}),false);
+ assert.equal(usesBriefDiary({...singleTurn,photos:['my-photo']}),false);
+});
+
 test('the new client accepts only the authored brief afterword as a short service response',async()=>{
  const record={id:'empty-ride',soul:'mori',diaryVersion:2,conversation:[]};
  for(const language of ['en','ko','zh']){

@@ -6,8 +6,8 @@ import {soundNameReply} from './public/sound-names.mjs';
 import {needsCamera,replyLanguage} from './public/input-language.mjs';
 import {rideIntent} from './public/ride-quick-replies.mjs';
 
-function eligible(text,final,hasHistory) {
-  if(typeof text!=='string'||text.length>512||needsCamera(text)||rideIntent(text))return false;
+function eligible(text,final,hasHistory,history) {
+  if(typeof text!=='string'||text.length>512||needsCamera(text,history)||rideIntent(text))return false;
   if(!/[\p{L}\p{N}]/u.test(text)||/(?:\.{2,}|[…,:;，、：；—-])\s*$/u.test(text))return false;
   if(/^(?:thank you|thanks|stop listening|stop voice conversation|repeat that|say that again|谢谢你?|停止.*对话|停止聆听|再说一次|重复一遍|감사합니다|고마워요?|대화\s*멈춰|다시\s*말해)[.!?。！？\s]*$/iu.test(text))return false;
   const longEnough=(text.match(/\p{Script=Han}/gu)||[]).length>=4||(text.match(/\p{Script=Hangul}/gu)||[]).length>=5||(text.match(/\p{L}+/gu)||[]).length>=4;
@@ -40,7 +40,7 @@ export function createRecognitionDrafts(generate,canPrepare=()=>true) {
         if(!final)lastUnticketedWords=undefined;
         if(current?.words===words&&!current.signal.aborted)return current.id;
         cancel();
-        const ordinary=eligible(text,final,setup.history.length>0||Boolean(setup.context?.playedInvitation?.line));
+        const ordinary=eligible(text,final,setup.history.length>0||Boolean(setup.context?.playedInvitation?.line),setup.history);
         const language=replyLanguage(text,inputLanguage),messages=[...setup.history,{role:'user',content:text}];
         // Earlier guesses can use up the draft slots before the rider names
         // the source of a sound. Allow one completed, locally grounded name.

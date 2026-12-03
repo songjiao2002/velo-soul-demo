@@ -7,10 +7,17 @@ const clean=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/
 const tileX=(lon,z)=>(lon+180)/360*2**z;
 const tileY=(lat,z)=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z;
 export function nearbyTiles(point){
- const dy=2300/111000,dx=dy/Math.cos(point.lat*Math.PI/180);let z=14;
- while(z>10&&((dx*2/360*2**z)+2)*((tileY(Math.max(-85,point.lat-dy),z)-tileY(Math.min(85,point.lat+dy),z))+2)>25)z--;
- const tiles=[];for(let x=Math.floor(tileX(point.lon-dx,z));x<=Math.floor(tileX(point.lon+dx,z));x++)for(let y=Math.floor(tileY(Math.min(85,point.lat+dy),z));y<=Math.floor(tileY(Math.max(-85,point.lat-dy),z));y++)tiles.push({z,x:((x%2**z)+2**z)%2**z,y});
- if(tiles.length>25)throw Error('map_area_too_large');return tiles;
+ // The same area rendered at zoom 13 can omit every local POI. Keep POI
+ // detail and bound requests to the nearest five rows and columns.
+ const z=14,width=2**z,dy=2300/111000,dx=dy/Math.cos(point.lat*Math.PI/180);
+ const centerX=Math.floor(tileX(point.lon,z)),centerY=Math.floor(tileY(point.lat,z));
+ const west=Math.max(centerX-2,Math.floor(tileX(point.lon-dx,z)));
+ const east=Math.min(centerX+2,Math.floor(tileX(point.lon+dx,z)));
+ const north=Math.max(0,centerY-2,Math.floor(tileY(Math.min(85,point.lat+dy),z)));
+ const south=Math.min(width-1,centerY+2,Math.floor(tileY(Math.max(-85,point.lat-dy),z)));
+ const tiles=[];
+ for(let x=west;x<=east;x++)for(let y=north;y<=south;y++)tiles.push({z,x:(x+width)%width,y});
+ return tiles;
 }
 export function mapPlace(feature,tile){
  const p=feature.properties||{},name=clean(p.name||p['name:en']),raw=p.subclass||p.class,kind=aliases[raw]||raw;
@@ -34,10 +41,15 @@ export function createMapPlaceLookup({fetchImpl=fetch,now=Date.now,decode=parseM
  }
  return async point=>{
   const signal=AbortSignal.timeout(18000),urlTemplate=await template(signal),places=[],seen=new Set();
-  for(const tile of nearbyTiles(point)){
+  async function loadTile(tile){
    const url=urlTemplate.replace('{z}',tile.z).replace('{x}',tile.x).replace('{y}',tile.y);let entry=cache.get(url);
    if(!entry||now()-entry.at>3600000){const raw=await bytes(url,signal,4000000);entry={at:now(),places:decode(raw,tile)};cache.set(url,entry);while(cache.size>64)cache.delete(cache.keys().next().value);}
-   for(const p of entry.places){const key=p.name.toLowerCase()+':'+p.lat.toFixed(3)+':'+p.lon.toFixed(3);if(!seen.has(key)){seen.add(key);places.push(p);}}
+   return entry.places;
+  }
+  const tiles=nearbyTiles(point);
+  for(let index=0;index<tiles.length;index+=4){
+   const batch=await Promise.all(tiles.slice(index,index+4).map(loadTile));
+   for(const p of batch.flat()){const key=p.name.toLowerCase()+':'+p.lat.toFixed(3)+':'+p.lon.toFixed(3);if(!seen.has(key)){seen.add(key);places.push(p);}}
   }
   return places;
  };

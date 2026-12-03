@@ -564,6 +564,16 @@ test('spoken requests to read a sign attach the current frame in each interface 
   a.session.stop();
  }
 });
+test('a camera follow-up captures the current view after confirmation in each companion',async()=>{
+ for(const [soul,language,question,again] of [['lumi','en','What can you see?','What about now?'],['mori','ko','지금 뭐가 보여?','다시 봐줘'],['bori','zh','你看到什么？','现在呢？']]){
+  const a=setup(null,{getContext:wantsFrame=>wantsFrame?{image:'new-view'}:{}});
+  a.session.histories[soul].push({role:'user',content:question},{role:'assistant',content:'…'});
+  a.session.start(soul,language);const mic=a.recognizers[0];
+  mic.ontranscribing({text:again});assert.equal(a.calls.length,0);
+  mic.hear(again);await flush();
+  assert.equal(a.calls[0].url,'/api/chat/scene');assert.equal(a.calls[0].body.image,'new-view');a.session.stop();
+ }
+});
 test('English and Korean first clauses start TTS before the rest arrives without repeating text',async()=>{
  for(const [language,prefix,complement,rest] of [['en','I am feeling ','cozy,',' let us ride!'],['ko','오늘은 기분이 ','좋아,',' 같이 달리자!']]){
   let stream;const a=setup(()=>new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}));

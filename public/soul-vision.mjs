@@ -14,13 +14,23 @@ VISION_COPY.zh.provider_not_activated='该账号对应地域的 Model Studio 服
 
 const temporaryVisionError=error=>error.transient||error.name==='AbortError'||error instanceof TypeError;
 
+function previewFrameStatus(video){
+ if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return 'starting';
+ if(video.paused||video.ended)return 'unavailable';
+ if('srcObject' in video){
+  const track=video.srcObject?.getVideoTracks?.()[0];
+  if(!track||track.readyState==='ended'||track.enabled===false||track.muted)return 'unavailable';
+ }
+ return null;
+}
+
 // Inspect a tiny local preview between cloud requests. Save the JPEG encoder
 // and full-resolution pixel read for views that may actually need a response.
 export function createVisionProbe(getVideo){
  let canvas,context;
  return ()=>{
   const video=getVideo();
-  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return;
+  if(previewFrameStatus(video))return;
   if(!canvas){
    canvas=document.createElement('canvas');canvas.width=48;canvas.height=36;
    context=canvas.getContext('2d',{willReadFrequently:true});
@@ -32,7 +42,7 @@ export function createVisionProbe(getVideo){
 }
 
 export function captureVisionFrame(video,{withSignature=false}={}){
- if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)throw new Error('camera');
+ if(previewFrameStatus(video))throw new Error('camera');
  const canvas=document.createElement('canvas'),scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
  const context=canvas.getContext('2d',{willReadFrequently:true});
@@ -52,11 +62,9 @@ export function questionCameraContext({state,code,paused,video,withImage,capture
  else if(state==='error')status=['NotAllowedError','PermissionDeniedError','SecurityError'].includes(code)?'blocked':'unavailable';
  else if(state==='requesting')status='starting';
  else if(!cameraConnected)status='off';
- else if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)status='starting';
  else{
-  const track=video.srcObject?.getVideoTracks?.()[0];
-  if(track?.readyState==='ended'||track?.muted)status='unavailable';
-  else try{
+  status=previewFrameStatus(video);
+  if(!status)try{
    const image=capture(video);
    if(image)return {cameraConnected:true,image};
    status='unclear';
@@ -77,6 +85,18 @@ function hasVisualContrast(pixels){
   }
  }
  return Math.max(...high)>=26&&high.some((v,i)=>v-low[i]>=10);
+}
+
+// A live preview can acquire its first decoded frame just after the question.
+// Recheck only while the device is starting, using the current consent state.
+export async function awaitQuestionFrame(snapshot,read,signal,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ for(let attempt=0;attempt<3&&snapshot.context?.cameraFrameStatus==='starting';attempt++){
+  signal?.throwIfAborted();
+  await wait(120);
+  signal?.throwIfAborted();
+  snapshot=read();
+ }
+ return snapshot;
 }
 
 export class SoulVisionObserver {

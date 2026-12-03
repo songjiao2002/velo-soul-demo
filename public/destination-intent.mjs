@@ -1,5 +1,9 @@
 // A request for ideas can coexist with a chosen final destination.
 const choices = [
+ /추천할\s*만한\s*(?:곳|장소|데)(?:이|가)?\s*(?:있어|있나|있니|있을까)/u,
+ /\b(?:recommend|suggest|pick|choose|find) (?:us |me )?(?:(?:a|an|some|another|a nearby|a local|a good) )?(?:caf[eé]|bakery|park|gallery|museum|spot|destination)s?(?![\p{L}\p{N}])/iu,
+ /推荐(?:一下|一?个|一?家|一?处|附近|周围|周边|点儿?|些){0,3}(?:地点|地方|去处|景点|咖啡[馆店]|公园|面包店)|(?:附近|周围|周边).{0,10}(?:去哪儿好|有什么好去处)/u,
+ /(?:갈\s*만한\s*곳|(?:근처|주변)(?:에|의)?\s*(?:장소|곳|카페|공원|명소)?|(?:장소|카페|공원|명소)(?:를|을)?\s*(?:하나|좀)?)\s*추천(?:해|해줘|해 줘|해줄래|해주실래|\s*부탁)/u,
  /\bwhere (?:shall|should|could|can|do) we (?:go|ride|head)|\bwhere are we (?:going|headed|heading)|\b(?:suggest|recommend|show me|find me).{0,42}(?:place|stop|somewhere|detour)|where else/iu,
  /^(?:(?:okay|ok|then|please)[,\s]+)*(?:you (?:choose|pick)|your pick|surprise me)(?:[,\s]+(?:please|this time|for us|where we go(?: next)?|(?:a|the|our)(?: next)? (?:place|stop|destination|detour)))*[.!?\s]*$/iu,
  /(?:我们|咱们|你想|你想带我)?去(?:哪[里儿]?|哪兒)|你(?:来选|选吧|决定)|换个地方|推荐(?:别的|其他|一个|个地方)/u,

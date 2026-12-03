@@ -1,6 +1,6 @@
 import {SEOUL_PLACES} from './public/seoul-places.mjs';
 import {assertsCurrentSunlight} from './ride-observations.mjs';
-import {currentViewQuestions} from './public/input-language.mjs';
+import {currentViewQuestions,cameraViewFollowup} from './public/input-language.mjs';
 import {WEATHER_CODES,weatherFresh,weatherSummary} from './public/weather-core.mjs';
 
 const cameraFrameReasons={
@@ -301,7 +301,7 @@ function answerRideFact(payload,{weather,places=[],now=Date.now()}={}){
  if(isFictionalRideRequest(text)||general.test(text)||quoting.test(text))return null;
  if(rememberedConversation.test(text)&&otherCompanion(text,payload.soul))return memoryReply(payload,c,text);
  const follow=followUpFact(payload.messages,text);
- const kind=cameraFrameProblem(text)?'sight':follow?.kind||directKind(text)||clarifiedPlaceKind(payload.messages,text,places);
+ const kind=(cameraFrameProblem(text)||cameraViewFollowup(text,payload.messages.slice(0,-1)))?'sight':follow?.kind||directKind(text)||clarifiedPlaceKind(payload.messages,text,places);
  if(!kind)return null;
  const subject=follow?.subject||text;
  if(kind==='memory')return memoryReply(payload,c,subject);
@@ -337,7 +337,7 @@ function answerRideFact(payload,{weather,places=[],now=Date.now()}={}){
 // can actually settle the question without consulting the language model.
 const missingFollowups={
  en:{
-  sight:['No new frame came through. Describe the detail and I can think about it with you.','I can look at a photo if you share one once you’ve stopped.'],
+  sight:['No new frame came through. Describe the detail and I can think about it with you.','I still don’t have a current view from the ride camera.'],
   hearing:['I get the words you say, without the background audio. What did it sound like to you?','I can help think through a description, but I can’t identify a sound I didn’t hear.'],
   weather:['I’d need a recent report for this area to answer. I don’t have one yet.','No local reading has come in. I can listen to what it feels like where you are.'],
   location:['I still have no reliable GPS fix. Is there a landmark you can name?','A map pin or a landmark would give us a starting point. I can’t place us from here.'],
@@ -349,7 +349,7 @@ const missingFollowups={
   distance:['I’d need a mapped stop and a location fix to give a distance.'],memory:['I can work from a detail you remember; I don’t have that previous ride on record.']
  },
  ko:{
-  sight:['새 화면은 아직 안 들어왔어. 뭐가 보였는지 말해 주면 같이 생각해 볼게.','멈춰서 사진을 보내 주면 그 안에 있는 건 볼 수 있어.'],
+  sight:['새 화면은 아직 안 들어왔어. 뭐가 보였는지 말해 주면 같이 생각해 볼게.','아직 라이딩 카메라에서 현재 장면을 받지 못했어.'],
   hearing:['말한 내용은 글로 받아. 주변에서는 어떤 소리가 났어?','네 설명을 들으면 같이 짐작할 수는 있어. 내가 직접 들은 소리는 아니야.'],
   weather:['이 근처의 최신 날씨 정보가 들어와야 알 수 있어.','아직 관측값이 없어. 지금 그쪽에서는 어떻게 느껴져?'],
   location:['아직 GPS 위치가 확실하지 않아. 근처에 아는 지명이 있어?','지도 핀이나 랜드마크가 있으면 좋겠어. 지금은 위치를 짚기 어려워.'],
@@ -361,7 +361,7 @@ const missingFollowups={
   distance:['거리를 말하려면 지도에 표시된 장소와 현재 위치가 필요해.'],memory:['지난번 기록에는 그 내용이 없어. 떠오르는 게 있으면 거기서 이야기를 이어 가자.']
  },
  zh:{
-  sight:['新的画面还没传过来。你可以告诉我哪个细节吸引了你。','等停好车，发张照片我就能看图聊了。'],
+  sight:['新的画面还没传过来。你可以告诉我哪个细节吸引了你。','这会儿我还看不到骑行相机里的景象。'],
   hearing:['我收到的是你说的话，周围的声音没有录给我。你听起来像什么？','你可以形容一下，我能陪你猜，但没法亲耳辨认。'],
   weather:['要回答得准，需要这一带最近的天气资料，我还没有。','当地的读数还没来。你那边现在感觉怎么样？'],
   location:['还没有可靠的定位。你认得旁边哪个地标吗？','有地图标记或地标才好判断，现在还说不准我们在哪。'],

@@ -128,7 +128,7 @@ export function diaryResult(data,payload,{ChatError,model,repairClosing=false}){
   result.body=result.paragraphs.map(p=>p.trim().replace(/\s*\n\s*/g,' ')).join('\n\n');
  }
  if(choice.finish_reason==='length'||typeof result?.title!=='string'||!result.title.trim()||result.title.length>80||typeof result.body!=='string'||!result.body.trim()||result.body.length>2400)throw new ChatError('invalid_response',502);
- if((!payload.sourceDiary&&diarySpeechInference(result.title+'\n'+result.body))||unsupportedDiaryEvents(result.title,result.body,payload)){
+ if(diarySpeechInference(result.title+'\n'+result.body)||unsupportedDiaryEvents(result.title,result.body,payload)){
   if(payload.sourceDiary)throw new ChatError('invalid_diary_evidence',502);
   return diaryFallback(payload);
  }

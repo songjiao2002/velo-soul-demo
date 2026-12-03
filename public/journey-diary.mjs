@@ -1,6 +1,6 @@
 import {diaryVoice} from './diary-voices.mjs';
 import {LULU_DIARY_FORMAT} from './diary-format.mjs';
-import {briefDiary,diaryRiderStatements,diarySpeechInference,isDiaryFragment} from './diary-evidence.mjs';
+import {briefDiary,diaryRiderStatements,diarySpeechInference} from './diary-evidence.mjs';
 
 export const DIARY_COPY={
  en:{title:'Ride diary',saving:'Saving your diary…',saved:'Saved on this device. Your note saves automatically.',failed:'Could not save on this device. Retry or export your diary before leaving.',note:'A note to remember',placeholder:'What would you like to remember?',view:'Open ride diaries',share:'Export to Notes',copy:'Copy diary',copied:'Diary copied. Paste it into your notes app.',exported:'Choose your notes app in the share sheet.',downloaded:'Diary text downloaded.',error:'Could not export. Try copying the diary.',back:'Back to companions',intro:'Your ride is already becoming a memory.',local:'Your photos and conversation excerpts help your companion write this diary with Qwen. It stays on this device.',image:'Save card image',remove:'Delete diary',empty:'No photos from this ride.'},
@@ -8,14 +8,10 @@ export const DIARY_COPY={
  zh:{title:'骑行日记',saving:'正在自动保存日记…',saved:'已保存在这台设备，补写的文字也会自动保存。',failed:'未能保存到这台设备。请重试，或先导出日记再离开。',note:'想记住的一句话',placeholder:'今天有什么值得记住的瞬间？',view:'查看骑行日记',share:'导出到备忘录',copy:'复制日记',copied:'日记已复制，可粘贴到手机备忘录。',exported:'请在系统分享面板选择备忘录。',downloaded:'已下载日记文本。',error:'导出未完成，请尝试复制日记。',back:'返回伙伴首页',intro:'今天的骑行，已经成为一段回忆。',local:'角色会结合照片和对话摘录，通过千问写下日记。完成的日记保存在本机。',image:'保存卡片图片',remove:'删除日记',empty:'这次骑行没有抓拍照片。'}
 };
 const names={lumi:'Mori',bori:'Popo',mori:'Lulu'};
-// Some older records kept the authored text but not the underlying exchange.
-// Count only explicitly quoted fragments, never words inside a valid sentence.
+// Archived afterwords and cached translations can paraphrase the rider's
+// supposed silence without preserving any quote or even the original turns.
 export function fragmentAfterword(diary){
- if(typeof diary?.body!=='string')return false;
- const narrative=diary.title+' '+diary.body;
- if(!diarySpeechInference(narrative))return false;
- const quotes=narrative.matchAll(/(?:^|[\s:,，：、（(])['"‘“「『]([^'"“”‘’「」『』\n]{1,60})['"’”」』]/gu);
- return [...quotes].some(match=>isDiaryFragment(match[1]));
+ return typeof diary?.body==='string'&&diarySpeechInference((diary.title||'')+'\n'+diary.body);
 }
 export function usesBriefDiary(record){
  if(!record||record.sample)return false;
@@ -25,8 +21,8 @@ export function usesBriefDiary(record){
  // Only replace an existing afterword on the strength of an actual fragment
  // transcript. Missing history alone is not a reason to suppress a saved story.
  if(generated?.body){
-  const words=record.conversation.map(turn=>turn?.user).filter(text=>typeof text==='string'&&text.trim());
-  return words.length>0&&words.every(isDiaryFragment);
+  const hasTranscript=record.conversation.some(turn=>typeof turn?.user==='string'&&turn.user.trim());
+  return hasTranscript&&!diaryRiderStatements(record.conversation).length;
  }
  if(!record.diaryVersion)return false;
  return !diaryRiderStatements(record.conversation).length;

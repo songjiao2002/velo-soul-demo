@@ -38,6 +38,8 @@ export function frameReadingRequest(text){
 }
 // The phone and the no-frame reply must recognize the same spoken questions.
 export const currentViewQuestions=[
+ /^(?:(?:hey[, ]+)?(?:mori|lulu|popo)[, ]+)?(?:can you see(?: (?:it|me|us|now|yet))?|(?:what|which things?) (?:are you looking at|can you make out)|what(?:['’]s| is) (?:this|that)(?: here| there)?|(?:take a |have a )?look (?:at (?:this|that)|around (?:us|you)))\s*[?.!]*$/iu,
+ /^(?:你(?:现在|现在还)?能看见吗|你能看到吗|这是什么|那是什么|你看看这[个边]|(?:이게|저게)\s*뭐(?:야|예요)|(?:볼 수 있어|보여)(?:요)?)\s*[?？。.!]*$/u,
  /\b(?:describe (?:what you see|the (?:live |current )?(?:view|scene|surroundings)(?: around (?:us|you))?)|what are (?:you|we) seeing|what(?:'s| is) (?:visible|in view)(?: right now)?|what (?:did|have) (?:you|we) (?:just )?(?:spot|spotted|pass|passed))\b/iu,
  /\b(?:what (?:can|do|did) you see|(?:can|do|did) you see (?:this|that|the|anything|any |a |my )|what(?:'s| is) (?:in front of (?:us|me)|in (?:the|this) (?:camera|frame|picture|photo))|what (?:colou?r|shape) is (?:this|that|the|my) |what does (?:this|that|the) (?:sign|menu board|notice|label) say|what are we (?:riding past|looking at))\b/iu,
  /\bwhat(?:'s| is) (?:around (?:you|us|me)|on (?:the|your) screen|in front of you)\b|\bis (?:this|that)(?: bright (?:light|spot))? (?:the sun|sunlight|sunshine|sunset|sunrise)\b/iu,
@@ -47,7 +49,18 @@ export const currentViewQuestions=[
  /(?:지금|화면에|카메라에|앞에|저기|뭐가|뭐|무엇이|어떤\s*게).{0,12}(?:보여|보이니|보이나|보이지)|(?:저|이|그)\s*(?:차|자동차|간판|표지판).{0,12}(?:무슨\s*색|어떤\s*색|뭐라고\s*쓰)/u,
  /(?:저게|이게|저거|이거|저\s*빛이)\s*(?:해|햇빛|햇살|태양)(?:야|이야|인가|니|예요|이에요|맞아|[?？]|$)/u
 ];
-export function needsCamera(text){
- return Boolean(frameReadingRequest(text))||currentViewQuestions.some(pattern=>pattern.test(String(text).replace(/’/g,"'")))||
+const retryView=/^(?:what about (?:now|this one)|how about (?:now|this one)|and now|now|try again|check again|(?:take )?another look|(?:现在|这次|这个|这张)呢|再看(?:一眼|一下|看)|再试(?:试|一次)|(?:지금|이번에|이제|이건)(?:은|는|요)?|다시\s*(?:봐|봐줘|봐 줘|볼래|확인해\s*줘)(?:요)?)\s*[?.!。！？]*$/iu;
+export function cameraViewFollowup(text,history=[]){
+ if(typeof text!=='string'||!retryView.test(text.trim()))return false;
+ for(let i=history.length-1;i>=0;i--){
+  const turn=history[i];
+  if(turn.role!=='user')continue;
+  if(retryView.test(turn.content.trim()))continue;
+  return currentViewQuestions.some(pattern=>pattern.test(turn.content))||Boolean(frameReadingRequest(turn.content));
+ }
+ return false;
+}
+export function needsCamera(text,history=[]){
+ return cameraViewFollowup(text,history)||Boolean(frameReadingRequest(text))||currentViewQuestions.some(pattern=>pattern.test(String(text).replace(/’/g,"'")))||
   /看|画面|镜头|摄像|眼前|颜色|这是什么|那是什么|\b(see|look|camera|colour|color|in front|what(?:'s| is) (?:this|that|it))\b|보여|보이|보여줘|보이는|보니|봐|봤|카메라|색|이거|저거|무엇|풍경/iu.test(text);
 }

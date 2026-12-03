@@ -10,6 +10,44 @@ const body={soul:'lumi',language:'zh',image};
 const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,visibleDetail:'purple car',reply:'That purple car looks like a little grape on wheels!'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
 const upstream=v=>json({choices:[{message:{content:JSON.stringify(v)},finish_reason:'stop'}]});
+test('visual follow-ups use fresh evidence or the actual camera status, including older clients without a status',async()=>{
+ const cases={en:['What can you see?','What about now?','a blue cup'],ko:['지금 뭐가 보여?','이번에는?','파란 컵'],zh:['你看到什么？','现在呢？','蓝色的杯子']};
+ const obsolete=/share one|share (?:a|the) (?:photo|image)|发张照片|사진을 보내/u;
+ for(const soul of ['lumi','mori','bori'])for(const [language,[question,again,detail]] of Object.entries(cases)){
+  const messages=[{role:'user',content:question}];
+  let requests=0;
+  const svc=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_,opts)=>{
+   requests++;const call=JSON.parse(opts.body);assert.equal(call.response_format.type,'json_object');
+   assert.ok(call.messages.at(-1).content.some(p=>p.image_url?.url===image));
+   return upstream({scene:'other',confidence:.95,visibleDetail:detail,reply:detail});
+  }});
+  const ask=extra=>svc.reply({soul,language,messages,...extra});
+  for(let index=0;index<3;index++){
+   const {reply}=await ask({});assert.doesNotMatch(reply,obsolete);
+   messages.push({role:'assistant',content:reply},{role:'user',content:again});
+  }
+  assert.equal(requests,0);
+  assert.match((await ask({context:{cameraFrameStatus:'blocked'}})).reply,/permission|권한|权限/i);
+  assert.equal((await ask({image})).reply,detail);assert.equal(requests,1);
+ }
+});
+test('a clear everyday object answers an explicit look even without a color adjective or usable reaction',async()=>{
+ for(const soul of ['mori','lumi','bori']){
+  for(const [language,question,detail] of [['en','What can you see?','a computer monitor and keyboard.'],['ko','지금 뭐가 보여?','모니터와 키보드.'],['zh','你看到什么？','显示器和键盘。']]){
+   const request={soul,language,image,voice:true,messages:[{role:'user',content:question}]};
+   const fake=visibleDetail=>createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:.93,visibleDetail,reply:'I can look at a photo if you share one once you’ve stopped.'})});
+   const chunks=[],answer=await fake(detail).reply(request,{onDelta:t=>chunks.push(t)});
+   assert.deepEqual(chunks,[answer.reply]);
+   assert.equal(answer.reply.toLowerCase(),detail.toLowerCase());
+  }
+  for(const detail of ['maybe a keyboard','no clear image','a monitor showing a phone number','the sun in the window','a monitor. The street is safe.']){
+   const svc=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:1,visibleDetail:detail,reply:''})});
+   const out=await svc.reply({soul,language:'en',image,messages:[{role:'user',content:'What can you see?'}]});
+   assert.match(out.reply,/can’t make that out/i);
+  }
+ }
+});
+
 test('asking for the current scene uses the same photo and observation request as the automatic watcher',async()=>{
  const questions={zh:'我在咖啡馆，现在是晚上，你看到啥了？',en:'It’s night and I’m in a café. What can you see?',ko:'지금 밤이고 카페 안이야. 눈앞에 뭐가 있어?'};
  for(const [language,question] of Object.entries(questions)){
