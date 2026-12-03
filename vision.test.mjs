@@ -56,6 +56,31 @@ test('a clear everyday object answers an explicit look even without a color adje
  }
 });
 
+test('a confident, named object in ordinary Flash output can prompt each character; low confidence, privacy and explicit silence still win',async()=>{
+ const phrases=[
+  ['en','computer keyboard','I could happily keep typing.'],
+  ['en','a monitor','{detail}'],
+  ['ko','모니터','뭘 하고 있었을까 궁금하다.'],
+  ['zh','键盘','好整齐，我有点喜欢。']
+ ];
+ for(const [language,visibleDetail,reply] of phrases){
+  const lines=new Set();
+  for(const soul of ['mori','lumi','bori']){
+   const base={scene:'other',shouldSpeak:true,confidence:.98,visibleDetail,reply};
+   const observe=async changes=>{
+    const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({...base,...changes})});
+    return service.reply({soul,language,image},{vision:true});
+   };
+   const clear=await observe({});
+   assert.equal(clear.shouldSpeak,true);assert.ok(clear.reply.toLowerCase().includes(visibleDetail),clear.reply);lines.add(clear.reply);
+   for(const changes of [{shouldSpeak:false},{confidence:.65},{scene:'unclear'},{visibleDetail:''},{visibleDetail:'a monitor showing a password'},{visibleDetail:'a keyboard with a phone number'}]){
+    const quiet=await observe(changes);assert.equal(quiet.shouldSpeak,false);assert.equal(quiet.reply,'');
+   }
+  }
+  assert.equal(lines.size,3);
+ }
+});
+
 test('asking for the current scene uses the same photo and observation request as the automatic watcher',async()=>{
  const questions={zh:'我在咖啡馆，现在是晚上，你看到啥了？',en:'It’s night and I’m in a café. What can you see?',ko:'지금 밤이고 카페 안이야. 눈앞에 뭐가 있어?'};
  for(const [language,question] of Object.entries(questions)){

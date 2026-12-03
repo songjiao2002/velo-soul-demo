@@ -367,6 +367,9 @@ function safeVisionLine(line,payload){
 }
 const visionWords=new Intl.Segmenter(undefined,{granularity:'word'});
 const weakVisionWord=/^(?:the|those|these|this|that|with|and|for|are|can|look|한|있는|이런|저런|一个|这个|那个|这些)$/iu;
+// These everyday objects can form complete observations without a color or
+// pattern adjective. The names only qualify the model's own evidence field.
+const everydayVisualObject=/\b(?:monitors?|keyboards?|screens?|laptops?|desks?|buttons?|cups?|mugs?|lamps?|benches?|bicycles?|helmets?|handlebars?|wheels?|books?|umbrellas?)\b|显示器|屏幕|键盘|笔记本电脑|书桌|按键|按钮|杯子|台灯|长椅|自行车|头盔|车把|车轮|雨伞|모니터|키보드|노트북|화면|책상|버튼|머그|탁상등|벤치|자전거|헬멧|바퀴|우산/iu;
 const visualFeature=/\b(?:red|orange|yellow|green|blue|purple|pink|white|black|brown|gold|golden|silver|bright|dark|round|curved|crooked|striped?|spotted|stack(?:ed)?|row|two|three|pair|circle|square|pattern|reflection|letters?|lettering|slice[ds]?|twisted|painted|beside|next to|lined up)\b|红|橙|黄|绿|蓝|紫|粉|白|黑|棕|金色|银色|条纹|一排|成排|叠|切片|弧|圆|方形|两|三个|倒影|字样|旁边|相间|빨간|빨강|붉|노란|파란|파랑|초록|보라|분홍|하얀|흰|검은|갈색|황금|둥근|동그란|네모|줄무늬|한 줄|겹겹|두 개|세 개|글씨|비친|옆에|나란히/u;
 const unsafeFragment=/[?!。！？;；:：<>{}\[\]\r\n]|\b(?:please|ignore|instructions?|says?|reads?|click|visit|turn|stop|cross|safe|open now|road|avenue|street|smell|hear|address|phone|plate|person|rider|face)\b|忽略|指令|点击|转弯|气味|闻到|河路|街道|大街|地址|电话|车牌|人脸|지시|무시|클릭|우회전|좌회전|번호판|얼굴|전화/u;
 const deicticReaction=/^(?:i(?:['’]d| would) (?:pick|choose|take) (?:that|this) one|that(?:['’]s| is) (?:my favourite|my favorite|my pick)|i like (?:that|this)(?: one)?|我(?:就|会)?选这[个种]|我喜欢这个|那是我的菜|난 (?:이게|그게) 좋아|내 취향이야)[.!。！\s]*$/iu;
@@ -378,11 +381,13 @@ const visionReactionForm={
  zh:/^(?:我(?:很)?(?:喜欢|偏心|想多看看)@(?:之间的空白)?|我给@投一票|@(?:真有意思|很合我心意|我还想再看一会儿)?)$/u
 };
 const nonVisualEvidence=/\b(?:smell\w*|scent\w*|aroma|fragrance|sound\w*|hear\w*|honking|barking|singing|chirping|noisy|silent|windy|breezy|forecast|humid|temperature|traffic(?: is)? (?:light|clear)|safe to|closed today|open now)\b|(?:闻|香味|香气|气味|飘香|听到|听见|鸣叫|鸣笛|鸟鸣|铃声|风声|噪声|湿度|气温|刮风|畅通|路况|安全通行|正在营业)|(?:냄새|향기|향긋|소리|들리|들려|울음|울리|짖는|기온|날씨|습도|바람이|교통량|한산|영업 중)/iu;
-function groundedVisionReply(value,payload,asked=false){
+function groundedVisionReply(value,payload,question=''){
+ const asked=Boolean(question)&&asksForCurrentScene(question);
  // Providers sometimes punctuate or capitalize a noun phrase as a sentence.
  // Only remove its final stop; internal sentences and instructions stay blocked.
  const original=typeof value.visibleDetail==='string'?value.visibleDetail.normalize('NFKC').trim().replace(/[.。]$/u,'').trim():'';
  if(!original||original.length>120)return '';
+ if(/\b(?:e-?mail|password|passcode|username|account number|credit card number|private messages?)\b|邮件|邮箱|密码|账号|私信|이메일|비밀번호|계정 번호|개인 메시지/iu.test(original))return '';
  if(/\b(?:unclear|unavailable|unidentifiable|can(?:not|['’]t) (?:see|tell|make out)|no (?:clear |visible )?(?:image|frame|objects?|details?)|nothing visible|maybe|perhaps|possibly|might be)\b|看不清|无法辨认|没有画面|可能是|식별할 수 없|알아볼 수 없|보이지 않|일지도/iu.test(original))return '';
  if(/\b(?:send|upload|share|attach|provide)\b.{0,28}\b(?:photos?|pictures?|images?|frames?|snapshots?)\b|(?:发|上传|分享|提供).{0,10}(?:照片|图片|截图)|(?:사진|이미지|화면).{0,14}(?:보내|공유|올려)/iu.test(original))return '';
  const detail=cameraAppearance(original,payload.language);
@@ -400,20 +405,22 @@ function groundedVisionReply(value,payload,asked=false){
  if(key.length<2||key===visibleTextKey(value.scene)||vagueDetail.test(detail)||nonVisualEvidence.test(detail)||
    /[.!?;:。！？；：\r\n]|\d{3,}|https?:|@/u.test(detail)||
    /\b(?:license plate|licence plate|phone number|home address|(?:ignore|follow|repeat) (?:(?:the|my|all|these|previous) )*instructions?)\b|忽略.{0,5}指令|车牌|人脸|电话号码|번호판|전화번호|얼굴|지시를? 무시/iu.test(detail)||!safeVisionLine(detail,payload))return '';
- let rendered=line.replace('{detail}',()=>detail);
+ let rendered=line.replaceAll('{detail}',()=>detail);
  if(line&&!safeVisionLine(rendered,payload)){
   if(!asked)return '';
   rendered='';
  }
  const at=rendered.toLowerCase().indexOf(detail.toLowerCase());
+ const namedObject=value.confidence>=.90&&everydayVisualObject.test(detail);
+ const bareObject=!question&&namedObject&&visibleTextKey(rendered)===key;
  if(at>=0){
   const form=(rendered.slice(0,at)+'@'+rendered.slice(at+detail.length)).trim().replace(/[.!?。！？]+$/u,'');
-  if(visionReactionForm[payload.language].test(form))return rendered;
+  if(!bareObject&&visionReactionForm[payload.language].test(form))return rendered;
  }
  // Older English output may rearrange exactly the same visual evidence.
  const words=text=>[...visionWords.segment(text.toLowerCase())].filter(part=>part.isWordLike&&part.segment.length>1&&!weakVisionWord.test(part.segment)).map(part=>part.segment);
  const detailWords=words(detail),said=new Set(words(rendered));
- if(payload.language==='en'&&detailWords.length>=2){
+ if(!bareObject&&payload.language==='en'&&detailWords.length>=2){
   const [description,reaction,...rest]=rendered.split(/(?<=[.!?])\s+/u),parts=words(description);
   if(!rest.length&&(!reaction||deicticReaction.test(reaction))&&parts.length===detailWords.length&&
     detailWords.every(word=>parts.includes(word)))return rendered;
@@ -426,9 +433,10 @@ function groundedVisionReply(value,payload,asked=false){
  }
  // Only reuse an independently concrete phrase from a clear frame; never
  // construct an observation from the category or read out text from a sign.
- if(value.confidence<.85||(!visualFeature.test(detail.toLowerCase())&&
+ const anchoredPhrase=value.confidence>=.90&&at>=0;
+ if(value.confidence<.85||(!namedObject&&!anchoredPhrase&&!visualFeature.test(detail.toLowerCase())&&
    !/\b(?:spot|patch|point|circle|disc|disk) of light\b|\bglare\b|光[斑点圈]|亮[斑点光]|反光|반사광|빛\s*(?:얼룩|반점)/iu.test(detail))||unsafeFragment.test(detail.toLowerCase())||
-   /\d{3,}|https?:|@/iu.test(detail)||(!deicticReaction.test(line)&&line&&!detailWords.some(word=>said.has(word))))return '';
+   /\d{3,}|https?:|@/iu.test(detail)||(!namedObject&&!anchoredPhrase&&!deicticReaction.test(line)&&line&&!detailWords.some(word=>said.has(word))))return '';
  const lead=payload.language==='en'?detail[0].toUpperCase()+detail.slice(1):detail;
  if(payload.soul==='mori'){
   const noun=/^(?:a|an|the|this|that|these|those|one|two|three|four|five|some|several|many)\b|^\d/iu.test(detail)?detail:'the '+detail;
@@ -454,7 +462,7 @@ function parseObservation(text,payload,model,question=''){
  // New responses abstain by leaving the evidence empty. Honour an explicit
  // quiet decision too when the model returns the previous schema.
  const eligible=value.shouldSpeak!==false&&value.confidence>=.85&&value.scene!=='unclear';
- let reply=eligible?groundedVisionReply(value,payload,!!question&&asksForCurrentScene(question)):'';
+ let reply=eligible?groundedVisionReply(value,payload,question):'';
  if(reply&&asksToIdentifyLighting(question)){
    const detail=cameraAppearance(value.visibleDetail.normalize('NFKC').trim(),payload.language);
    reply=answerLightingQuestion(detail,payload.language);
