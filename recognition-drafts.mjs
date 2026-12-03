@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {bareWhy,confirmedWords} from './public/turn-text.mjs';
 import {startsNameQuestion} from './public/name-followup.mjs';
+import {soundNameReply} from './public/sound-names.mjs';
 import {needsCamera,replyLanguage} from './public/input-language.mjs';
 import {rideIntent} from './public/ride-quick-replies.mjs';
 
@@ -19,7 +20,7 @@ function eligible(text,final,hasHistory) {
 export function createRecognitionDrafts(generate,canPrepare=()=>true) {
   const waiting=new Map();
   function session(inputLanguage){
-    let setup,current,lastUnticketedWords,attempts=0,finalized=false;
+    let setup,current,lastUnticketedWords,attempts=0,finalized=false,preparedSound=false;
     function cancel(){
       if(!current)return;
       current.abort();
@@ -39,14 +40,21 @@ export function createRecognitionDrafts(generate,canPrepare=()=>true) {
         if(!final)lastUnticketedWords=undefined;
         if(current?.words===words&&!current.signal.aborted)return current.id;
         cancel();
-        if((!final&&(!allowNewDraft||attempts>=2))||!eligible(text,final,setup.history.length>0)||
+        const ordinary=eligible(text,final,setup.history.length>0||Boolean(setup.context?.playedInvitation?.line));
+        const language=replyLanguage(text,inputLanguage),messages=[...setup.history,{role:'user',content:text}];
+        // Earlier guesses can use up the draft slots before the rider names
+        // the source of a sound. Allow one completed, locally grounded name.
+        const sound=!final&&allowNewDraft&&!preparedSound&&text.length<=512&&(attempts>=2||!ordinary)&&
+          soundNameReply({soul:setup.soul,language,messages,context:setup.context})?.kind==='name';
+        if((!ordinary&&!sound)||(!final&&(!allowNewDraft||(attempts>=2&&!sound)))||
            (setup.skipNameReason&&startsNameQuestion(text))||waiting.size>=24||!canPrepare()){
           if(!final)lastUnticketedWords=words;
           return;
         }
-        const id=randomUUID(),language=replyLanguage(text,inputLanguage);
+        if(sound)preparedSound=true;
+        const id=randomUUID();
         const payload={soul:setup.soul,language,context:setup.context,voice:true,inlineFirstSpeech:true,voiceTurnId:id,firstSpeechId:id,
-          messages:[...setup.history,{role:'user',content:text}]};
+          messages};
         const controller=new AbortController();
         const channel=new TransformStream(undefined,undefined,{highWaterMark:512*1024,size:f=>f.audio?.length||f.text?.length||f.reply?.length||32});
         const writer=channel.writable.getWriter();

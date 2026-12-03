@@ -201,7 +201,9 @@ export class CloudSpeechPlayer {
       continuation=Boolean(prepared);
      }
      if(!valid()){prepared?.body?.cancel().catch(()=>{});return;}
-     const response=prepared||await this.fetchImpl('/api/speech/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({text:part,language,soul,voiceTurnId:serverVoiceTurnId(voiceTurnId),firstSpeechId:index===0?firstSpeechId:undefined})});
+     const turnId=serverVoiceTurnId(voiceTurnId);
+     const firstReply=Boolean(turnId)&&index===0&&firstReplySegment;
+     const response=prepared||await this.fetchImpl('/api/speech/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({text:part,language,soul,voiceTurnId:turnId,firstSpeechId:index===0?firstSpeechId:undefined,firstReply:firstReply||undefined})});
      await requireSpeechResponse(response);
      if(!valid()){response.body?.cancel().catch(()=>{});return;}
      if(response.headers.get('content-type')?.includes('application/x-ndjson')){

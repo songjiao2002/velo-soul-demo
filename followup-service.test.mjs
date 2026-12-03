@@ -172,18 +172,13 @@ const where={nearbyId,invitedPlaceId:place.id};
 const resolveNearby=(id,soul)=>id===nearbyId&&soul==='bori'?{places:[place]}:null;
 
 test('an actually played verified offer supersedes older chat for a bare why',async()=>{
- const reasoning='Bell Café gives you a stop to consider while keeping your destination in mind.';
- const {service,requests}=mockService(request=>audit(request)?verdict('adds_reason'):completion(reasoning),resolveNearby);
+ const {service,requests}=mockService(()=>assert.fail('A confirmed map category and a new personal reason have a local answer.'),resolveNearby);
  const input={soul:'bori',language:'en',messages:[user('I want to go to Seoul Forest.'),assistant('Got it.'),user('Why?')],context:{...where,playedInvitation:quote}};
  const chunks=[];
  const result=await service.reply(input,{onDelta:text=>chunks.push(text)});
- assert.equal(requests.length,2);
- const evidence=JSON.parse(requests[1].messages[1].content);
- assert.deepEqual(evidence.thread,[assistant(quote.line)]);
- assert.deepEqual(evidence.verifiedPlace,{name:place.name,kind:place.kind,distance:place.distance});
- assert.equal(evidence.immediatelyPrecedingAnswer,quote.line);
- assert.ok(requests[0].messages[0].content.includes(JSON.stringify(quote.line)));
- assert.deepEqual(chunks,[reasoning]);assert.equal(result.reply,reasoning);
+ assert.equal(requests.length,0);assert.equal(result.model,'place-reason');
+ assert.ok(result.reply.includes(place.name));assert.notEqual(result.reply,quote.line);
+ assert.deepEqual(chunks,[result.reply]);
 });
 
 test('unplayed, modified, declined, wrong-role and expired-map offers are never presented as heard',async()=>{
@@ -220,8 +215,11 @@ test('validated place whys block invented travel effort before speech, even when
    assert.deepEqual(chunks,[reply.reply]);assert.notEqual(reply.reply,claim);
    if(!i){assert.ok(reply.reply.includes(name));delete body.context.playedInvitation;}
    assert.equal(reply.reply.includes(String(distance)),false);
-   const evidence=JSON.parse(requests.at(-1).messages[1].content);
-   assert.equal(evidence.verifiedPlace.name,name);assert.equal(evidence.immediatelyPrecedingAnswer,i?spoken[i-1]:played.line);
+   if(i<2){assert.equal(requests.length,0);assert.equal(reply.model,'place-reason');}
+   else{
+    const evidence=JSON.parse(requests.at(-1).messages[1].content);
+    assert.equal(evidence.verifiedPlace.name,name);assert.equal(evidence.immediatelyPrecedingAnswer,spoken[i-1]);
+   }
    spoken.push(reply.reply);body.messages.push(assistant(reply.reply),user(why));
   }
   assert.equal(new Set(spoken).size,3);

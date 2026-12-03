@@ -1,6 +1,7 @@
 import {VOICE_PRIVACY} from './voice-privacy.mjs';
 import {bareWhy,confirmedWords} from './turn-text.mjs';
 import {asksAboutName,nameFollowupQuestion,startsNameQuestion} from './name-followup.mjs';
+import {soundNameReply} from './sound-names.mjs';
 import {englishWords} from './local-english.mjs';
 import {readVoiceReply} from './chat-stream.mjs';
 import {allowsLiteralHesitation,isOnlyHesitation} from './spoken-hesitation.mjs';
@@ -214,12 +215,13 @@ export class HandsFreeConversation {
   // reply, after matching the final recognition of the complete utterance.
   const language=replyLanguage(text,this.language,this.soul);
   if(this.matchingNameReason(text,language))return false;
-  if(this.draft||text.length>512||(!substantialPreview(text)&&!(this.histories[this.soul].length&&bareWhy(text)))||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
+  const shortFollowup=bareWhy(text);
+  if(this.draft||text.length>512||(!substantialPreview(text)&&!shortFollowup)||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
   if(contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]))return;
   try{
    const request=ticket&&recognitionContext?{url:'/api/chat',body:{voice:true,soul:this.soul,language,context:recognitionContext.context,
     messages:[...recognitionContext.history,{role:'user',content:text}]}}:this.requestFor(text,language);
-   if(request.body.image)return;
+   if(request.body.image||(shortFollowup&&!this.histories[this.soul].length&&!request.body.context?.playedInvitation?.line))return;
    const controller=new AbortController();
    const flight=this.beginRequest(request,text,controller,ticket);
    flight.response.catch(()=>{});
@@ -257,6 +259,17 @@ export class HandsFreeConversation {
   let request=retryRequest||draft?.request,receivedReply=false;
   try{
    request??=this.requestFor(text,language);
+   if(!draft&&!retryRequest&&!request.body.image){
+    const {context}=request.body;
+    const local=soundNameReply({...request.body,deviceMemory:context?.deviceMemory});
+    // A bare why after a nearby invitation belongs to the verified map turn.
+    if(local&&(local.kind==='name'||!context?.invitedPlaceId&&!context?.playedInvitation)){
+     const playback={firstReplySegment:true,voiceTurnId:newVoiceTurnId()};
+     this.rememberTurn(text,local.reply,playback);
+     this.output(local.reply,language,serial,undefined,undefined,false,playback);
+     return;
+    }
+   }
    let flight=draft||this.beginRequest(request,text,controller),response=await flight.response;
    if(draft?.ticket&&response.status===409){
     // A stale ticket (or an instance restart) cannot supply the confirmed

@@ -26,7 +26,8 @@ import {frameReadingRequest} from './public/input-language.mjs';
 import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_LENGTH} from './public/nearby-core.mjs';
 import {planReasonFollowup,quickGroundedReason,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
 import {basketReason} from './basket-reason.mjs';
-import {reviewPlaceReason} from './followup-place.mjs';
+import {soundNameReply} from './public/sound-names.mjs';
+import {createGroundedPlaceReason,reviewPlaceReason} from './followup-place.mjs';
 import {structuredReasonRequest,readReasonEdition,groundedContinuation} from './reason-continuation.mjs';
 import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
@@ -424,6 +425,7 @@ function commonSpeechKey(input,request,config,format,tone){
 
 export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,timeoutMs=30000,getWeather=()=>null,getNearby=()=>null,getBikeMemory=()=>null}={}){
   const skills=loadSoulSkills(),diarySkills=loadDiarySkills();
+  const groundedPlaceReason=createGroundedPlaceReason(now);
   const endpoint=chatConfig(env);
   const transport=fetchImpl===globalThis.fetch&&endpoint.configured&&process.env.NODE_USE_ENV_PROXY!=='1'
     ?createQwenTransport(new URL(endpoint.baseURL).origin):null;
@@ -864,14 +866,18 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         }
         const reasonPlan=!factReply&&!vision&&!reading&&!checkPlaceReply&&planReasonFollowup(payload,invitationForWhy);
         const namedReason=basketReason(reasonPlan);
-        const localReply=factReply||namedReason||quickGroundedReason(reasonPlan);
+        const placeReason=!factReply&&!vision&&!reading&&!payload.event&&groundedPlaceReason(payload,invited);
+        const soundName=!factReply&&!vision&&!reading&&!checkPlaceReply&&reasonPlan?.kind!=='place'&&soundNameReply(payload);
+        const [localModel,localReply]=[
+          ['ride-facts',factReply],['place-reason',placeReason],['basket-reason',namedReason],['sound-name',soundName?.reply]
+        ].find(([,reply])=>reply)||['grounded-reason',quickGroundedReason(reasonPlan)];
         if(localReply){
           const release=reserve({localClip:true});
           try{
             signal?.throwIfAborted();
             remember();
             if(onDelta)await onDelta(localReply);
-            return {reply:localReply,soul:payload.soul,provider:'VELO SOUL',model:factReply?'ride-facts':namedReason?'basket-reason':'grounded-reason',truncated:false};
+            return {reply:localReply,soul:payload.soul,provider:'VELO SOUL',model:localModel,truncated:false};
           }finally{release();}
         }
         if(reasonPlan){
@@ -1065,7 +1071,7 @@ export function createChatHandler(options={}){
         if(!res.write(JSON.stringify(frame)+'\n'))await once(res,'drain',{signal});
       };
       if(pathname==='/api/speech/stream'){
-        const streamOptions={signal:controller.signal,emit};
+        const streamOptions={signal:controller.signal,emit,firstReply:payload?.firstReply===true&&validFirstSpeechId(payload?.voiceTurnId)};
         const outcome=await firstSpeech.deliver(payload?.firstSpeechId,payload,streamOptions);
         if(outcome==='used')throw new ChatError('invalid_request',409);
         if(outcome==='missing')await service.speechStream(payload,streamOptions);

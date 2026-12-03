@@ -1,3 +1,5 @@
+import {CATEGORY_NAMES,INTERESTS,verifiedInvitationQuote} from './public/nearby-core.mjs';
+
 // Each sequence starts with the companion's motive and then explains why that
 // motive matters. None of the explanations depend on conditions at the venue.
 const motives={
@@ -114,4 +116,68 @@ export function reviewPlaceReason(plan,line){
  if(plan?.kind!=='place'||typeof plan.place?.name!=='string'||!plan.place.name.trim()||!Object.hasOwn(paths,plan.soul)||!Object.hasOwn(personalReason,plan.language))return line;
  const used=(plan.history||[]).filter(turn=>turn.role==='assistant').map(turn=>compact(turn.content));
  return verifiedOriginal(plan,line,used)?line:fallback(plan,used);
+}
+
+// These name a personal aim, not something the companion claims to have seen.
+// Each leads directly into the corresponding existing explanation in motives.
+const aims={
+ en:{notice:'I’d like to pick one detail each and compare notes.',guess:'I want to find out what I guessed wrong from the name.',pace:'I like choosing when to pause before keeping up becomes the whole point.',silence:'I’d like a pause together where I don’t have to think of something to say.',craving:'I’m in the mood to take my time deciding what sounds good.',share:'I want to hear your snack pick before I give mine away.'},
+ ko:{notice:'각자 뭐 하나씩 골라서 서로 먼저 눈에 들어온 걸 비교해 보고 싶었어.',guess:'이름만 보고 한 내 짐작이 어디서 빗나갈지 궁금했어.',pace:'속도를 맞추느라 애쓰기 전에 우리 마음대로 한 번 쉬고 싶었어.',silence:'굳이 할 말을 찾지 않고도 같이 머무는 시간이 좋거든.',craving:'뭘 먹고 싶은지 느긋하게 고르는 시간부터 즐기고 싶었어.',share:'내가 좋아하는 간식을 말하기 전에 네가 뭘 고를지 듣고 싶었어.'},
+ zh:{notice:'我想咱俩各挑一个细节，再看看彼此先留意到了什么。',guess:'我想知道，光凭名字猜的那些事，哪一点会猜错。',pace:'我想趁还没顾着赶路，自己挑个停顿。',silence:'我想跟你一起歇一会儿，连找话聊都可以省下来。',craving:'我想慢慢选出眼下最馋的那一口，光是选就挺好玩。',share:'我想先听你会挑哪种点心，忍住先不说我的答案。'}
+};
+const secondAimKinds={lumi:['historic','attraction'],mori:['rest_area','garden'],bori:['cafe','food_court']};
+const purePlaceWhy={
+ en:/^(?:(?:but |and |okay,? )?why(?: though)?|how come|why (?:there|(?:that|this) (?:one|place|spot|stop|detour)|@)|why (?:did|do|would) you (?:suggest|recommend|pick|choose) (?:@|it|there|the (?:place|spot|stop) you just mentioned|(?:that|this) (?:one|place|spot|stop|detour))(?: just now)?|why (?:does|did) (?:that|this) matter to you)$/u,
+ ko:/^(?:(?:그럼 |그런데 )?왜(?:요|지|일까)?|왜 하필 거기야|(?:왜\s*(?:방금\s*)?(?:@|거기|그곳|그\s*(?:곳|장소))(?:을|를)?\s*(?:추천한 거야|추천해|추천했어|추천했어요|골랐어|골랐어요)?)|(?:방금\s*)?(?:@|거기|그곳|그\s*(?:곳|장소))(?:을|를)?\s*왜\s*(?:추천해|추천했어|추천했어요|골랐어|골랐어요)|그게 왜 중요해|왜 그런 거야)$/u,
+ zh:/^(?:(?:那|可是|那又)?(?:为什么|为何)(?:呢|呀|啊)?|(?:你)?(?:为什么|为何)(?:你)?(?:会|要)?(?:推荐|选|选择|提议去)(?:刚才|刚刚)?(?:的)?(?:@|那里|那儿|这儿|它|[这那](?:个)?(?:地点|地方|站|去处|点))(?:呢|呀|啊)?|(?:你)?(?:刚才|刚刚)(?:为什么|为何)(?:会|要)?(?:推荐|选|选择)(?:@|那里|那儿|[这那](?:个)?(?:地点|地方|站|去处))|那一点为什么对你重要|这为什么对你重要)$/u
+};
+function placeQuestion(question,place,lang){
+ if(typeof question!=='string'||question.includes('@'))return false;
+ const value=question.normalize('NFC').toLowerCase().trim().replace(/[\x22“”‘’「」『』]/gu,'').replace(/\s+/gu,' ').replace(/[?!？!。！.]+$/u,'').trim();
+ const name=place.name.normalize('NFC').toLowerCase();
+ return purePlaceWhy[lang].test(value.replaceAll(name,'@'));
+}
+function placeExplanations(place,soul,language,quote){
+ const candidates=paths[soul],cue=quote.replaceAll(place.name,'');
+ const sameMotive=candidates.find(key=>motives[key].cue.test(cue));
+ const path=sameMotive||(secondAimKinds[soul].includes(place.kind)?candidates[1]:candidates[0]);
+ const steps=motives[path][language],category=CATEGORY_NAMES[language][place.kind];
+ const alreadyNamedCategory=cue.toLowerCase().includes(category.toLowerCase());
+ const intro={
+  en:alreadyNamedCategory?'I picked '+place.name+'.':'On my map, '+place.name+' is listed under “'+category+'”.',
+  ko:alreadyNamedCategory?'‘'+place.name+'’ 말이야.':'지도에 ‘'+place.name+'’ 이름 옆에 ‘'+category+'’ 표시가 있어.',
+  zh:alreadyNamedCategory?'我说的是「'+place.name+'」。':'地图把「'+place.name+'」标成了'+category+'。'
+ }[language];
+ const explanation=sameMotive?steps[1]:aims[language][path];
+ return [intro+(language==='zh'?'':' ')+explanation,sameMotive?steps[2]:steps[1]];
+}
+
+// nearbyId is a random id for one search on one ride. The client clears its
+// played marker after a chat reply. Carry proof across that boundary only for
+// the immediately following question about the exact explanation we returned.
+export function createGroundedPlaceReason(now=Date.now){
+ const answers=new Map();
+ return (payload,place)=>{
+  const {soul,language,nearbyId,invitedPlaceId,playedInvitation,messages}=payload;
+  if(!nearbyId||!place?.id||place.id!==invitedPlaceId||!place.name?.trim()||!INTERESTS[soul]?.includes(place.kind)||
+    !Object.hasOwn(purePlaceWhy,language)||payload.directRide||payload.declinedPlaceIds?.includes(place.id)||
+    payload.image||payload.event||messages?.at(-1)?.role!=='user')return null;
+  const question=messages.at(-1).content;
+  if(!placeQuestion(question,place,language))return null;
+  const alreadySaid=text=>messages.some(turn=>turn.role==='assistant'&&turn.content===text);
+  const at=now(),last=answers.get(nearbyId);
+  const quote=playedInvitation&&verifiedInvitationQuote(place,soul,playedInvitation);
+  if(playedInvitation&&(!quote||playedInvitation.language!==language))return null;
+  if(last&&at>=last.at&&at-last.at<300000&&last.id===place.id&&last.soul===soul&&last.language===language&&
+     last.kind===place.kind&&last.name===place.name&&(!quote||last.quote===quote)&&
+     messages.at(-2)?.role==='assistant'&&messages.at(-2).content===last.first&&
+     messages.at(-3)?.role==='user'&&messages.at(-3).content===last.question)return alreadySaid(last.next)?null:last.next;
+  if(!quote)return null;
+  const [first,next]=placeExplanations(place,soul,language,quote);
+  if(alreadySaid(first))return null;
+  answers.delete(nearbyId);
+  if(answers.size>=128)answers.delete(answers.keys().next().value);
+  answers.set(nearbyId,{at,id:place.id,name:place.name,kind:place.kind,soul,language,quote,first,next,question});
+  return first;
+ };
 }

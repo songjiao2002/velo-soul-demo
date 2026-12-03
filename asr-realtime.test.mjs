@@ -137,6 +137,17 @@ test('a private prepared name explanation suppresses only the matching ASR draft
  }
  assert.deepEqual(requests,['Why did you choose that name for a dog?','Why?']);
 });
+test('a full sound cue can prepare after two partial guesses and cannot be claimed after a correction',()=>{
+ const shelf=createRecognitionDrafts(async()=>{}),s=shelf.session('en');
+ s.configure({soul:'lumi',history:[]});
+ assert.ok(s.transcript('What would you name?',false));
+ assert.ok(s.transcript('What would you name my bell?',false));
+ const full='What name would you give a bell that sounds like a spoon tapping a mug?';
+ const id=s.transcript(full,false);assert.ok(id);assert.equal(s.transcript(full,false),id);
+ assert.equal(s.transcript('Actually I meant my door.',false),undefined);
+ assert.equal(shelf.take({recognitionDraft:id,voiceTurnId:id,firstSpeechId:id,inlineFirstSpeech:true,soul:'lumi',language:'en',messages:[{role:'user',content:full}]}),undefined);
+ s.close();
+});
 
 test('a final already sent without a ticket generates only when its own ticket is claimed',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});

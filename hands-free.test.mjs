@@ -3,9 +3,25 @@ import assert from 'node:assert/strict';
 import {HandsFreeConversation} from './public/hands-free.mjs';
 import {createVoiceSentenceReader} from './public/chat-stream.mjs';
 import {confirmedWords} from './public/turn-text.mjs';
+import {soundNameReply} from './public/sound-names.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
+test('a confirmed sound-naming exchange can go straight to the selected voice, including a second why',async()=>{
+ const initial='What name would you give a bell that sounds like a spoon tapping a mug?';
+ for(const soul of ['lumi','mori','bori']){
+  const a=setup(undefined,{getContext:()=>({})});a.session.start(soul,'en');
+  for(const question of [initial,'Why did you choose that name?','Why?']){
+   const history=a.session.histories[soul],expected=soundNameReply({soul,language:'en',messages:[...history,{role:'user',content:question}]});
+   assert.ok(expected);
+   a.recognizers.at(-1).hear(question);await flush();
+   assert.equal(a.calls.length,0);assert.equal(a.voices.at(-1).text,expected.reply);
+   assert.equal(a.voices.at(-1).lang,'en');assert.equal(a.session.histories[soul].at(-1).content,expected.reply);
+   a.voices.at(-1).callback('ended');a.run(100);
+  }
+  assert.equal(new Set(a.voices.map(v=>v.text)).size,3);a.session.stop();
+ }
+});
 test('a real naming follow-up can start during speech, stays silent and plays only for the matching final question',async()=>{
- const original='What name would you give a bell that sounds like a spoon tapping a mug?';
+ const original='What name would you give the old basket on my bike?';
  const nickname='I’d call it Mug Chime.',reason='Mug names the cup and chime gives the tap a voice.';
  function stream(text){
   const frames=[{type:'first_voice',text},{type:'delta',text},{type:'complete',soul:'bori',reply:text},{type:'voice',done:true}];
