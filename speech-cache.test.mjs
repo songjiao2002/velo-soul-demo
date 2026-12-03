@@ -7,6 +7,7 @@ import {CloudSpeechPlayer} from './public/cloud-speech.mjs';
 import {FAST_OPENINGS, getFastOpeningSource} from './public/fast-openings.mjs';
 import {RIDE_QUICK_REPLIES} from './public/ride-quick-replies.mjs';
 import {readVoiceReply} from './public/chat-stream.mjs';
+import {isOnlyHesitation} from './public/spoken-hesitation.mjs';
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 test('quick replies are decoded once while listening and can start from the ready audio buffer',async t=>{
@@ -149,7 +150,7 @@ test('oversized streams still play but do not retain audio, and dispose clears c
  a.player.dispose();assert.equal(a.player.cache.bytes,0);assert.equal(a.player.cache.size,0);
 });
 
-test('each packaged opening matches the exact first phrase emitted by the reply reader',async()=>{
+test('the reader uses exact packaged openings for answers and keeps a hesitation with the next phrase',async()=>{
  const lulu={soul:'mori',language:'en'};
  assert.notEqual(getFastOpeningSource('Mm,',lulu),getFastOpeningSource('Mm.',lulu));
  for(const text of ['mm,','Mm','Mm!','Mm, let’s go.',' Mm,'])assert.equal(getFastOpeningSource(text,lulu),undefined);
@@ -165,6 +166,11 @@ test('each packaged opening matches the exact first phrase emitted by the reply 
   const stream=new Response(frames.map(frame=>JSON.stringify(frame)+'\n').join(''));
   const phrases=[];
   await readVoiceReply(stream,{soul,onText:()=>{},onSentence:phrase=>phrases.push(phrase)});
+  if(isOnlyHesitation(text)){
+   assert.equal(phrases[0],first+tail,clip.path);
+   assert.equal(getFastOpeningSource(phrases[0],clip),undefined);
+   continue;
+  }
   assert.equal(phrases[0],text,clip.path);
   assert.equal(new URL(getFastOpeningSource(phrases[0],clip),'https://example.test').pathname,clip.path);
  }

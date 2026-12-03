@@ -80,3 +80,29 @@ test('a transient frame request recovers on the next scheduled sample and a stop
  await timer.callback();assert.deepEqual(spoken,['I like that fork in the branches.']);
  observer.stop();assert.equal(timer,null);
 });
+
+test('the live camera notices a changed view on the next local tick without encoding or uploading the stationary view',async()=>{
+ let clock=0,view=0,next,encoded=0;
+ const requests=[],spoken=[];
+ const observer=new SoulVisionObserver({
+  now:()=>clock,setTimer:(fn,ms)=>(next={fn,ms}),clearTimer:id=>{if(id===next)next=null;},
+  probe:()=>view?new Uint8Array(48).fill(view):undefined,
+  capture:()=>{encoded++;return 'jpeg-'+view;},onReply:r=>spoken.push(r.scene),
+  fetchImpl:async(url,opts)=>{
+   if(url.endsWith('/status'))return Response.json({configured:true});
+   requests.push({at:clock,image:JSON.parse(opts.body).image});
+   const scene=view===40?'trees':'river';
+   return Response.json({soul:'mori',scene,confidence:.98,shouldSpeak:true,reply:'Here is the '+scene});
+  }
+ });
+ await observer.start('mori','en');
+ async function tick(){assert.equal(next.ms,1000);clock+=next.ms;await next.fn();}
+ await tick();assert.equal(encoded,0);
+ view=40;await tick();assert.deepEqual(spoken,['trees']);
+ for(let i=0;i<5;i++)await tick();
+ assert.equal(encoded,1);
+ view=190;await tick();assert.deepEqual(requests,[{at:2000,image:'jpeg-40'},{at:8000,image:'jpeg-190'}]);
+ for(let i=0;i<6;i++)await tick();
+ assert.equal(encoded,2);assert.deepEqual(spoken,['trees','river']);
+ observer.stop();assert.equal(next,null);
+});

@@ -456,8 +456,7 @@ test('Lulu holds the Mandarin modifier until its short action is complete, keepi
 
 test('Lulu queues complete short openings immediately in each language without guessing unfinished words',async()=>{
  for(const [language,opening,separator,rest] of [
-  ['en','Sure',' ','let’s rest.'],['en','Mm','…',' shade sounds nice.'],
-  ['ko','응',',',' 천천히 가자.'],['zh','嗯','，','我们慢慢骑。']
+  ['en','Sure',' ','let’s rest.'],['ko','응',',',' 천천히 가자.'],['zh','好','，','我们慢慢骑。']
  ]){
   let stream;const a=setup(()=>new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}));
   a.session.start('mori',language);a.recognizers[0].hear('Hello');await flush();

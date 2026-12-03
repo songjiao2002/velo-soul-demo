@@ -4,6 +4,7 @@ import http from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {createSpokenLead,createVoiceOpeningStream,FirstSpeechStreams} from './first-speech.mjs';
 import {createVoiceSentenceReader,readVoiceReply} from './public/chat-stream.mjs';
+import {allowsLiteralHesitation,couldBeHesitationPrefix,isOnlyHesitation} from './public/spoken-hesitation.mjs';
 import {relaySpeech,trimSpeechWave} from './speech-stream.mjs';
 import {createChatHandler,createChatService} from './chat-service.mjs';
 import {CHARACTER_REACTIONS,characterReactionAudio} from './character-reactions.mjs';
@@ -273,10 +274,38 @@ test('a slow compound continuation respects the wait window and flushes the exac
  assert.deepEqual(t.phrases,['Sure thing—','take it easy.']);
 });
 
+test('hesitations wait for real words in the caption and the first audio clip across all three languages',async()=>{
+ for(const [language,soul,lead,body,repeat] of [
+  ['en','lumi','Uh… um. ','I like that bend.','Please repeat “uh” exactly.'],
+  ['ko','mori','음… 어, ','그늘이 참 좋네.','“음”이라고만 말해 줘.'],
+  ['zh','bori','呃…嗯，','我会把票夹进书里。','请只说“呃”。']
+ ]){
+  assert.ok(isOnlyHesitation(lead));assert.ok(allowsLiteralHesitation(repeat));
+  const deltas=[],spoken=[],captions=[];
+  const opening=createVoiceOpeningStream({soul,language},delta=>deltas.push(delta));
+  for(const part of lead)await opening.push(part);
+  assert.deepEqual(deltas,[]);
+  await opening.push(body);await opening.finish();
+  assert.equal(deltas.join('').trim(),(lead+body).trim());
+  const response=full=>new Response([...full].map(text=>JSON.stringify({type:'delta',text})).concat(JSON.stringify({type:'complete',soul,reply:full})).join('\n')+'\n');
+  await readVoiceReply(response(lead+body),{soul,onText:text=>captions.push(text),onSentence:text=>spoken.push(text)});
+  assert.ok(captions.length>0);assert.ok(captions.every(text=>!couldBeHesitationPrefix(text)));
+  assert.ok(spoken.length>0);assert.ok(spoken.every(text=>!isOnlyHesitation(text)));
+  assert.ok(spoken[0].startsWith(lead.trimEnd()));assert.equal(captions.at(-1),lead+body);
+  const accidental=[],literal=[];
+  await assert.rejects(readVoiceReply(response(lead),{soul,onText:s=>accidental.push(s),onSentence:s=>accidental.push(s)}),/invalid_response/);
+  assert.deepEqual(accidental,[]);
+  await readVoiceReply(response(lead),{soul,allowLiteralHesitation:true,onText:()=>{},onSentence:s=>literal.push(s)});
+  assert.deepEqual(literal,[lead.trim()]);
+ }
+ for(const text of ['okay','No.','Mm-hmm.','응','네','好','好的','嗯嗯','Let’s ride in silence.'])assert.equal(isOnlyHesitation(text),false,text);
+ for(const text of ['umbrella','음악','嗯，我选第二个。'])assert.equal(couldBeHesitationPrefix(text),false,text);
+ for(const text of ['Do not say uh.','Why do you say um?','别说呃','음이라고 하지 마'])assert.equal(allowsLiteralHesitation(text),false,text);
+});
+
 test('ordinary starts, standalone sentences and exact recorded openings retain their original delta cadence',async()=>{
  for(const [soul,language,parts] of [
-  ['mori','en',['Mm',',',' take it easy.']],['bori','en',['Oh,',' nice.']],
-  ['lumi','zh',['嗯','，','我们慢慢来。']],['mori','ko',['음',',',' 천천히 가자.']],
+  ['bori','en',['Oh,',' nice.']],
   ['lumi','en',['Yeah',' ','we can stop.']],['mori','en',['Wind',',',' rain.']],
   ['mori','en',['Yeah','!']],['mori','en',['Yes','.',' Take your time.']]
  ]){

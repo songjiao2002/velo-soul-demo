@@ -11,7 +11,7 @@ const normalize=text=>text.replaceAll('\r\n','\n').replaceAll('/ride/','/').repl
 let js=await read('app.pretty.js');
 function replace(before,after){if(js.split(before).length!==2)throw Error('Reference anchor changed: '+before.slice(0,100));js=js.replace(before,after);}
 replace('  var Ao = ',(await read('live-adapter.js'))+'\n  var Ao = ');
-replace('new ya({ capture: () => gn(p("cameraVideo"))','new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"),{withSignature:true})');
+replace('new ya({ capture: () => gn(p("cameraVideo"))','new LiveVisionObserver({ probe: createVisionProbe(() => p("cameraVideo")), capture: () => liveCameraFrame(p("cameraVideo"))');
 replace('o.image = gn(p("cameraVideo"));','o.image = liveCameraFrame(p("cameraVideo"));');
 replace('  function Js(i, e, t = 42) {','  Vi=liveLandmarks; et=liveMapRegions; Ks=liveMapKinds; Ys=liveMapIcons;\n  function Js(i, e, t = 42) {');
 replace('Vi.filter((n) => e === "all" || n.region === e)','Vi.filter((n) => inMapRegion(n,e))');

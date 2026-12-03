@@ -2,6 +2,8 @@ import {test} from 'node:test';
 import {interimTranscript} from './asr-preview.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
 import {MicrophoneInput,createMicrophoneRecognition,encodeWav} from './public/microphone-asr.mjs';
 import {HandsFreeConversation} from './public/hands-free.mjs';
 import {LocalEnglish,sameEnglishQuestion,localEnglishEnabled,setLocalEnglishEnabled} from './public/local-english.mjs';
@@ -130,6 +132,55 @@ function recorder(fetchImpl=async()=>new Response(JSON.stringify({text:'你好'}
  };
  return {input,Recognition,feed,levels,calls};
 }
+test('phone capture starts within one short batch and commits a settled question while the microphone still covers a breath',async()=>{
+ const source=await readFile(new URL('./public/mic-worklet.js',import.meta.url),'utf8');
+ for(const [rate,question] of [[16000,'Are you ready?'],[44100,'같이 갈까?'],[48000,'准备好了吗？']]){
+  let clock=0,samples=0,first,onset,commit,ending,socket,worklet;
+  class Socket{readyState=1;bufferedAmount=0;constructor(){socket=this;}close(){}
+   send(data){if(typeof data==='string'&&JSON.parse(data).type==='finish')commit=clock;}}
+  const input={attach:async()=>{},detach(){},onLevel(){}};
+  const R=createMicrophoneRecognition({input,Socket,location:new URL('https://ride.test'),setTimer:()=>1,clearTimer(){},now:()=>clock});
+  const r=new R();r.onspeechstart=()=>onset=clock;r.onspeechend=()=>ending=clock;r.onturncandidate=()=>true;r.start();
+  runInNewContext(source,{sampleRate:rate,AudioWorkletProcessor:class{port={postMessage:pcm=>{first??=clock;r.samples(pcm,rate);}};},
+   registerProcessor:(_,Processor)=>{worklet=new Processor();}});
+  const quantum=amp=>{
+   const waveform=Float32Array.from({length:128},(_,i)=>amp*Math.sin(2*Math.PI*185*(samples+i)/rate));
+   samples+=waveform.length;clock=samples/rate*1000;worklet.process([[waveform]]);
+  };
+  while(clock<640)quantum(.09);
+  const release=clock;
+  const partial=text=>socket.onmessage({data:JSON.stringify({type:'partial',text})});
+  partial(question.slice(0,-1));partial(question);
+  while(clock<release+680&&!ending)quantum(0);
+  assert.ok(first<=16);assert.ok(onset>=110&&onset<150);
+  // Short CJK questions may be too short for a stable wording signal. They
+  // keep their previous, cautious commit interval.
+  assert.ok(commit-release<=(question.length>=10?160:240),rate+' Hz');
+  assert.ok(ending>commit&&ending-release>=230);
+  r.abort();
+ }
+});
+test('immediate post-playback words retain their onset; echo, silence and a click cannot start a chat',async()=>{
+ for(const [language,reply,heard,voicedMs,expected] of [
+  ['en','Ready to go?','No.',160,true],['ko','같이 갈까?','응.',160,true],['zh','慢慢走吧。','好。',160,true],
+  ['en','Ready to go?','Ready to go?',220,false],['ko','같이 갈까?','같이 갈까?',220,false],
+  ['zh','慢慢走吧。','慢慢走吧。',220,false],['en','Ready?','Ready?',60,false]
+ ]){
+  let playback,confirmed=0,uploads=0,samples;
+  const a=recorder(async(_url,options)=>{uploads++;samples=new DataView(options.body.buffer,options.body.byteOffset,options.body.byteLength);return Response.json({text:heard});});
+  const session=new HandsFreeConversation({Recognition:a.Recognition,onTranscript:(_text,final)=>{if(final)confirmed++;},
+   fetchImpl:async()=>Response.json({soul:'mori',reply:'Okay.'}),speak:(_text,_lang,_soul,cb)=>{playback=cb;}});
+  session.start('mori',language);await flush();a.feed(0,100);session.announce(reply,language);
+  playback('playing');playback('ended');await flush();assert.ok(a.input.receiver,'the next listener is attached');
+  const feed=(ms,amp)=>{for(let n=0;n<ms;n+=20)a.input.receiver?.samples(Float32Array.from({length:320},(_,i)=>amp*Math.sin(2*Math.PI*200*i/16000)),16000);};
+  feed(Math.min(voicedMs,100),.08);assert.equal(a.input.receiver.speech,undefined,'the playback guard alone cannot activate ASR');
+  feed(Math.max(0,voicedMs-100),.08);feed(720,0);await flush();
+  assert.equal(confirmed,Number(expected));assert.equal(session.histories.mori.filter(m=>m.role==='user').length,Number(expected));
+  assert.equal(uploads,voicedMs<100?0:1);
+  if(expected)assert.ok(Math.abs(samples.getInt16(44+12*2,true))>100,'the start of the immediate answer was retained');
+  session.stop();
+ }
+});
 test('actual PCM triggers listening, level meter, one transcription after silence; quiet input sends nothing',async()=>{
  const a=recorder(),r=new a.Recognition(),states=[],transcripts=[];r.onstart=()=>states.push('started');r.onquiet=()=>states.push('quiet');r.onspeechstart=()=>states.push('speech');r.ontranscribing=()=>states.push('transcribing');r.onresult=e=>transcripts.push(e.results[0][0].transcript);
  r.start();await flush();assert.deepEqual(states,[]);a.feed(0,9000);assert.deepEqual(states,['started','quiet']);assert.equal(a.calls.length,0);
@@ -309,7 +360,7 @@ test('cloud recognition completes the hands-free loop without browser SpeechReco
  },onState:s=>states.push(s),speak:(text,lang,soul,callback)=>{assert.equal(a.input.receiver,null);spoken.push({text,callback});},setTimer:(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clearTimer:i=>timers.delete(i)});
  session.start('lumi','en');assert.equal(session.state,'starting');await flush();a.feed(.08,700);a.feed(0,1100);await flush();await flush();
  assert.deepEqual(states.slice(-4),['hearing','transcribing','thinking','synthesizing']);assert.equal(spoken[0].text,'I can hear you.');
- spoken[0].callback('ended');const resume=[...timers.values()].find(t=>t.ms===100);resume.fn();await flush();a.feed(0,100);assert.equal(session.state,'listening');
+ spoken[0].callback('ended');await flush();a.feed(0,100);assert.equal(session.state,'listening');
  session.stop();assert.equal(a.input.receiver,null);
 });
 
@@ -496,9 +547,9 @@ test('finishing playback hands only an untouched standby to the next listener wi
   assert.equal(standby.readyState,1);assert.deepEqual(standby.sent,[]);
   if(after==='stop'){session.stop();assert.equal(standby.readyState,3);continue;}
   if(after==='change language'){session.setLanguage('ko');await flush();assert.equal(standby.readyState,3);assert.match(sockets.at(-1).url,/language=ko/);}
-  else if(after==='expire'){run(500);assert.equal(standby.readyState,3);run(100);await flush();assert.notEqual(sockets.at(-1),standby);}
+  else if(after==='expire'){run(500);assert.equal(standby.readyState,3);await flush();assert.notEqual(sockets.at(-1),standby);}
   else{
-   const count=sockets.length;run(100);await flush();assert.equal(sockets.length,count);
+   const count=sockets.length;await flush();assert.equal(sockets.length,count);
    talk();assert.equal(standby.sent[0],'{"type":"start"}');assert.ok(standby.sent[1] instanceof Uint8Array);
   }
   session.stop();

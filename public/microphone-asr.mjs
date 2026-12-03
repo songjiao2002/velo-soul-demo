@@ -118,7 +118,11 @@ export class MicrophoneInput {
     if(serial!==this.serial)return;
     const source=context.createMediaStreamSource(stream);this.source=source;let node;
     if(context.audioWorklet&&this.WorkletNode){node=new this.WorkletNode(context,'soul-mic');node.port.onmessage=e=>this.samples(e.data,context.sampleRate);}
-    else{node=context.createScriptProcessor(1024,1,1);node.onaudioprocess=e=>this.samples(new Float32Array(e.inputBuffer.getChannelData(0)),context.sampleRate);}
+    else{
+      const size=Math.max(256,2**Math.ceil(Math.log2(context.sampleRate*.01)));
+      node=context.createScriptProcessor(size,1,1);
+      node.onaudioprocess=e=>this.samples(new Float32Array(e.inputBuffer.getChannelData(0)),context.sampleRate);
+    }
     this.node=node;const mute=context.createGain();this.mute=mute;mute.gain.value=0;source.connect(node);node.connect(mute);mute.connect(context.destination);
     for(const track of stream.getTracks()){
       const valid=()=>serial===this.serial&&stream===this.stream;
@@ -254,6 +258,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
   now=Date.now, setTimer = (...args) => globalThis.setTimeout(...args), clearTimer = (...args) => globalThis.clearTimeout(...args)} = {}) {
   let streamDisabledUntil=0;
   return class MicrophoneRecognition {
+    static buffersPlaybackTail = true;
     constructor() { this.active = false; this.chunks = []; this.parts=[];this.confirmedText='';this.preroll = []; this.noise = .002; this.total = this.quiet = this.voiced = 0; this.resetCandidate(); this.startTimeoutMs=isNative()?100000:50000; }
     get stream(){return this.part?.stream;}
     resetCandidate(){
@@ -303,6 +308,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       this.standby?.close();this.standby=null;
       this.discardParts();this.chunks=[];this.preroll=[];this.total=this.quiet=this.voiced=0;this.filter=null;this.rate=null;
       this.previewEndPause=0;this.backgroundPause=0;
+      this.tailOnset=false;this.playbackTailMs=0;
       this.resetCandidate();
       this.releaseDetector();this.detectorFailed=false;
       this.earlyPart=null;this.statementPause=0;
@@ -448,6 +454,10 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         this.midNoise=.0003;
       }
       const ms=data.length/rate*1000;
+      // Retain an immediate answer in the existing pre-roll. Only a voiced
+      // frame after the speaker-tail guard may actually open an ASR stream.
+      const bufferingTail=this.playbackTailMs>0;
+      if(bufferingTail)this.playbackTailMs=Math.max(0,this.playbackTailMs-ms);
       const {audio,rms,noiseOnly,midRms,speechBandChanging}=this.filter(data);
       const watchOnset=this.inputLanguage==='zh'&&this.onturncandidate&&this.earlyPart&&!this.part?.hasFreshSpeech;
       let recentOnset=false;
@@ -503,12 +513,15 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         const voiceOnset=localVoice ? (recentOnset||(localVoice.onset&&audible))
           : !input.detectorPending&&loud&&(strong||this.candidateMax>=this.candidateMin*1.4);
         if(!voiceOnset&&this.candidate>=240)this.resetCandidate();
-        if(voiceOnset&&this.candidate>=40)this.prepareConnection();
-        if (voiceOnset && (localVoice || this.candidate >= 120)) {
+        if(bufferingTail){this.tailOnset ||= voiceOnset;return;}
+        if(!audible||(!loud&&!localVoice?.continuing))this.tailOnset=false;
+        const onset=voiceOnset||(this.tailOnset&&localVoice?.continuing&&audible);
+        if(onset&&this.candidate>=40)this.prepareConnection();
+        if (onset && (localVoice || this.candidate >= 120)) {
           this.speech = true; this.chunks = this.preroll; this.preroll = []; this.quiet = 0; this.voiced = this.candidate;
           this.backgroundPause=0;this.clearVoiceMs=0;this.lastClearVoice=0;
           if(localVoice)this.voiced=Math.max(40,Math.min(120,this.voiced));
-          this.total = this.chunks.reduce((n, c) => n + c.length, 0) / rate * 1000; this.onspeechstart?.();
+          this.total = this.chunks.reduce((n, c) => n + c.length, 0) / rate * 1000; this.onspeechstart?.({fromPlaybackTail:!!this.tailOnset});
           if(this.active){this.beginPart();this.openStream();this.startLocal(this.part);}
           if(this.active)this.stream?.writeBuffered(this.chunks,rate);
         } else if (this.quiet > 8000 && !this.quietReported) { this.quietReported = true; this.onquiet?.(); }
@@ -558,9 +571,11 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const unfinished=this.part.unfinished&&!awaitingContinuation&&this.voiced-this.previewVoiced<=160;
       const clearAudioEnd=audioOnly&&!unfinished&&this.clearVoiceMs>=360&&this.voiced-this.lastClearVoice<=80&&this.backgroundPause>=Math.max(460,this.statementPause||0);
       const endPause = unfinished ? 860 : this.voiced <= 220 ? 360 : 540;
+      const settledQuestion=preparing&&this.part.stableEnding&&/[?？]$/u.test(this.part.preview.trim())&&!unfinished;
       if(clearEnding||clearAudioEnd||this.quiet>=endPause)this.acousticEnd();
       else if(!this.earlyPart&&(this.part.routine||preparing)&&this.stream&&!this.stream.closed&&
-        this.backgroundPause>=180&&this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&this.voiced-this.previewVoiced<=160){
+        this.backgroundPause>=(settledQuestion?120:180)&&
+        this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&this.voiced-this.previewVoiced<=160){
         // Ask ASR to finalize the first clause, but keep listening through the
         // normal end pause. A rider who adds "actually..." stays in this turn.
         this.earlyPart=this.part;

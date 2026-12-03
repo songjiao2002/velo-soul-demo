@@ -1,4 +1,5 @@
 import {CHAT_REQUEST_BYTES,conversationServiceError} from './conversation-limits.mjs';
+import {couldBeHesitationPrefix,isOnlyHesitation} from './spoken-hesitation.mjs';
 // Shared bounded readers: provider SSE stays on the server; the client sees text only.
 export async function readProviderChat(response,onDelta,providerError=()=>Error('invalid_stream')){
  if(!response.headers.get('content-type')?.includes('text/event-stream')||!response.body)throw Error('invalid_stream');
@@ -67,7 +68,7 @@ function firstPhraseEnd(text,soul){
 // Give a surprised question its natural lift, then speak the actual thought
 // in the same clip. A standalone question still plays at the end of the turn.
 const reactionQuestion=/^\s*(?:really|is that so|真的吗|真的|是吗|是嘛|정말(?:로)?(?:요)?|진짜(?:로)?(?:요)?|그래요)[?？][?!！？]*\s*/iu;
-export function createVoiceSentenceReader(soul,onSentence,{joinReactions=false}={}){
+export function createVoiceSentenceReader(soul,onSentence,{joinReactions=false,allowLiteralHesitation=false}={}){
  let spoken=0;
  return (text,final=false)=>{
   const remaining=text.slice(spoken);
@@ -78,16 +79,26 @@ export function createVoiceSentenceReader(soul,onSentence,{joinReactions=false}=
    if(reactionEnd&&end<=reactionEnd)continue;
    if(match[0][0]==='.'&&(match[0].length!==1||!sentenceDot(remaining,end)))continue;
    const phrase=remaining.slice(consumed,end).trim();
+   if(isOnlyHesitation(phrase))continue;
    if(/[\p{L}\p{N}]/u.test(phrase))onSentence(phrase);
    consumed=end;
   }
   spoken+=consumed;
   // Queue a pronounceable first phrase while the rest is still arriving.
   if(!final&&spoken===0){
-   const next=firstPhraseEnd(text.slice(reactionEnd),soul),end=next?reactionEnd+next:0;
-   if(end){onSentence(text.slice(0,end).trim());spoken=end;}
+   let start=reactionEnd;
+   for(const match of text.slice(reactionEnd).matchAll(/[\p{L}\p{M}\p{N}]+[^\p{L}\p{M}\p{N}]*/gu)){
+    if(!isOnlyHesitation(match[0]))break;
+    start=reactionEnd+match.index+match[0].length;
+   }
+   const next=firstPhraseEnd(text.slice(start),soul),end=next?start+next:0;
+   if(end&&!isOnlyHesitation(text.slice(0,end))){onSentence(text.slice(0,end).trim());spoken=end;}
   }
-  if(final&&text.slice(spoken).trim()){const tail=text.slice(spoken).trim();if(/[\p{L}\p{N}]/u.test(tail))onSentence(tail);spoken=text.length;}
+  if(final&&text.slice(spoken).trim()){
+   const tail=text.slice(spoken).trim();
+   if(/[\p{L}\p{N}]/u.test(tail)&&(!isOnlyHesitation(tail)||allowLiteralHesitation&&!spoken))onSentence(tail);
+   spoken=text.length;
+  }
  };
 }
 
@@ -134,17 +145,24 @@ function inlineVoice(text,onFirstSpeech){
  };
 }
 
-export async function readVoiceReply(response,{soul,onText,onSentence,onFirstSpeech,joinReactions=false}){
+export async function readVoiceReply(response,{soul,onText,onSentence,onFirstSpeech,joinReactions=false,allowLiteralHesitation=false}){
  const reader=response.body.getReader(),decoder=new TextDecoder();let pending='',text='',result;
- let voice;
- const sentences=createVoiceSentenceReader(soul,onSentence,{joinReactions});
+ let voice,captionStarted=false;
+ const sentences=createVoiceSentenceReader(soul,onSentence,{joinReactions,allowLiteralHesitation});
  const line=raw=>{
   if(!raw.trim())return;const frame=JSON.parse(raw);if(frame.error)throw conversationServiceError(frame,response.headers);
   if(frame.type==='voice'&&voice){voice.push(frame);return;}
   if(result)throw Error('invalid_response');
   if(frame.type==='first_voice'&&!voice&&onFirstSpeech&&typeof frame.text==='string'&&frame.text.trim()&&frame.text.length<=540){voice=inlineVoice(frame.text,onFirstSpeech);return;}
-  if(frame.type==='delta'&&typeof frame.text==='string'){text+=frame.text;onText(text);sentences(text);}
-  else if(frame.type==='complete'&&frame.soul===soul&&typeof frame.reply==='string'&&frame.reply.trim()===text.trim()){result=frame;sentences(text,true);}
+  if(frame.type==='delta'&&typeof frame.text==='string'){
+   text+=frame.text;
+   if(captionStarted||!couldBeHesitationPrefix(text)){captionStarted=true;onText(text);sentences(text);}
+  }
+  else if(frame.type==='complete'&&frame.soul===soul&&typeof frame.reply==='string'&&frame.reply.trim()===text.trim()){
+   if(isOnlyHesitation(text)&&!allowLiteralHesitation)throw Error('invalid_response');
+   if(!captionStarted&&text.trim())onText(text);
+   result=frame;sentences(text,true);
+  }
   else throw Error('invalid_response');
  };
  try{

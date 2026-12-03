@@ -22,7 +22,7 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
-import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
+import {captureVisionFrame as liveCameraFrame,createVisionProbe,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
 import {rideIntent as liveRideIntent} from './ride-quick-replies.mjs';
 import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';
 (() => {
@@ -1595,7 +1595,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile118";
+  var se = "20261203-mobile119";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1608,7 +1608,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile118").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile119").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -6191,7 +6191,7 @@ window.addEventListener('velo:ready',()=>{
       return;
     }
     if (!automatic) observationOffRide = null;
-    ae ??= new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"),{withSignature:true}), getContext: () => qn(false).context, canObserve: canDescribeRideScene, onState: (i) => {
+    ae ??= new LiveVisionObserver({ probe: createVisionProbe(() => p("cameraVideo")), capture: () => liveCameraFrame(p("cameraVideo")), getContext: () => qn(false).context, canObserve: canDescribeRideScene, onState: (i) => {
       let e = nt[S()];
       p("visionToggle") && (p("visionToggle").textContent = ae?.active ? e.stop : e.start, p("visionToggle").setAttribute("aria-pressed", String(!!ae?.active))), p("visionStatus") && (p("visionStatus").textContent = e[i] || e.failed);
     }, onReply: (i, e) => {

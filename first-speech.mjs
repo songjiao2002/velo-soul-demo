@@ -1,5 +1,6 @@
 import {createVoiceSentenceReader} from './public/chat-stream.mjs';
 import {getFastOpeningSource} from './public/fast-openings.mjs';
+import {allowsLiteralHesitation,couldBeHesitationPrefix,isOnlyHesitation} from './public/spoken-hesitation.mjs';
 
 // Unrecorded fillers should share a voice request with the words they introduce.
 // Treat only a word we actually received as a filler, never create one.
@@ -62,7 +63,7 @@ export function createSpokenLead(payload,emit){
   };
 }
 
-export function createVoiceOpeningStream({soul,language,voiceTurnId},emit,{signal,waitMs=320,maxChars=128,setTimer=setTimeout,clearTimer=clearTimeout}={}){
+export function createVoiceOpeningStream({soul,language,voiceTurnId,messages},emit,{signal,waitMs=320,maxChars=128,setTimer=setTimeout,clearTimer=clearTimeout}={}){
   const compound=Object.hasOwn(compounds,language)?compounds[language]:undefined;
   let text='',sent=0,plain=false,holding=false,standaloneDot=false,timer,queued=Promise.resolve(),openingLength=0;
   function write(delta){
@@ -114,6 +115,7 @@ export function createVoiceOpeningStream({soul,language,voiceTurnId},emit,{signa
     push(delta){
       if(plain)return write(delta);
       text+=delta;
+      if(couldBeHesitationPrefix(text))return queued;
       if(text.length>maxChars)return flush();
       if(holding)return hasWholeSentence(text)?flush():queued;
       const multi=compound?.match.exec(text);
@@ -151,6 +153,7 @@ export function createVoiceOpeningStream({soul,language,voiceTurnId},emit,{signa
       return hold(safe);
     },
     finish(success=true){
+      if(!plain&&isOnlyHesitation(text)&&!allowsLiteralHesitation(messages?.at(-1)?.content,messages?.at(-2)?.content)){stop();return queued;}
       // The deployed reader needs whitespace lookahead to recognize a final
       // English period. Only add layout whitespace if it unlocks a real full
       // sentence; the authoritative complete frame keeps the exact source text.

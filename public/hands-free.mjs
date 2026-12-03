@@ -2,6 +2,7 @@ import {VOICE_PRIVACY} from './voice-privacy.mjs';
 import {confirmedWords} from './turn-text.mjs';
 import {englishWords} from './local-english.mjs';
 import {readVoiceReply} from './chat-stream.mjs';
+import {allowsLiteralHesitation,isOnlyHesitation} from './spoken-hesitation.mjs';
 import {newVoiceTurnId,serverVoiceTurnId} from './speech-cache.mjs';
 import {appFetch} from './app-network.mjs';
 import {replyLanguage,needsCamera} from './input-language.mjs';
@@ -75,15 +76,18 @@ export class HandsFreeConversation {
  }
  isBusy(){return this.active&&(temporaryLimits.has(this.state)||['starting','hearing','transcribing','thinking','synthesizing','speaking','reconnecting','audio_reconnecting'].includes(this.state));}
  resumeAfter(serial,delay=500){this.clearTimer(this.timer);this.timer=this.setTimer(()=>{if(this.active&&serial===this.epoch)this.listen();},delay);}
- listen(){
+ listen(playbackTail){
   if(!this.active)return;this.discardDraft();this.disconnect();const serial=this.epoch;let r;try{r=new this.Recognition();}catch{this.stop('unsupported');return;}this.recognizer=r;
   r.inputLanguage=this.language;r.lang={en:'en-US',ko:'ko-KR',zh:'zh-CN'}[this.language]||'en-US';r.continuous=false;r.interimResults=true;r.maxAlternatives=1;
+  if(playbackTail!==undefined)r.playbackTailMs=100;
+  let overlapsTail=false;
+  const speakerEcho=text=>overlapsTail&&playbackTail&&replyEcho(text,playbackTail);
   const valid=()=>this.active&&this.epoch===serial&&this.recognizer===r;
   let finalText='',submitted=false,started=false,primedAutoLanguage,draftStarts=0;
   let recognitionContext;
   const earlierCloudPrefix=text=>this.draft?.local&&englishWords(this.draft.text).startsWith(englishWords(text)+' ');
   const prepare=(text,ticket)=>{
-   if(!valid()||!text)return false;
+   if(!valid()||!text||speakerEcho(text))return false;
    if(this.draft&&confirmedWords(this.draft.text)===confirmedWords(text))return true;
    if(earlierCloudPrefix(text))return false;
    this.discardDraft();
@@ -93,12 +97,12 @@ export class HandsFreeConversation {
   };
   const send=()=>{if(!valid()||submitted)return;submitted=true;this.disconnect();this.clearTimer(this.timer);if(finalText)this.submit(finalText,serial);else{this.discardDraft();this.resumeAfter(serial,1000);}};
   r.onstart=()=>{if(valid()){started=true;this.clearTimer(this.timer);if(this.pendingOpening?.text){const opening=this.pendingOpening;this.pendingOpening=null;this.onOpening(opening.text,opening.language);this.output(opening.text,opening.language,serial,state=>{if(state==='playing')this.introduced.add(this.soul);});return;}this.setState('listening');this.timer=this.setTimer(()=>{if(valid()){this.disconnect();this.resumeAfter(serial);}},45000);}};
-  r.onspeechstart=()=>{if(valid()){this.clearTimer(this.timer);this.setState('hearing');}};
+  r.onspeechstart=event=>{if(valid()){overlapsTail=!!event?.fromPlaybackTail;this.clearTimer(this.timer);this.setState('hearing');}};
   if(this.canPrepareFirstSpeech()){
    if(this.language==='en'){
     let triedLocal=false;
     r.onlocalcandidate=text=>{
-     if(triedLocal||!valid()||this.draft||draftStarts>=2)return false;
+     if(triedLocal||!valid()||this.draft||draftStarts>=2||speakerEcho(text))return false;
      if(!this.prepareDraft(text,null,recognitionContext))return false;
      triedLocal=true;draftStarts++;this.draft.local=true;return true;
     };
@@ -125,6 +129,10 @@ export class HandsFreeConversation {
     if(result.isFinal)finals.push(text);else interim+=text;
    }
    finalText=finals.join(' ').trim();
+   if(speakerEcho(finalText||interim)){
+    if(finalText){this.discardDraft();this.listen();}
+    return;
+   }
    if(interim&&this.draft&&confirmedWords(interim)!==confirmedWords(this.draft.text)&&!earlierCloudPrefix(interim))this.discardDraft();
    if(this.language==='auto'&&interim&&substantialPreview(interim)){
     const language=replyLanguage(interim,this.language);
@@ -246,8 +254,10 @@ export class HandsFreeConversation {
     else queue.push({text:value,prepared:false});
     if(speaking)prepareNext();else drain();
    };
-   const data=streamed?await readVoiceReply(response,{soul:this.soul,joinReactions:Boolean(serverVoiceTurnId(flight.voiceTurnId)),onFirstSpeech:voice=>{firstVoice=voice;},onText:value=>{if(valid()&&value){receivedReply=true;this.onReply(value,playback);}},onSentence:enqueue}):await response.json();if(!valid())return;
+   const allowLiteralHesitation=allowsLiteralHesitation(text,this.histories[this.soul].at(-1)?.content);
+   const data=streamed?await readVoiceReply(response,{soul:this.soul,allowLiteralHesitation,joinReactions:Boolean(serverVoiceTurnId(flight.voiceTurnId)),onFirstSpeech:voice=>{firstVoice=voice;},onText:value=>{if(valid()&&value){receivedReply=true;this.onReply(value,playback);}},onSentence:enqueue}):await response.json();if(!valid())return;
    if(!response.ok)throw conversationServiceError(data,response.headers,'failed');if(data.soul!==this.soul||typeof data.reply!=='string'||!data.reply.trim())throw new Error('failed');
+   if(isOnlyHesitation(data.reply)&&!allowLiteralHesitation)throw Error('invalid_response');
    this.rememberTurn(text,data.reply,playback);if(streamed){complete=true;drain();}else this.output(data.reply,language,serial,undefined,undefined,false,playback);
   }catch(error){
    if(!this.active||serial!==this.epoch)return;
@@ -297,7 +307,10 @@ export class HandsFreeConversation {
    this.playbackFinished=true;this.setState('hearing');return;
   }
   this.interruptRecognizer?.handOffStandby?.();
-  this.stopInterrupt();this.spokenPhrases=[];this.setState('listening');this.resumeAfter(serial,100);
+  const playbackTail=this.spokenPhrases?.join(' ')||'';
+  this.stopInterrupt();this.spokenPhrases=[];this.setState('listening');
+  if(this.Recognition.buffersPlaybackTail)this.listen(playbackTail);
+  else this.resumeAfter(serial,100);
  }
  monitorInterrupt(serial,spokenText){
   this.spokenPhrases=[...(this.spokenPhrases||[]).slice(-1),spokenText];

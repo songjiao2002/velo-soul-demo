@@ -47,7 +47,8 @@ export class SceneGate {
     this.otherViews.every(view=>clearlyDifferentView(view.signature,signature));
   const clearChange=signature&&this.lastSignature&&result.confidence>=.88&&
     (this.lastScene!==result.scene&&result.scene!=='other'||distinctOther);
-  if(now-this.lastSpoken<(clearChange?Math.min(25000,this.cooldownMs):this.cooldownMs)||(!distinctOther&&now-(this.seen.get(result.scene)??-Infinity)<this.repeatMs))return false;
+  const changeCooldown=clearlyDifferentView(this.lastSignature,signature)?12000:25000;
+  if(now-this.lastSpoken<(clearChange?Math.min(changeCooldown,this.cooldownMs):this.cooldownMs)||(!distinctOther&&now-(this.seen.get(result.scene)??-Infinity)<this.repeatMs))return false;
   this.lastSpoken=now;this.lastScene=result.scene;this.lastSignature=signature;this.seen.set(result.scene,now);
   if(result.scene==='other')this.otherViews.push({signature,time:now});
   this.recentLines.push(line);if(this.recentLines.length>8)this.recentLines.shift();

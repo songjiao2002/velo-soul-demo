@@ -39,7 +39,10 @@ test('ride camera grant starts one observer on the existing video; QR-only, manu
   ctx.On();assert.equal(observer.active,true);
  }
  assert.equal(videoRequests,4);assert.equal(total,3);
- for(const lang of ['en','ko','zh'])assert.match(VISION_COPY[lang].notice,/10/);
+ for(const [lang,provider] of Object.entries({en:/Qwen/,ko:/Qwen/,zh:/千问/})){
+  assert.match(VISION_COPY[lang].notice,provider);
+  assert.match(VISION_COPY[lang].notice,/settings|설정|设置/);
+ }
 });
 test('switching between the ride mic and text chat keeps one history per character and the original replay metadata',async()=>{
  const published=await readFile(new URL('./public/reference-entry.generated.mjs',import.meta.url),'utf8');

@@ -9,6 +9,38 @@ import {readProviderChat,readVoiceReply} from './public/chat-stream.mjs';
 const env={DASHSCOPE_API_KEY:'test-secret-only'};
 const input=(soul='lumi',language='en')=>({soul,language,messages:[{role:'user',content:'Hello, tell me about yourself.'}]});
 const success=(reply='Hello from the mocked provider.')=>new Response(JSON.stringify({choices:[{message:{content:reply},finish_reason:'stop'}]}),{status:200});
+test('an ordinary question gets its answer even when the first model stream contains only hesitation',async()=>{
+ const cases=[
+  ['lumi','en','What is a bookmark used for?',['U','h…',' um.'],'A bookmark keeps your place so you can come back to the same page.'],
+  ['mori','ko','종이를 반으로 접으려면 어떻게 해?',['으','음…',' 음.'],'두 모서리를 맞추고 가운데를 눌러 접으면 돼.'],
+  ['bori','zh','一个星期有几天？',['呃','……','呃。'],'一个星期有七天。']
+ ];
+ for(const [soul,language,question,parts,answer] of cases){
+  const sent=[],deltas=[];
+  const service=createChatService({env,fetchImpl:async(_,opts)=>{
+   const body=JSON.parse(opts.body);sent.push(body);
+   if(sent.length===2){
+    assert.deepEqual(deltas,[]);assert.equal(body.stream,false);assert.equal(body.messages.at(-1).content,question);
+    return success(answer);
+   }
+   assert.equal(body.stream,true);
+   const events=parts.map(content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n');
+   return new Response(events.join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+  }});
+  const result=await service.reply({soul,language,voice:true,messages:[{role:'user',content:question}]},{onDelta:text=>deltas.push(text)});
+  assert.equal(sent.length,2);assert.equal(result.reply,answer);assert.deepEqual(deltas,[answer]);
+ }
+});
+test('a failed rewrite ends with an honest reply and a deliberately requested hesitation stays literal',async()=>{
+ for(const [question,answer,calls] of [
+  ['What is the pattern on my lost scarf?','I don’t have a reliable answer to that yet.',2],
+  ['Say only "uh".','Uh.',1]
+ ]){
+  let count=0;const service=createChatService({env,fetchImpl:async()=>{count++;return success('Uh.');}});
+  const result=await service.reply({soul:'bori',language:'en',messages:[{role:'user',content:question}]});
+  assert.equal(count,calls);assert.equal(result.reply,answer);
+ }
+});
 test('a complete correction selects the new object, while a quoted or dependent request retains the full turn',async()=>{
  let sent;
  const service=createChatService({env,fetchImpl:async(_,opts)=>{sent=JSON.parse(opts.body);return success();}});
