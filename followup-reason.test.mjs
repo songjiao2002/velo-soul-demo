@@ -176,3 +176,41 @@ test('audit parser accepts a grounded verdict without a replacement and strictly
  assert.deepEqual(readReasonVerdict({...base,replacement:revision}),{verdict:'adds_reason',replacement:revision});
  for(const raw of [{verdict:'adds_reason'},{verdict:'adds_reason',reason:'ok',replacement:null},{...base,replacement:false},{...base,replacement:'-'},{...base,replacement:'N/A'},'```json\n{}\n``` trailing','before '+JSON.stringify(base)])assert.equal(readReasonVerdict(raw),null);
 });
+test('a second why after a recognisable meaning can still get a substantive consequence when editing is unavailable',()=>{
+ const cases=[
+  ['zh','因为一声能刚好撞上风，让整条街都听见，又不吵。',/提醒到了/],
+  ['zh','清晨的路像没醒透的梦，骑着骑着，人也慢下来了。',/挑一件事留心/],
+  ['zh','留着点声音，路上就不怕静得发慌了。',/不用一直找话说/],
+  ['zh','这个小物件记录了那时的选择，不能只拿距离来讲。',/看重的究竟是什么/],
+  ['zh','我想把最后一句留给别人接下去。',/读法/],
+  ['en','A small trace records a choice that distance alone cannot describe.',/worth making/],
+  ['en','I’d like the signal to be noticed without interrupting someone.',/attention/],
+  ['en','A little sound can make silence less lonely.',/conversation/],
+  ['en','It gives me room to slow down.',/attention/],
+  ['en','I want to leave the ending to someone else.',/your reading/],
+  ['ko','그 흔적에는 거리가 아니라 선택이 남아서 좋아.',/그 선택/],
+  ['ko','신호가 시끄럽지 않게 들리면 좋겠어.',/주의를/],
+  ['ko','고요할 땐 작은 소리가 곁에 있는 느낌이 좋아.',/듣고만/],
+  ['ko','걸음을 늦추면 조금 여유가 생겨.',/고를 수/],
+  ['ko','다른 사람이 채울 자리를 남기고 싶어서.',/네 해석/]
+ ];
+ for(const [lang,reason,consequence] of cases){
+  const plan={language:lang,history:[assistant(reason)],precedingAnswer:reason,kind:'choice',followupOfReason:true};
+  const spoken=reasonFallback(plan);assert.match(spoken,consequence,reason);
+  assert.equal(requiresReasonEdit(spoken,plan),false,spoken);
+ }
+ const last='我更喜欢三角形。',unrelated={language:'zh',history:[assistant('有人能听见又不吵。'),assistant(last)],precedingAnswer:last,kind:'choice',followupOfReason:true};
+ assert.doesNotMatch(reasonFallback(unrelated),/借别人一瞬间|留心|找话说/);
+});
+test('a reason cannot certify audibility across a street or claim a rider is smiling without evidence',()=>{
+ for(const [lang,bad,unreported,grounded,wish] of [
+  ['en','One note means everyone on the street hears it.','You’re smiling right now.','I am smiling now.','I hope everyone on the street hears it.'],
+  ['ko','온 거리 전체에 들려.','너 지금 웃고 있네.','나 지금 웃고 있어.','만약 너 지금 웃고 있다면 이 말이 어울리겠다.'],
+  ['zh','因为一声能刚好撞上风，让整条街都听见，又不吵。','你现在在笑，这就够了。','我现在在笑。','如果你现在在笑，我会觉得这个想法值得。']
+ ]){
+  const plan={language:lang,history:[assistant('…')]};
+  assert.ok(requiresReasonEdit(bad,plan),bad);assert.ok(requiresReasonEdit(unreported,plan),unreported);
+  assert.equal(requiresReasonEdit(wish,plan),false,wish);
+  assert.equal(requiresReasonEdit(unreported,{...plan,riderEvidence:[grounded]}),false,grounded);
+ }
+});

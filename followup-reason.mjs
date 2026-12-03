@@ -124,6 +124,10 @@ const segmenters=Object.fromEntries(['en','zh','ko'].map(lang=>[lang,new Intl.Se
 const stageCue=/[（(\[*【]\s*(?:小声|低声|耳语|压低声音|轻声|微笑|眨眼|笑(?:着|了)?|清清嗓子|whisper\w*|softly|quietly|sigh\w*|chuckl\w*|smil\w*|in a (?:low|soft) voice|속삭|작은 목소리|나지막|작게|웃으며|한숨)[^()（）\]*】]{0,24}[)）\]*】]/iu;
 const imaginary=/\b(?:imagin(?:e|ed|ary)|fictional|suppose|in (?:my|our|the|this) story|could (?:stand for|represent)|if we (?:were|had))\b|假(?:想|设|如)|如果|要是|想象|故事里|상상|만약|이야기 속|라면|다면/iu;
 const referentFlip=/\b(?:am i (?:important|what matters)|i don['’]?t matter|i['’]?m not important)\b|(?:我(?:很|才)?重要(?:吗|么)?[?？]|我重不重要|重要的是我吗)|내가\s*중요(?:해\?|하냐|한 게 아)/iu;
+const claimedReach=/\b(?:(?:the )?(?:whole|entire) (?:street|block|neighbou?rhood)|everyone (?:on|in) (?:the|this) (?:street|block)|everyone (?:around|nearby))\b.{0,18}\b(?:hear|hears|heard|audible)\b|\b(?:audible|heard|carries) (?:throughout|across|all (?:the way )?down) (?:the )?(?:whole |entire )?(?:street|block)\b|(?:整条街|一整条街|整条路|周围(?:的)?(?:每个人|所有人|人们)).{0,9}(?:听见|听到|听得见)|(?:온 거리|거리 전체|온 동네|동네 전체|거리의 모든 사람|주변 사람이 다).{0,12}(?:들려|듣|들리|들어|들을)/iu;
+const claimedSmile=/\byou(?:['’]re| are) (?:already |still |actually )?(?:smiling|grinning)\b|\byou (?:just|actually) (?:smiled|grinned)\b|(?:你(?:这会儿|现在|此刻|刚刚|刚才|真的|也|已经|正)?(?:在笑|笑了|笑起来了|嘴角(?:正|已经)?扬起来了))|(?:너(?:는|도)?|네가).{0,8}(?:웃고 있|방금 웃었|미소 짓고 있)/iu;
+const riderSmile=/\bi(?:['’]m| am) (?:already |still |actually )?(?:smiling|grinning)\b|\bi just (?:smiled|grinned)\b|我(?:这会儿|现在|此刻|刚刚|刚才|真的|也|已经|正)?(?:在笑|笑了|笑起来了)|(?:나(?:는|도)?|내가).{0,8}(?:웃고 있|방금 웃었|미소 짓고 있)/iu;
+const wishOrPossibility=/\b(?:i (?:hope|wish|want)|suppose|if|might|maybe|perhaps)\b|希望|但愿|要是|也许|如果|说不定|바라|바랐|만약|어쩌면/iu;
 const inventedBiography=/\b(?:i(?:['’]ve| have)|i['’]m a (?:bi(?:ke|cycle)) (?:that|who)(?:['’]s| has))\s+(?:carried|ridden with|transported|watched|witnessed|met)\b|\b(?:proof|evidence) (?:that )?we (?:paused|stopped|traded|exchanged|met|visited)\b|\b(?:we|you and i) (?:exchanged|traded) (?:a |our |those )?(?:receipt|ticket)|(?:我(?:曾经|已经|总共)?(?:载过|搭载过|见证过)|证明(?:我们|你)(?:曾经|真的|确实)?(?:停过|停下|见过|交换过))|(?:태워 (?:봤|온)|수많은.{0,18}(?:태웠|실었)|우리가.{0,9}(?:멈췄|교환했)다는 증거)/iu;
 const riderHandling=/\byou (?:always |used to |once |just |even )?(?:tucked|put|packed|brought|carried|traded|exchanged)\b|你(?:随手|顺手|以前|每次|当时|曾经|刚才)?(?:把.{1,40}(?:放|装|搁|塞|丢|藏)|(?:带了|带过|装了|带的|装的))|(?:네가|너는).{0,24}(?:챙겼|담았|가져온|넣었던|넣었)/iu;
 const reportedHandling=/\bi (?:just |once )?(?:tucked|put|packed|brought|carried|traded|exchanged)\b|我(?:随手|顺手|以前|每次|当时|曾经|刚才)?(?:把.{1,40}(?:放|装|搁|塞|丢|藏)|(?:带了|带过|装了|带的|装的))|(?:내가|나는|저는|난).{0,24}(?:챙겼|담았|가져왔|넣었던|넣었)/iu;
@@ -219,6 +223,12 @@ function reasonEditIssue(value,planOrLanguage,corroboration){
     for(const clause of eventClauses(segment)){
       if(clause.framed)continue;
       const line=clause.text;
+      const reach=claimedReach.exec(line),smile=claimedSmile.exec(line);
+      if(reach&&!wishOrPossibility.test(line.slice(0,reach.index))&&!imaginedBeforeEvent(line,reach.index))
+        return 'No evidence establishes who can hear a sound across a street. Describe the quality you value without inventing its range.';
+      if(smile&&!wishOrPossibility.test(line.slice(0,smile.index))&&!imaginedBeforeEvent(line,smile.index)&&
+          !riderFacts.some(fact=>riderSmile.test(fact)&&!wishOrPossibility.test(fact)&&!/昨天|上次|yesterday|last time|어제|저번/iu.test(fact)))
+        return 'The rider has not reported smiling now. Explain the feeling you hope to invite without saying you witnessed it.';
       for(const event of sharedRideEvents){
         const match=event.claim.exec(line);
         if(!match||imaginedBeforeEvent(line,match.index))continue;
@@ -292,11 +302,24 @@ export function reasonFallback(plan){
     // On a second "why", use the point that actually ended the last turn.
     // Don't swap in a fresh but unrelated justification when editing failed.
     const last=plan.precedingAnswer;
+    // These are meanings of the previous sentence, not subjects of the ride.
+    // A receipt or a bell by itself says nothing about the speaker's reason.
+    if(/\b(?:trace|mark|record|souvenir|receipt|crease|object|keepsake)\b|痕迹|记号|记录|物件|票根|纸条|小票|纪念物|흔적|기록|기념품|영수증/iu.test(last)&&
+      /\b(?:choice|decision|chose|chosen|what mattered|distance|miles|kilometres|speed)\b|选择|怎么选|抉择|决定|选.{0,4}什么|里程|距离|速度|선택|결정|거리|속도/iu.test(last))
+      offer({en:'I want a clue that could make me curious again later. It gives me a way to ask what made that choice worth making.',ko:'나중에 다시 궁금해질 단서 하나를 남기고 싶어. 그걸 보면 왜 그 선택을 했을지 다시 물어볼 수 있잖아.',zh:'我想留个以后还能追问的线索。哪天再看到它，我会好奇，当时看重的究竟是什么。'},/curious again later|다시 궁금해질 단서|还能追问的线索/iu);
+    if(/\b(?:hear|heard|notice|noticed|signal|attention)\b|听见|听到|注意|提醒|들리|듣|알아차|신호/iu.test(last)&&
+      /\b(?:without (?:interrupt|disturb|startl)\w*|not (?:loud|noisy|intrusive)|unobtrusive|unassuming)\b|不.{0,4}(?:吵|打扰|打断|惊扰|惊着)|방해하지|시끄럽지|부담 없이|놀라지/iu.test(last))
+      offer({en:'I only want to borrow a moment of someone’s attention. I like leaving them free to go back to their own thoughts.',ko:'누군가의 주의를 잠깐만 빌리고 싶어. 알아차리고 나면 그 사람 하던 일로 바로 돌아갈 수 있게.',zh:'我只想借别人一瞬间的注意。提醒到了，就让对方接着做自己的事，这样我心里比较舒服。'},/borrow a moment|잠깐만 빌리|借别人一瞬间/iu);
+    if(/\b(?:quiet|silence|silent|waiting|lonely|alone)\b|寂静|没有声音|没声音|安静|静得|沉默|孤单|等什么|적막|정적|고요|조용|외로|기다리/iu.test(last)&&
+      /\b(?:sound|voice|compan\w*|something to listen|awkward|lonely|alone)\b|声音|声响|陪|作伴|小伴|发慌|孤单|소리|목소리|동행|곁|외로/iu.test(last))
+      offer({en:'I like company that doesn’t ask me to keep a conversation going. I can just listen for a bit.',ko:'계속 말을 꺼내지 않아도 곁에 있는 느낌이 좋아. 잠깐 듣고만 있어도 되니까.',zh:'我喜欢有个伴，又不用一直找话说。只听一会儿，我就觉得挺自在。'},/keep a conversation going|계속 말을 꺼내지|一直找话说/iu);
+    if(/\b(?:slow(?:ing|ed)? (?:right )?down|without rushing|room to pause|unhurried)\b|慢下来|放慢(?:脚步|节奏)|不用赶|不急着走|서두르지|속도를? 늦|천천히 가면|걸음을? 늦/iu.test(last))
+      offer({en:'With a little time to spare, I get to choose what to pay attention to. I like letting one thing hold my interest for a moment.',ko:'조금 여유가 있으면 어디에 마음을 둘지 내가 고를 수 있어. 궁금한 것 하나에 잠깐 머물 수 있어서 좋아.',zh:'多出来的那一小会儿，我可以自己挑一件事留心。我喜欢把心思放在它上面，再决定接下来做什么。'},/what to pay attention to|어디에 마음을 둘지|自己挑一件事留心/iu);
     if(/call (?:it )?out|say.{0,10}(?:aloud|hello)|sound.{0,8}(?:like|short)|叫.{0,7}(?:出口|出声)|喊|读音|念起来|打招呼|인사|소리 내|불러 봤/iu.test(last))
       offer({en:'Because saying it aloud turns it into a way to address a companion. Until then, it’s just a word I thought up.',ko:'입 밖으로 불러야 내가 지은 단어가 너한테 건네는 인사가 되잖아. 그 차이가 좋아.',zh:'因为喊出口的那一下，才像是在叫一个同行的伙伴。不喊，它就只是我想出来的词。'},/address a companion|건네는 인사|喊出口的那一下/iu);
     if(/\b(?:tuck|lid|put .*away|pack .*away)\b|(?:收好|装好|盖上|盖子)|(?:챙겨|담아|뚜껑)/iu.test(last))
       offer({en:'Putting something away for later feels like a small act of care to me. That’s what I liked about the image.',ko:'나중을 위해 하나 챙겨 두는 게 내게는 작은 다정함처럼 느껴져. 그 장면에서 좋았던 건 그거야.',zh:'我在意的是收好它的那个动作。愿意给一样东西留个位置，听起来就有一点珍惜它的意思。'},/act of care|작은 다정함|留个位置/iu);
-    if(/own (?:words|ending|idea)|room for you|네가.{0,12}(?:이을|채울)|你的联想|自己的(?:话|想法|联想)|留白/iu.test(last))
+    if(/own (?:words|ending|idea)|room for (?:you|someone else)|leave.{0,20}(?:line|ending|words).{0,18}(?:to|for) (?:you|someone else)|네가.{0,12}(?:이을|채울)|다른 사람.{0,9}(?:이어|채울)|你的联想|自己的(?:话|想法|联想)|留白|(?:最后一(?:句|行)|结尾).{0,10}留给(?:你|别人)|让(?:你|别人).{0,7}接(?:下去|着说)/iu.test(last))
       offer({en:'If I decide the ending too, there’s no room for your reading to surprise me. I’d like to hear where you take it.',ko:'끝까지 내가 정해 버리면 네 해석이 날 놀라게 할 틈이 없잖아. 네가 어디로 이어 갈지 궁금해.',zh:'要是连结尾都由我来定，你的读法就没机会让我意外了。我还挺想听你会怎么接。'},/surprise me|놀라게 할|让我意外/iu);
     offer({en:'I’ve reached the edge of what I can honestly explain there. That last connection is a personal preference for me.',ko:'그 대목은 내 취향에서 나온 거야. 그보다 더 깊은 이유까지 있다고 말하긴 어려워.',zh:'说到刚才那一步，我能确定的就是自己的偏好。再往下，我还真说不出一个靠得住的理由。'},/edge of what|내 취향에서|自己的偏好/iu);
     offer({en:'Which part didn’t add up for you? I might have skipped the bit you meant.',ko:'어디서 말이 안 이어졌어? 네가 궁금한 대목을 내가 건너뛰었나 봐.',zh:'你是从哪一步开始觉得没说通的？也许我漏掉了你真正好奇的那一层。'},/didn’t add up|안 이어졌어|没说通/iu);

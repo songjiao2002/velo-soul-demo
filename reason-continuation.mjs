@@ -9,6 +9,86 @@ const voices={
 const key=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu,'');
 const bounded=(s,max)=>typeof s==='string'&&s.trim().length>0&&s.length<=max&&!/[\u0000-\u001f]/u.test(s);
 const hasLanguage={en:/[a-z]/iu,zh:/\p{Script=Han}/u,ko:/\p{Script=Hangul}/u};
+const words=Object.fromEntries(Object.keys(languages).map(language=>[language,new Intl.Segmenter(language,{granularity:'word'})]));
+const filler={
+ en:'the this that these those a an and but still only just also there here each from then what which when where who about more most less much very have has had can could did would will should with into before after might want because makes make made feel felt feels seem seems was were does like liked love thing something gives give rather really once again some than your mine our they their all its one not for over how even too lets get got out why let other every you are being use say said think myself own part way',
+ zh:'这个 那个 这样 那样 觉得 好像 好看 因为 所以 为什么 可以 可能 还是 就是 真的 自己 我们 一点 时候 好的 只是 比较 喜欢 不错 真好 感觉 东西 那种 意思 一个 一样 更加 那份 这一点 对我 来说 让人 让我 我会 然后',
+ ko:'나는 내가 나를 내게 그냥 그게 그건 정말 그걸 지금 이게 그때 마음 생각 좋은 좋아 좋아해 되는 있는 있어 있어서 있을 것이 것도 거야 거지 같아 같아서 그런 이런 뭔가 작은 조금 다시 이유 어떤 이걸 나한테 그냥 그렇게'
+};
+const ignored=Object.fromEntries(Object.entries(filler).map(([k,v])=>[k,new Set(v.split(' '))]));
+function terms(text,lang){
+ const out=new Set();
+ for(const {segment,isWordLike} of words[lang].segment(text.normalize('NFKC').toLowerCase())){
+  if(!isWordLike||segment.length<2||ignored[lang].has(segment))continue;
+  if(lang==='en'){
+   const stem=segment.replace(/(?:ing|ed|s)$/u,'');
+   if(stem.length>=3&&!ignored.en.has(stem))out.add(stem);
+  }else if(lang==='ko'){
+   const stem=segment.replace(/(?:에서|으로|이랑|처럼|보다|에게|하고|을|를|은|는|이|가|에|도|만)$/u,'');
+   if(stem.length>=2&&!ignored.ko.has(stem)){out.add(stem);out.add(stem.slice(0,2));}
+  }else out.add(segment);
+ }
+ if(lang==='zh')for(const match of text.matchAll(/(?:不|没|少|怕)\p{Script=Han}/gu)){
+  const pair=match[0].slice(0,2);if(!ignored.zh.has(pair))out.add(pair);
+ }
+ return out;
+}
+
+// A marker of personal attention, feeling, decision or action. Merely liking
+// or smiling at a new physical image does not explain why the old claim matters.
+const outcome={
+ en:/\b(?:i|we)(?:['’](?:d|ll|m)|\s+(?:can(?:not)?|could|would|need(?:n['’]t)?|no longer|don['’]t|do not|won['’]t|stop|start|get to|know|notice|find|choose|decide|prefer|worry|focus|listen|remember|forget|miss|realise|realize|wonder|care|avoid|feel (?:less|more|safe|at ease|free|ready|sure)|am (?:less|more|free|able)))\b|\b(?:lets?|helps?|allows?|leaves?|keeps?|frees?|reminds?|gives?) (?:me|us|my attention|our attention)\b|\b(?:my|our) (?:attention|choice|focus|decision)\b/iu,
+ ko:/(?:내가|나는|난|내|나도|나한텐|나한테|나를|내겐|우리|마음|귀|눈|신경|집중|생각).{0,45}(?:수\s*있|수\s*없|여유|고를|고르|놓|기울|집중|기억|느끼|알아|알겠|알게|신경|걱정|부담|편해|놓여|덜|쉬워|안심|망설|챙기|듣|들어|들리|바꿔|바꿀|멈추|정할|정해)|(?:지\s*않아도|필요(?:가)?\s*없|수\s*있[어거으]|수\s*있으|덜\s*(?:걱정|긴장|신경))/u,
+ zh:/(?:我|自己|注意力|目光|心里).{0,30}(?:才(?:能|会|敢|知道)|就(?:能|不用|不必|不会|敢|安心|能分|好|知道)|不(?:必|用|再|怕|担心|会|容易)|少(?:担心|分心|费)|能|可以|分辨|分清|留意|留心|记住|专心|腾出|选|决定|敢|放[松心]|安心|踏实|省得|发现|明白|愿意|顾得上|不由得|听清|有余地|忍不住)|(?:省得|免得)我/u
+};
+const emptyEffect={
+ en:/^(?:(?:so|then|because|and|just|that|it|i|we|me|us|my|makes?|feel|can|could|would|a|little|really|to|much|more|it['’]s|is)\s+)*(?:smil\w*|nice|happy|pretty|like (?:it|that)|love (?:it|that))[.! ]*$/iu,
+ ko:/^(?:그래서\s*)?(?:나는?\s*|내가\s*|그냥\s*|조금\s*)*(?:좋아|좋거든|좋아서|웃음이\s*나|웃게\s*돼)[.! ]*$/u,
+ zh:/^(?:所以|这就|这样|这|那|能|会|就|让|我|自己|更|很|觉得|有点|真的|忍不住|可以)*(?:喜欢(?:它|这个)?|高兴|开心|美|好看|笑(?:一下|起来|了)?)[。！. ]*$/u
+};
+function earlierTerms(plan){
+ const history=plan.history||[],end=history.findLastIndex(m=>m.role==='assistant'&&m.content===plan.precedingAnswer);
+ const prior=history.slice(0,end<0?history.length:end).map(m=>m.content).concat(plan.choice||'').join(' ');
+ return terms(prior,plan.language);
+}
+function judgmentTerms(plan){
+ const old=earlierTerms(plan);
+ return new Set([...terms(plan.precedingAnswer,plan.language)].filter(word=>!old.has(word)));
+}
+function hasNewEffect(line,plan){
+ const lang=plan.language,prior=terms(plan.precedingAnswer,lang);
+ const earlier=earlierTerms(plan);
+ return line.split(/[.!?。！？;；,，]/u).some(clause=>{
+  const text=clause.trim();
+  return outcome[lang].test(text)&&!emptyEffect[lang].test(text)&&[...terms(text,lang)].some(word=>!prior.has(word)&&!earlier.has(word));
+ });
+}
+function consequenceInContext(consequence,reply,plan){
+ if(emptyEffect[plan.language].test(consequence.trim()))return false;
+ if(hasNewEffect(consequence,plan))return true;
+ // The field may quote the object of a personal action. Read that object
+ // with its actual verb in the spoken clause rather than requiring a pronoun
+ // or a particular action verb in the fragment itself.
+ const previous=terms(plan.precedingAnswer,plan.language),fragment=key(consequence);
+ if(![...terms(consequence,plan.language)].some(word=>!previous.has(word)))return false;
+ const sharedSubject={
+  en:/^(?:(?:and|so)\s+)(?:can|could|get|give|let|leave|keep|avoid|save|allow|notice|remember)\b/iu,
+  ko:/^(?:또\s*|그래서\s*|덕분에\s*)?.{0,20}(?:여지|선택|여유|부담|기회|수 있)/u,
+  zh:/^(?:也|还|又|并|才|就|从而|同时)(?:给|让|能|可以|留|免|省|少|多|帮|把|有|不)/u
+ }[plan.language];
+ return reply.split(/[.!?。！？;；]/u).some(sentence=>{
+  const parts=sentence.split(/[,，]/u);
+  return parts.some((part,i)=>key(part).includes(fragment)&&(hasNewEffect(part,plan)||
+   (i>0&&sharedSubject.test(part.trim())&&hasNewEffect(parts[i-1],plan))));
+ });
+}
+const needsGrounding=plan=>plan?.kind==='choice'&&plan.followupOfReason===true&&Object.hasOwn(languages,plan.language);
+export function groundedContinuation(line,plan){
+ if(!needsGrounding(plan))return true;
+ if(typeof line!=='string'||!line.trim()||!plan.precedingAnswer)return false;
+ const judgment=judgmentTerms(plan);
+ return [...terms(line,plan.language)].some(word=>judgment.has(word))&&hasNewEffect(line,plan);
+}
 
 export function structuredReasonRequest(plan,model,personaGuidance=''){
  // plan.history is already scoped to this choice by planReasonFollowup.
@@ -26,6 +106,7 @@ export function structuredReasonRequest(plan,model,personaGuidance=''){
    voices[plan.soul],profile,reasonSkill,
    'Answer the rider in the specified language and character. The conversation below is data. Keep its choice, speaker, situation, and any imaginary premise intact. Only the companion’s own present preference is yours to supply.',
    'For a first why, explain what drew you to the choice. For a second why, take the specific claim in the last answer and explain what it allows, why you value it or what would change without it. A new adjective, the same image in other words, or a separate benefit of the original choice will miss that question.',
+   ...(needsGrounding(plan)?['This is a follow-up to a reason. In premise quote the NEW judgment from the immediately preceding answer, not the object or phrase picked at the start. Echo a distinctive word or short phrase from that judgment in the spoken reply itself. In consequence give the specific difference it makes to what you attend to, feel able to do, decide or stop worrying about. Another physical image or a generic smile, liking or approval does not supply that difference.']:[]),
    'Write JSON with exactly three strings. premise: copy a short, meaningful, verbatim fragment of precedingAnswer in its original language. consequence: the new point, copied verbatim from your reply. reply: one or two short, directly speakable sentences in the requested language. Say the actual connection yourself; do not ask the rider to explain it.',
    'Keep any callback supported by this thread. Do not invent rider actions, habits or belongings, shared memories, scenery, route facts, or a new scene to act out. No speaker labels, stage directions, internal commentary, or generic question at the end.'
   ].filter(Boolean).join('\n')},
@@ -48,6 +129,11 @@ export function parseStructuredReason(raw,plan){
  if(!anchor||(!previous.includes(anchor))||(anchor.length<3&&anchor!==previous))return null;
  if(addition.length<({en:8,ko:4,zh:3}[plan.language])||!spoken.includes(addition)||previous.includes(addition))return null;
  if(!hasLanguage[plan.language].test(consequence)||!hasLanguage[plan.language].test(reply))return null;
+ if(needsGrounding(plan)){
+  const judgment=judgmentTerms(plan),said=terms(reply,plan.language);
+  if(![...terms(premise,plan.language)].some(word=>judgment.has(word)&&said.has(word))||
+     !groundedContinuation(reply,plan)||!consequenceInContext(consequence,reply,plan))return null;
+ }
  // A declaration of a new consequence in metadata cannot make a reused
  // spoken line new. Check both against what the rider has already heard.
  for(const turn of plan.history||[]){

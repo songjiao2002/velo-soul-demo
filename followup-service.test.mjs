@@ -31,7 +31,7 @@ const chat=t=>({soul:t.soul,language:t.language,voice:true,messages:[
 const audit=request=>request.response_format?.type==='json_object';
 test('an ordinary second why reaches the new consequence, with a single spoken answer when the editor is unavailable',async()=>{
  const messages=[user('Do you prefer a bookmark or a folded corner?'),assistant('A bookmark.'),user('Why?'),assistant('I can move it to another book.'),user('Why?')];
- const fresh='I like being able to carry one small familiar thing into a new story.';
+ const fresh='When I move it to another book, I get to take one small familiar thing into a brand new story.';
  const {service,requests}=mockService(request=>{
   const evidence=JSON.parse(request.messages[1].content);
   if(evidence.precedingAnswer){
@@ -59,6 +59,25 @@ for(const t of conversations)test(t.soul+' sends only the reviewed explanation f
  assert.equal(result.reply,t.revision);
 });
 
+test('an editor-approved parallel benefit cannot reach speech on a second why',async()=>{
+ const messages=[user('给车铃选一种声音。'),assistant('我选清亮的一声。'),user('为什么？'),assistant('我想让人注意到我，又不打扰人。'),user('为什么？')];
+ const offTopic='一声很方便，按一下就行，不必数拍子。';
+ const next='我在意的是不打扰人。这样我能打个招呼，也给别人留着不回应的余地。';
+ let writes=0;
+ const {service}=mockService(request=>{
+  if(!request.response_format)return completion(offTopic);
+  const task=JSON.parse(request.messages[1].content);
+  if(task.precedingAnswer){
+   writes++;
+   return completion(JSON.stringify(writes===1?{premise:'清亮',consequence:'不必数拍子',reply:offTopic}:
+    {premise:'不打扰人',consequence:'给别人留着不回应的余地',reply:next}));
+  }
+  return verdict('adds_reason');
+ });
+ const chunks=[];
+ await service.reply({soul:'lumi',language:'zh',voice:true,messages},{onDelta:line=>chunks.push(line)});
+ assert.deepEqual(chunks,[next]);
+});
 test('cancelling during semantic review leaves the speech stream silent', {timeout:4000},async()=>{
  let entered;
  const reviewing=new Promise(resolve=>{entered=resolve;});

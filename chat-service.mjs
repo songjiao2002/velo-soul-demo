@@ -25,7 +25,7 @@ import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_L
 import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
 import {basketReason} from './basket-reason.mjs';
 import {reviewPlaceReason} from './followup-place.mjs';
-import {structuredReasonRequest,parseStructuredReason} from './reason-continuation.mjs';
+import {structuredReasonRequest,parseStructuredReason,groundedContinuation} from './reason-continuation.mjs';
 import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
@@ -490,7 +490,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const key=comparisonText(line);
       return key&&!prior.some(old=>old===key||(key.length>=8&&old.includes(key)));
     };
-    const admissible=line=>hasNewWords(line)&&!requiresReasonEdit(line,plan);
+    const admissible=line=>hasNewWords(line)&&!requiresReasonEdit(line,plan)&&groundedContinuation(line,plan);
     let decision;
     try{
       const audit=await complete({model:config.model,enable_thinking:false,temperature:.25,max_tokens:640,
