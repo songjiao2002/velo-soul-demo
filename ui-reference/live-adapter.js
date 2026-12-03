@@ -168,6 +168,7 @@ function bindRideMicTextChat(doc,win,open){
 bindRideMicTextChat(document,window,openRideTextChat);
 kl=function(state){
  referenceVoiceState(state);
+ if(D==='camera'&&y&&!document.hidden&&!cameraPaused&&!M?.active&&['denied','unsupported'].includes(state))playLiveIntroduction();
  const status=p('cameraControlStatus');
  if(status&&!cameraPaused&&rideTextFallbackStates.has(state)){
    status.textContent=rideVoiceStatus(S(),state)+' ';

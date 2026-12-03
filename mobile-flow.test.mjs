@@ -25,6 +25,26 @@ test('a heard QR greeting survives ride entry and camera wake; an unheard greeti
  introduced.delete('mori');ctx.playLiveIntroduction();assert.equal(calls.length,4);
 });
 
+test('the QR ride entry starts real hands-free input for every companion even when camera permission is denied',async()=>{
+ const source=await readFile(new URL('./public/reference-entry.generated.mjs',import.meta.url),'utf8');
+ const fn=(start,end)=>source.slice(source.indexOf('  function '+start+'('),source.indexOf('  function '+end+'(',source.indexOf('  function '+start+'(')));
+ for(const soul of ['lumi','mori','bori'])for(const camera of ['live','denied']){
+  const requests=[],noOp=()=>{};
+  class Recognition{start(){this.onstart();}abort(){}}
+  const session=new HandsFreeConversation({Recognition,getContext:()=>({context:{riderDestination:'想去首尔森林'}}),
+   fetchImpl:async(_,options)=>{requests.push(JSON.parse(options.body));return Response.json({soul,reply:'好。'});},speak:noOp});
+  const ctx={P:soul,crypto,Date,cameraPaused:false,resumeCameraListening:false,Z:true,Qe:null,ht:[],y:null,ct:false,
+   document:{body:{classList:{add:noOp}}},pt:noOp,vl:noOp,mt:noOp,wireCameraShutter:noOp,p:noOp,Aa:noOp,Se:noOp,
+   ve:{start:()=>{ctx.ee=camera;}},M:session,We:noOp,Ce:noOp,La:noOp,ue:{prepare:noOp},yi:()=>'zh',_n:noOp};
+  runInNewContext(fn('qo','wireCameraShutter')+fn('qt','Sl')+';qo();',ctx);
+  assert.equal(ctx.ee,camera);assert.equal(session.state,'listening');
+  session.recognizer.onresult({results:[{0:{transcript:'想去首尔森林'},isFinal:true}]});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(requests.length,1);
+  assert.equal(requests[0].messages.at(-1).content,'想去首尔森林');assert.equal(requests[0].soul,soul);
+  session.stop();
+ }
+});
+
 test('ride camera grant starts one observer on the existing video; QR-only, manual off and quiet stay private',async()=>{
  const source=await readFile(new URL('./ui-reference/app.pretty.js',import.meta.url),'utf8');
  const adapter=await readFile(new URL('./ui-reference/live-adapter.js',import.meta.url),'utf8');

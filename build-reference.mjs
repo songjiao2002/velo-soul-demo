@@ -75,6 +75,9 @@ replace('      showDiary(record);\n      void Go();','      showDiary(record);\n
 replace('Z = true, Ca(B[P].hello, "hello")','Z = true, playLiveIntroduction(true)');
 if(js.split('Ca(B[P].hello, "hello")').length!==3)throw Error('Intro anchors changed');
 js=js.replaceAll('Ca(B[P].hello, "hello")','playLiveIntroduction()');
+// Enter the hands-free conversation once per ride. Its opening owns both the
+// greeting and the transition back to listening, independently of the camera.
+replace('    playLiveIntroduction();\n    ve.start();','    qt();\n    ve.start();');
 await writeFile(new URL('reference-entry.generated.mjs',publicRoot),(await read('live-imports.txt'))+normalize(js));
 let html=normalize(await read('ride/index.html'));
 html=html.replace('<title>', '<script>'+await read('layout-bootstrap.js')+'</script><title>');

@@ -1598,7 +1598,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile128";
+  var se = "20261203-mobile129";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1611,7 +1611,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile128").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile129").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4868,6 +4868,7 @@ function bindRideMicTextChat(doc,win,open){
 bindRideMicTextChat(document,window,openRideTextChat);
 kl=function(state){
  referenceVoiceState(state);
+ if(D==='camera'&&y&&!document.hidden&&!cameraPaused&&!M?.active&&['denied','unsupported'].includes(state))playLiveIntroduction();
  const status=p('cameraControlStatus');
  if(status&&!cameraPaused&&rideTextFallbackStates.has(state)){
    status.textContent=rideVoiceStatus(S(),state)+' ';
@@ -5341,7 +5342,7 @@ window.addEventListener('velo:ready',()=>{
     wireCameraShutter(p("capturePhoto"));
     Aa();
     Se();
-    playLiveIntroduction();
+    qt();
     ve.start();
   }
   function wireCameraShutter(shutter) {
