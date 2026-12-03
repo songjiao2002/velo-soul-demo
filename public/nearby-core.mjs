@@ -150,14 +150,26 @@ const rideRemarks={
  }
 };
 
-export function rideInvitation(place,soul,language,withDestination,sequence,{previous,approaching,recent}){
- const options=[],name=placeName(place,language),kind=CATEGORY_NAMES[language]?.[place.kind];
+function contextualRemark(place,soul,language,form){
+ const name=placeName(place,language),kind=CATEGORY_NAMES[language]?.[place.kind];
  const label=language==='en'&&kind?(place.kind==='artwork'?'a piece of public art':(/^[aeiou]/i.test(kind)?'an ':'a ')+kind):kind;
  const remarks=rideRemarks[language]?.[soul];
- if(previous&&remarks&&kind){
-  if(approaching&&place.distance<=180)options.push({key:'approach',line:remarks.approach(name,place.distance)});
-  if(previous.kind!==place.kind)options.push({key:'change',line:remarks.change(name,label)});
-  options.push({key:'category',line:remarks.category(name,label)});
+ if(!kind||!remarks)return null;
+ if(form==='approach')return Number.isInteger(place.distance)&&place.distance>=0&&place.distance<=180?remarks.approach(name,place.distance):null;
+ if(form==='change'||form==='category')return remarks[form](name,label);
+ return null;
+}
+export function rideInvitation(place,soul,language,withDestination,sequence,{previous,approaching,recent}){
+ const options=[];
+ if(previous){
+  const forms=[];
+  if(approaching)forms.push('approach');
+  if(previous.kind!==place.kind)forms.push('change');
+  forms.push('category');
+  for(const key of forms){
+   const line=contextualRemark(place,soul,language,key);
+   if(line)options.push({key,line});
+  }
  }
  const count=invitationCount(soul);
  for(let i=0;i<count;i++){
@@ -165,5 +177,33 @@ export function rideInvitation(place,soul,language,withDestination,sequence,{pre
   options.push({key:'base'+index,line:invitation(place,soul,language,withDestination,index)});
  }
  return options.sort((a,b)=>recent.lastIndexOf(a.key)-recent.lastIndexOf(b.key))[0];
+}
+export const MAX_INVITATION_QUOTE_LENGTH=480;
+export function verifiedInvitationQuote(place,soul,played){
+ if(!place||!played||!Object.hasOwn(soulOffers,soul))return null;
+ const {language,form,line}=played;
+ if(!['en','ko','zh'].includes(language)||typeof line!=='string'||!line.length||line.length>MAX_INVITATION_QUOTE_LENGTH||typeof form!=='string')return null;
+ const base=/^base(\d)$/.exec(form),index=base?Number(base[1]):-1;
+ if(base?index>=invitationCount(soul):!['approach','change','category'].includes(form))return null;
+ // A replay may quote an older fix. Re-render that distance only for matching the
+ // historical sentence; it is never returned as a new measurement.
+ const distances=new Set([null]);
+ for(const match of line.matchAll(/(\d{1,4}(?:\.\d)?)\s*(km|m|米)/gu)){
+  const meters=Number(match[1])*(match[2]==='km'?1000:1);
+  if(Number.isInteger(meters)&&meters<=2000)distances.add(meters);
+ }
+ for(const distance of distances){
+  const historical={...place,distance};
+  if(base){
+   for(const detour of [false,true]){
+    const rendered=invitation(historical,soul,language,detour,index);
+    if(line===rendered)return rendered;
+   }
+  }else{
+   const rendered=contextualRemark(historical,soul,language,form);
+   if(line===rendered)return rendered;
+  }
+ }
+ return null;
 }
 export function routeLink(from,to){const u=new URL('https://brouter.de/brouter-web/');u.hash='map=15/'+from.lat+'/'+from.lon+'&lonlats='+[from,to].map(p=>p.lon+','+p.lat).join(';')+'&profile=trekking';return u.href;}

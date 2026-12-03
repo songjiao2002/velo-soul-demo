@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createChatService} from './chat-service.mjs';
+import {invitation} from './public/nearby-core.mjs';
+import {planReasonFollowup,reasonFallback} from './followup-reason.mjs';
+
+const user=content=>({role:'user',content});
+const assistant=content=>({role:'assistant',content});
+const completion=content=>Response.json({choices:[{message:{content},finish_reason:'stop'}]});
+const verdict=(value,replacement='')=>completion(JSON.stringify({verdict:value,reason:'Compared the two explanations.',replacement}));
+
+function mockService(respond,getNearby){
+ const requests=[];
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'offline-test'},getNearby,fetchImpl:async(_,options)=>{
+  const request=JSON.parse(options.body);
+  requests.push(request);
+  return respond(request,options);
+ }});
+ return {service,requests};
+}
+
+const conversations=[
+ {soul:'lumi',language:'en',question:'Which object should we exhibit in our tiny museum?',choice:'A creased receipt. Its folds make me picture a different decision at each turn.',why:'What makes that worth exhibiting?',draft:'Every crease in that receipt reminds me of a choice.',revision:'I like that a receipt records what someone chose, but leaves me to imagine what they passed up.'},
+ {soul:'mori',language:'ko',question:'바구니에 시 한 줄만 써 줘.',choice:'바람에게는 목적지가 없다. 소리 내어 읽으면 느긋해져.',why:'왜 그 말을 골랐어?',draft:'그 말을 읽으면 마음이 느긋해지거든.',revision:'목적지가 없다고 말하는 순간에는 제시간에 닿아야 한다는 생각도 잠깐 내려놓을 수 있거든.'},
+ {soul:'bori',language:'zh',question:'给我们的车篮起个小名。',choice:'叫“小饭盒”吧，合起来像个点心盒。',why:'为什么喜欢这个名字？',draft:'我觉得“小饭盒”合上的样子特别像一盒点心。',revision:'叫它“小饭盒”，空车篮也像是在等我给谁留一口。'}
+];
+const chat=t=>({soul:t.soul,language:t.language,voice:true,messages:[
+ user('Tell me an unrelated joke.'),assistant('An older turn about a blue umbrella.'),
+ user(t.question),assistant(t.choice),user(t.why)
+]});
+const audit=request=>request.response_format?.type==='json_object';
+for(const t of conversations)test(t.soul+' sends only the reviewed explanation for the actual preceding choice',async()=>{
+ const {service,requests}=mockService(request=>audit(request)?verdict('repeats',t.revision):completion(t.draft));
+ const chunks=[];
+ const result=await service.reply(chat(t),{onDelta:text=>chunks.push(text)});
+ assert.equal(requests.length,2);
+ assert.equal(requests[0].stream,false);
+ const evidence=JSON.parse(requests[1].messages[1].content);
+ assert.deepEqual(evidence.thread,[user(t.question),assistant(t.choice)]);
+ assert.equal(evidence.candidate,t.draft);
+ assert.equal(evidence.immediatelyPrecedingAnswer,t.choice);
+ assert.equal(evidence.question,t.why);
+ assert.deepEqual(chunks,[t.revision]);
+ assert.equal(result.reply,t.revision);
+});
+
+test('cancelling during semantic review leaves the speech stream silent', {timeout:4000},async()=>{
+ let entered;
+ const reviewing=new Promise(resolve=>{entered=resolve;});
+ const {service}=mockService((request,{signal})=>{
+  if(!audit(request))return completion(conversations[0].draft);
+  entered();
+  return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+ });
+ const controller=new AbortController(),chunks=[];
+ const turn=service.reply(chat(conversations[0]),{signal:controller.signal,onDelta:text=>chunks.push(text)});
+ await reviewing;
+ controller.abort();
+ await assert.rejects(turn,{code:'cancelled'});
+ assert.deepEqual(chunks,[]);
+});
+
+for(const [failure,reply] of [
+ ['unavailable',()=>new Response('',{status:503})],
+ ['invalid JSON',()=>completion('I cannot parse that.')],
+ ['invalid verdict',()=>verdict('unknown')]
+])test(failure+' audit sends the topic-specific fallback once',async()=>{
+ const t=conversations[2],body=chat(t);
+ const {service,requests}=mockService(request=>audit(request)?reply():completion(t.draft));
+ const chunks=[];
+ const {reply:answer}=await service.reply(body,{onDelta:text=>chunks.push(text)});
+ assert.equal(requests.length,2);
+ assert.equal(answer,reasonFallback(planReasonFollowup(body)));
+ assert.notEqual(answer,t.draft);
+ assert.deepEqual(chunks,[answer]);
+});
+
+const nearbyId='00000000-0000-0000-0000-000000000002';
+const place={id:'c1',name:'Bell Café',kind:'cafe',distance:140};
+const quote={form:'base0',language:'en',line:invitation(place,'bori','en',true,0)};
+const where={nearbyId,invitedPlaceId:place.id};
+const resolveNearby=(id,soul)=>id===nearbyId&&soul==='bori'?{places:[place]}:null;
+
+test('an actually played verified offer supersedes older chat for a bare why',async()=>{
+ const reasoning='Bell Café gives you a stop to consider while keeping your destination in mind.';
+ const {service,requests}=mockService(request=>audit(request)?verdict('adds_reason'):completion(reasoning),resolveNearby);
+ const input={soul:'bori',language:'en',messages:[user('I want to go to Seoul Forest.'),assistant('Got it.'),user('Why?')],context:{...where,playedInvitation:quote}};
+ const chunks=[];
+ const result=await service.reply(input,{onDelta:text=>chunks.push(text)});
+ assert.equal(requests.length,2);
+ const evidence=JSON.parse(requests[1].messages[1].content);
+ assert.deepEqual(evidence.thread,[assistant(quote.line)]);
+ assert.deepEqual(evidence.verifiedPlace,{name:place.name,kind:place.kind,distance:place.distance});
+ assert.equal(evidence.immediatelyPrecedingAnswer,quote.line);
+ assert.ok(requests[0].messages[0].content.includes(JSON.stringify(quote.line)));
+ assert.deepEqual(chunks,[reasoning]);assert.equal(result.reply,reasoning);
+});
+
+test('unplayed, modified, declined, wrong-role and expired-map offers are never presented as heard',async()=>{
+ const forged=' It serves unlimited free pastries.';
+ for(const [soul,context] of [
+  ['bori',where],['bori',{...where,playedInvitation:{...quote,line:quote.line+forged}}],
+  ['bori',{...where,playedInvitation:quote,declinedPlaceIds:[place.id]}],
+  ['lumi',{...where,playedInvitation:quote}],
+  ['bori',{...where,nearbyId:'00000000-0000-0000-0000-000000000003',playedInvitation:quote}]
+ ]){
+  const {service,requests}=mockService(()=>completion('Can you remind me which part you mean?'),resolveNearby);
+  await service.reply({soul,language:'en',messages:[user('Why?')],context});
+  assert.equal(requests.length,1);
+  const prompt=requests[0].messages[0].content;
+  assert.ok(!prompt.includes('The rider just heard this verified invitation'));
+  assert.ok(!prompt.includes(quote.line));
+  assert.ok(!prompt.includes(forged));
+ }
+});

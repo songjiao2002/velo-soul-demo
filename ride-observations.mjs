@@ -100,7 +100,7 @@ function unsupportedCreative(sentence,reports){
     });
   });
 }
-function reviewCreativeReply(reply,payload){
+function reviewCreativeReply(reply,payload,explanation){
   const reports=payload.messages.filter(m=>m.role==='user').flatMap(m=>m.content.split(/(?<=[.!?。！？])|[;；\n]/u)).filter(line=>!uncertainReport.test(line));
   const sentences=reply.split(/(?<=[.!?。！？])\s*|\n+/u).filter(Boolean);
   const kept=[];
@@ -119,7 +119,7 @@ function reviewCreativeReply(reply,payload){
       if(/^\s*(?:would you|do you|could you|what would you|how would you|要不要|你想不想|你愿意|어때|어떨까)/iu.test(line))return false;
       return true;
     });
-    if(!narratesRider)return clean;
+    if(!narratesRider||explanation)return clean;
     const frames={
       en:['In my imagined version, it goes like this','Here’s how I’d write that scene','Picture this little story with me'],
       ko:['내가 지어낸 장면은 이래','이야기로 쓰면 이렇게 들려','내 상상 속에서는 이런 장면이야'],
@@ -164,8 +164,8 @@ function reviewCreativeReply(reply,payload){
   return options.find(line=>!previous.includes(line))||options.find(line=>line!==previous.at(-1));
 }
 
-export function reviewSpokenObservation(reply,payload,{silent=false,creative=false}={}) {
-  if(creative)reply=reviewCreativeReply(reply,payload);
+export function reviewSpokenObservation(reply,payload,{silent=false,creative=false,explanation=false}={}) {
+  if(creative)reply=reviewCreativeReply(reply,payload,explanation);
   // Wordplay about a real bell gives no evidence of another rider's intent.
   const rider=payload.messages.at(-1)?.content||'';
   if(trafficSignal.test(rider)&&(definitiveSignal.test(reply)||(signalMeaning.test(rider)&&!imagined.test(reply)))){

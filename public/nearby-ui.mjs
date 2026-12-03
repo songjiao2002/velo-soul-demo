@@ -1,5 +1,5 @@
 import {appFetch} from './app-network.mjs';
-import {approachingStop,freshPoint,rideInvitation,CATEGORY_NAMES,invitationCount,routeLink,samePlace} from './nearby-core.mjs';
+import {approachingStop,freshPoint,rideInvitation,CATEGORY_NAMES,invitationCount,MAX_INVITATION_QUOTE_LENGTH,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
 import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop} from './destination-intent.mjs';
 const COPY={
@@ -27,7 +27,7 @@ export class NearbyCompanion{
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
+ reset(){this.cancel();this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.lastPlayedInvitation=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
  riderTurn(text=''){
   const intent=destinationIntent(text);
   if(intent==='focus')this.riderDestination=String(text).trim().slice(0,400);
@@ -41,7 +41,10 @@ export class NearbyCompanion{
   if(preference)this.directRide=preference==='direct';
  }
  recordConversation(turn){
+  if(this.session!==this.getSession()||(turn.soul&&turn.soul!==this.getSoul()))return;
   this.riderTurn(turn.user);
+  // A completed chat answer is now the most recent thing the companion said.
+  if(turn.reply?.trim())this.lastPlayedInvitation=null;
   if(!turn.reply||!this.result||declinesStop(turn.user)||this.directRide)return;
   // Only associate the reply with a map entry when one named candidate is unambiguous.
   const normalize=text=>text.normalize('NFKC').toLowerCase();
@@ -83,7 +86,6 @@ export class NearbyCompanion{
   if(manual)this.prepare();
   const serial=++this.speechSerial,session=this.session;
   this.setSpeechStatus('voiceLoading');
-  const onState=state=>{if(serial!==this.speechSerial||session!==this.session)return;this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');if(state==='blocked'&&this.autoStart&&!manual){this.audioBlocked=true;this.blockedPlace=p;}if(state==='playing'){this.lastInvited=p;this.blockedPlace=null;}};
   const soul=this.getSoul(),language=this.getVoiceLanguage();
   const placeIndex=this.seen.findIndex(other=>samePlace(p,other));
   const count=invitationCount(soul),storageKey=nearbyLineKeys[soul];
@@ -99,6 +101,16 @@ export class NearbyCompanion{
   const variation=(this.offerStart||0)+(placeIndex<0?this.seen.length:placeIndex);
   const savedTurn=this.spokenTurns.findLast(turn=>turn.language===language&&samePlace(turn.place,p));
   const turn=savedTurn||rideInvitation(p,soul,language,Boolean(this.riderDestination),variation,{previous:this.previousOffer,approaching,recent:this.recentForms});
+  const onState=state=>{
+   if(serial!==this.speechSerial||session!==this.session||session!==this.getSession()||soul!==this.getSoul())return;
+   this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');
+   if(state==='blocked'&&this.autoStart&&!manual){this.audioBlocked=true;this.blockedPlace=p;}
+   if(state==='playing'){
+    this.lastInvited=p;this.blockedPlace=null;
+    this.lastPlayedInvitation=turn.key&&turn.line.length<=MAX_INVITATION_QUOTE_LENGTH
+     ?{soul,placeId:p.id,at:this.now(),quote:{form:turn.key,language,line:turn.line}}:null;
+   }
+  };
   try{const result=this.speak(turn.line,language,onState);if(result===false){this.setSpeechStatus('voiceBusy');return false;}Promise.resolve(result).catch(()=>onState('failed'));}
   catch{onState('failed');return false;}
   if(!savedTurn){
@@ -149,12 +161,25 @@ export class NearbyCompanion{
    if(next)this.say(next,false,true);
   }
  }
- context(){const p=this.getPoint(),intent=this.riderDestination?{riderDestination:this.riderDestination}:{};
+ context(){
+  if(this.session!==this.getSession())return {};
+  const p=this.getPoint(),intent=this.riderDestination?{riderDestination:this.riderDestination}:{};
   if(this.directRide)intent.directRide=true;
   if(this.result&&this.declinedPlaces.length){
    intent.declinedPlaceIds=this.result.places.filter(place=>this.declinedPlaces.some(other=>samePlace(place,other))).map(place=>place.id);
   }
-  return this.enabled&&!this.isPaused()&&freshPoint(p,this.now())&&this.result&&this.now()-this.lastSearch<1800000&&metersBetween(p,this.lastPoint)<400?{...intent,nearbyId:this.result.id,invitedPlaceId:this.lastInvited?.id}:intent;}
+  const now=this.now();
+  if(!this.enabled||this.isPaused()||!freshPoint(p,now)||this.result?.soul!==this.getSoul()||!this.result||now-this.lastSearch>=1800000||metersBetween(p,this.lastPoint)>=400)return intent;
+  intent.nearbyId=this.result.id;
+  const invited=this.result.places.find(place=>place.id===this.lastInvited?.id);
+  if(!invited)return intent;
+  intent.invitedPlaceId=invited.id;
+  const played=this.lastPlayedInvitation;
+  if(played?.soul===this.getSoul()&&played.placeId===invited.id&&now>=played.at&&now-played.at<300000&&!intent.declinedPlaceIds?.includes(invited.id)){
+   intent.playedInvitation=played.quote;
+  }
+  return intent;
+ }
  open(){
   if(!this.dialog){this.dialog=this.doc.createElement('dialog');this.dialog.className='nearby-dialog';this.dialog.dataset.noTranslate='';this.dialog.setAttribute('aria-label',this.c.entry);this.doc.body.append(this.dialog);this.dialog.addEventListener('click',e=>{if(e.target===this.dialog){const r=this.dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)this.dialog.close();}});}
   this.render();if(!this.dialog.open)this.dialog.showModal();

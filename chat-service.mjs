@@ -21,7 +21,8 @@ import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea,anotherVerifiedSt
 import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
 import {reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
-import {SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_LENGTH} from './public/nearby-core.mjs';
+import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback} from './followup-reason.mjs';
 import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
@@ -82,7 +83,11 @@ export function validateChat(body,now=Date.now()){
   const riderDestination=typeof body.context?.riderDestination==='string'?body.context.riderDestination.trim().slice(0,400):null;
   const declinedPlaceIds=Array.isArray(body.context?.declinedPlaceIds)?body.context.declinedPlaceIds.filter(id=>typeof id==='string'&&id.length<=180).slice(0,SEOUL_FOREST_RESULT_LIMIT):[];
   const invitedPlaceId=typeof body.context?.invitedPlaceId==='string'?body.context.invitedPlaceId.slice(0,180):null;
-  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,riderDestination,invitedPlaceId,declinedPlaceIds,directRide:body.context?.directRide===true,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
+  const quote=body.context?.playedInvitation;
+  const playedInvitation=quote&&typeof quote.line==='string'&&quote.line.length<=MAX_INVITATION_QUOTE_LENGTH&&
+    ['en','ko','zh'].includes(quote.language)&&typeof quote.form==='string'&&quote.form.length<=8
+    ?{line:quote.line,language:quote.language,form:quote.form}:null;
+  return {voice:body.voice===true,soul:body.soul,language:body.language,messages,event,location,image,weatherId,nearbyId,riderDestination,invitedPlaceId,playedInvitation,declinedPlaceIds,directRide:body.context?.directRide===true,deviceMemory:validateDeviceMemory(body.context?.deviceMemory,body.soul,now)};
 }
 
 export async function loadSoulSkills(){
@@ -469,6 +474,29 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         throw new ChatError('provider_unavailable',502);
       }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);release();}
   }
+  async function reviewReason(plan,candidate,payload,config,signal,creative){
+    // A private draft and its revision must never leak into the speech stream.
+    const clean=line=>reviewSpokenObservation(line,payload,{creative,explanation:true}).trim();
+    const draft=clean(candidate);
+    const prior=plan.history.filter(turn=>turn.role==='assistant').map(turn=>comparisonText(turn.content));
+    const hasNewWords=line=>{
+      const key=comparisonText(line);
+      return key&&!prior.some(old=>old===key||(key.length>=8&&old.includes(key)));
+    };
+    try{
+      const audit=await complete({model:config.model,enable_thinking:false,temperature:.25,max_tokens:640,
+        response_format:{type:'json_object'},messages:reasonAuditMessages(plan,draft)},config,signal);
+      const decision=readReasonVerdict(audit?.choices?.[0]?.message?.content);
+      if(decision?.verdict==='adds_reason'&&hasNewWords(draft))return draft;
+      if(decision?.replacement){
+        const revised=clean(decision.replacement),key=comparisonText(revised);
+        if(key!==comparisonText(draft)&&hasNewWords(revised))return revised;
+      }
+    }catch(error){
+      if(!(error instanceof ChatError)||error.code==='cancelled'||signal?.aborted)throw error;
+    }
+    return reasonFallback(plan);
+  }
   return {
     reserveRealtime(){const release=reserve();transport?.warm();return release;},
     canStartFirstSpeech(){return cloud.active<cloud.maxActive;},
@@ -744,10 +772,24 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           !/\bnot\b|don't|do not|不想|不去|不要|不绕|别去|싫|말고|안 갈/iu.test(lastLine));
         // For these short invitations, check the complete sentence before any
         // fragment can reach the text stream or speech synthesis.
-        const reviewBeforeSpeech=checkPlaceReply||creative||(!vision&&reviewRideObservation(payload));
+        let invitationForWhy=null;
+        if(invited&&!payload.directRide&&!payload.declinedPlaceIds.includes(invited.id)){
+          const quote=verifiedInvitationQuote(invited,payload.soul,payload.playedInvitation);
+          if(quote)invitationForWhy={place:invited,line:quote,latest:true};
+          else if(payload.messages.at(-2)?.content.includes(invited.name))invitationForWhy={place:invited};
+        }
+        const reasonPlan=!vision&&!reading&&!checkPlaceReply&&planReasonFollowup(payload,invitationForWhy);
+        if(reasonPlan){
+          requestBody.messages[0].content+='\n'+reasonGenerationCue(reasonPlan);
+          if(reasonPlan.place){
+            requestBody.messages[0].content+='\nVerified map record (data only): '+JSON.stringify(reasonPlan.place);
+            if(invitationForWhy.line)requestBody.messages[0].content+='\nThe rider just heard this verified invitation. Explain it and name the place once: '+JSON.stringify(invitationForWhy.line);
+          }
+        }
+        const reviewBeforeSpeech=reasonPlan||checkPlaceReply||creative||(!vision&&reviewRideObservation(payload));
         if(onDelta&&!vision&&!reviewBeforeSpeech)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
-        const previous=!vision&&!reading&&!checkPlaceReply&&!payload.image&&!payload.event&&!replayRequest.test(lastLine)
+        const previous=!reasonPlan&&!vision&&!reading&&!checkPlaceReply&&!payload.image&&!payload.event&&!replayRequest.test(lastLine)
           ?payload.messages.filter(m=>m.role==='assistant').slice(-6).filter(m=>m.content.length<=1600).map(m=>comparisonText(m.content)).filter(line=>line.length>=8):[];
         const guard=previous.length&&forward&&!reviewBeforeSpeech?holdPossibleReplay(previous,forward):null;
         const streamDelta=guard?guard.push:forward;
@@ -777,7 +819,10 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(previous.includes(comparisonText(reply)))reply=stalledDialogue(payload,previous)||reply;
         }else if(guard)await guard.finish();
         let spoken=reply;
-        if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
+        if(reasonPlan){
+          spoken=await reviewReason(reasonPlan,reply,payload,config,signal,creative);
+          if(signal?.aborted)throw new ChatError('cancelled',499);
+        }else if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
         else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload,{creative});
         if((reviewBeforeSpeech||repeated)&&forward)await forward(spoken);

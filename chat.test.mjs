@@ -212,11 +212,15 @@ test('creative exhibits, names and verse do not turn imagined props into rider m
     let calls=0;const deltas=[];
     const service=createChatService({env,fetchImpl:async(_,opts)=>{
      calls++;const body=JSON.parse(opts.body);assert.ok(!body.stream,'review before speech: '+prompts[i]);
+     if(body.response_format?.type==='json_object'){
+      assert.equal(JSON.parse(body.messages[1].content).candidate,good[i]);
+      return success(JSON.stringify({verdict:'adds_reason',replacement:''}));
+     }
      assert.match(body.messages[0].content,/Only the rider can establish|라이더가 직접|骑手亲口/);
      return success(good[i]+(language==='zh'?'':' ')+bad[i]);
     }});
     const result=await service.reply({soul,language,voice:stream,messages},stream?{onDelta:part=>deltas.push(part)}:{});
-    assert.equal(result.reply,good[i],prompts[i]);assert.equal(calls,1);
+    assert.equal(result.reply,good[i],prompts[i]);assert.equal(calls,i===1?2:1);
     if(stream)assert.deepEqual(deltas,[good[i]]);
    }
    messages.push({role:'assistant',content:bad[i]});

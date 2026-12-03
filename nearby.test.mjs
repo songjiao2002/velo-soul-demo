@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {freshPoint,rankPlaces,invitation,invitationCount,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {freshPoint,rankPlaces,invitation,invitationCount,rideInvitation,verifiedInvitationQuote,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
@@ -245,6 +245,53 @@ test('all three characters automatically select their own place category after G
 test('automatic playback blocked by the browser waits for an existing UI gesture before retrying',async t=>{
  let count=0;const a=companion(async()=>Response.json({id:'auto',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}),{autoStart:true,showEntry:false,canSpeak:()=>true,speak:(line,lang,state)=>{count++;state(count===1?'blocked':'playing');}});t.after(()=>a.c.destroy());
  await flush();a.c.tick();a.c.tick();assert.equal(count,1);a.c.onGesture();a.c.tick();assert.equal(count,2);assert.equal(a.c.lastInvited.id,'node/3');a.c.tick();assert.equal(count,2);
+});
+test('a why follow-up carries only the last played map sentence for a fresh matching rider session',async t=>{
+ const place=rankPlaces(parsePlaces(fixture),point,'bori')[0];
+ let places=[place],onState,line;
+ const a=companion(async()=>Response.json({id:'search',soul:'bori',places}),{autoStart:true,canSpeak:()=>true,speak:(text,lang,cb)=>{line=text;onState=cb;}});
+ t.after(()=>a.c.destroy());await flush();a.c.tick();onState('loading');
+ assert.equal(a.c.context().playedInvitation,undefined);onState('blocked');assert.equal(a.c.context().playedInvitation,undefined);
+ a.c.onGesture();a.c.tick();onState('playing');onState('ended');a.c.riderTurn('为什么推荐那里？');
+ const heard=a.c.context();assert.equal(heard.invitedPlaceId,place.id);assert.equal(heard.playedInvitation.line,line);
+ assert.equal(verifiedInvitationQuote(place,'bori',heard.playedInvitation),line);
+ a.soul('mori');assert.deepEqual(a.c.context(),{});a.soul('bori');
+ a.gps(null);assert.equal(a.c.context().playedInvitation,undefined);a.gps(point);
+ a.now(time+300001);a.gps({...point,time:time+300001});assert.equal(a.c.context().playedInvitation,undefined);
+ a.c.listen(place.id);onState('playing');assert.equal(a.c.context().playedInvitation.line,line);
+ a.c.recordConversation({soul:'mori',user:'Name my basket.',reply:'Pip.'});
+ a.c.recordConversation({soul:'bori',user:'Name my basket.',reply:''});
+ assert.equal(a.c.context().playedInvitation.line,line,'an unrelated role or failed response does not clear what was heard');
+ a.c.recordConversation({soul:'bori',user:'Name my basket.',reply:'Pocket Picnic.'});
+ assert.equal(a.c.context().playedInvitation,undefined,'even a chat that mentions no place supersedes the invitation');
+ a.c.listen(place.id);onState('playing');assert.equal(a.c.context().playedInvitation.line,line);
+ a.c.recordConversation({soul:'bori',user:'Your pick?',reply:'How about Test Cafe?'});
+ assert.equal(a.c.context().playedInvitation,undefined,'a chat invitation supersedes the auto-spoken one even for the same venue');
+ a.c.listen(place.id);onState('playing');assert.equal(a.c.context().playedInvitation,undefined,'a free-form chat replay is not a verified template');
+ places=[];await a.c.search();assert.equal(a.c.context().invitedPlaceId,undefined);
+});
+test('a historical invitation must reconstruct exactly with its verified place, persona, language and form',()=>{
+ for(const soul of Object.keys(INTERESTS))for(const language of ['en','ko','zh']){
+  const place={id:'field/one',kind:INTERESTS[soul][0],name:'Aster',names:{en:'Aster',ko:'별꽃',zh:'星花'},distance:1402};
+  for(const distance of [0,179,855,1250])for(const detour of [true,false]){
+   for(let index=0;index<invitationCount(soul);index++){
+    const line=invitation({...place,distance},soul,language,detour,index);
+    const played={form:'base'+index,language,line};
+    assert.equal(verifiedInvitationQuote(place,soul,played),line);
+    assert.equal(verifiedInvitationQuote(place,soul,{...played,line:line+' Open until midnight.'}),null);
+   }
+  }
+  const previous={...place,kind:'different'},options={previous,approaching:true,recent:[]};
+  for(const expected of ['approach','change','category']){
+   const turn=rideInvitation({...place,distance:117},soul,language,true,0,options);
+   assert.equal(turn.key,expected);options.recent.push(turn.key);
+   const played={form:turn.key,line:turn.line,language};
+   assert.equal(verifiedInvitationQuote(place,soul,played),turn.line);
+   assert.equal(verifiedInvitationQuote({...place,name:'Elsewhere',names:{}},soul,played),null);
+   assert.equal(verifiedInvitationQuote(place,soul,{...played,form:'__proto__'}),null);
+   assert.equal(verifiedInvitationQuote(place,soul,{...played,line:'X'.repeat(481)}),null);
+  }
+ }
 });
 
 test('an automatic session retries a failed GPS watch with backoff and respects a later denial',async t=>{
