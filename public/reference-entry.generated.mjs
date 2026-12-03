@@ -1593,7 +1593,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile111";
+  var se = "20261203-mobile112";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1606,7 +1606,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile111").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile112").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

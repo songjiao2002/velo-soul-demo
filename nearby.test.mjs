@@ -10,6 +10,12 @@ import {nearbyTiles,mapPlace,createMapPlaceLookup} from './map-places.mjs';
 import {destinationIntent} from './public/destination-intent.mjs';
 import {asksForNearbyPlace,groundedPlaceReply,unmappedRideIdea} from './grounded-place.mjs';
 
+test('asking the character to choose a sound, or explain a choice, keeps the conversation off the map',()=>{
+ for(const line of ['For a little bell in our imaginary exhibit, would you choose a soft double chime or a bright single ring?','Why did you pick that?','What made you choose the shorter verse?']){
+  assert.equal(destinationIntent(line),null,line);
+ }
+ for(const line of ['You choose.','Surprise me!','You pick our next stop.','Where should we ride?'])assert.equal(destinationIntent(line),'explore',line);
+});
 test('a real request to choose a stop with no map results cannot stream an invented address',async()=>{
  for(const soul of ['lumi','mori','bori']){
   const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:()=>{throw Error('Missing map should be handled before generation');}});

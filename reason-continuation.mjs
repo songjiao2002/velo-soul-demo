@@ -46,6 +46,13 @@ const emptyEffect={
  ko:/^(?:그래서\s*)?(?:나는?\s*|내가\s*|그냥\s*|조금\s*)*(?:좋아|좋거든|좋아서|웃음이\s*나|웃게\s*돼)[.! ]*$/u,
  zh:/^(?:所以|这就|这样|这|那|能|会|就|让|我|自己|更|很|觉得|有点|真的|忍不住|可以)*(?:喜欢(?:它|这个)?|高兴|开心|美|好看|笑(?:一下|起来|了)?)[。！. ]*$/u
 };
+// Introducing another imagined scene is still an image, even if phrased as
+// “I can picture …”. A separate clause can supply the personal consequence.
+const imageInsteadOfEffect={
+ en:/\b(?:i|we)\s+(?:(?:can|could|would|just|almost|only)\s+)*(?:picture|imagine|visualize|visualise)\b|\b(?:makes? me|reminds? me to) (?:picture|imagine)\b/iu,
+ ko:/(?:상상|떠올릴|그려\s*볼)\s*(?:할\s*)?수\s*있|(?:처럼|마냥)\s*(?:보여|보이|느껴)/u,
+ zh:/(?:我|脑海里).{0,8}(?:想象|浮现|仿佛看见|仿佛听见)|(?:映入脑海|浮现在眼前)/u
+};
 function earlierTerms(plan){
  const history=plan.history||[],end=history.findLastIndex(m=>m.role==='assistant'&&m.content===plan.precedingAnswer);
  const prior=history.slice(0,end<0?history.length:end).map(m=>m.content).concat(plan.choice||'').join(' ');
@@ -60,7 +67,8 @@ function hasNewEffect(line,plan){
  const earlier=earlierTerms(plan);
  return line.split(/[.!?。！？;；,，]/u).some(clause=>{
   const text=clause.trim();
-  return outcome[lang].test(text)&&!emptyEffect[lang].test(text)&&[...terms(text,lang)].some(word=>!prior.has(word)&&!earlier.has(word));
+  return outcome[lang].test(text)&&!emptyEffect[lang].test(text)&&!imageInsteadOfEffect[lang].test(text)&&
+   [...terms(text,lang)].some(word=>!prior.has(word)&&!earlier.has(word));
  });
 }
 function consequenceInContext(consequence,reply,plan){

@@ -46,20 +46,20 @@ test('attribution errors, stage directions and generic counterquestions never go
 const causalChecks=[
  {soul:'bori',language:'zh',topic:'给安静的清晨选一点声音。',choice:'我选一声轻响。',why:'为什么？',claim:'那一声轻响让我不怕静得发慌。',question:'为什么？',
   anchor:'静得发慌',object:'一声轻响',detour:'一声轻响很好记，我不用数节拍。',
-  image:'静得发慌的时候，连风都像在等什么。',empty:'静得发慌的时候，我就笑了。',
+  image:'静得发慌的时候，连风都像在等什么。',imagined:'静得发慌的时候，我能想象风也在等什么。',empty:'静得发慌的时候，我就笑了。',
   effect:'我就不用把注意力都花在等待上',good:'静得发慌时，知道声音还会回来，我就不用把注意力都花在等待上。'},
  {soul:'lumi',language:'en',topic:'Which kind of note do you prefer?',choice:'A clear note.',why:'Why?',claim:'A clear note carries without startling anyone.',question:'Why?',
   anchor:'without startling anyone',object:'clear note',detour:'A clear note is short, so I can count each beat.',
-  image:'Without startling anyone, the air seems to hold its breath.',empty:'Without startling anyone, I just smile.',
+  image:'Without startling anyone, the air seems to hold its breath.',imagined:'Without startling anyone, I can picture the whole street floating.',empty:'Without startling anyone, I just smile.',
   effect:'I can let someone notice me and still leave them free to ignore me',good:'Without startling anyone, I can let someone notice me and still leave them free to ignore me.'},
  {soul:'mori',language:'ko',topic:'둘 중에 어떤 쉼표가 좋아?',choice:'긴 쉼표가 좋아.',why:'왜?',claim:'긴 쉼표는 말 사이에 여백을 남겨 줘.',question:'그게 왜 중요해?',
   anchor:'여백을 남겨',object:'긴 쉼표',detour:'긴 쉼표면 글자를 읽는 횟수를 줄일 수 있어.',
-  image:'여백은 허공에 뜬 깃털 같아.',empty:'여백을 보면 그냥 웃음이 나.',
+  image:'여백은 허공에 뜬 깃털 같아.',imagined:'여백을 보면 깃털이 날아가는 걸 떠올릴 수 있어.',empty:'여백을 보면 그냥 웃음이 나.',
   effect:'난 대답을 서두르지 않아도 돼',good:'여백이 생기면 난 대답을 서두르지 않아도 돼.'}
 ];
 for(const t of causalChecks)test(t.language+' second why carries the new judgment into the spoken consequence',()=>{
  const p=plan(t);assert.equal(p.kind,'choice');assert.equal(p.followupOfReason,true);
- for(const line of [t.detour,t.image,t.empty]){
+ for(const line of [t.detour,t.image,t.imagined,t.empty]){
   assert.equal(groundedContinuation(line,p),false,line);
   assert.equal(parseStructuredReason({premise:t.anchor,consequence:line,reply:line},p),null);
  }

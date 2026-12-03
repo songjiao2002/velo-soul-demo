@@ -1,6 +1,7 @@
 // A request for ideas can coexist with a chosen final destination.
 const choices = [
- /\bwhere (?:shall|should|could|can|do) we (?:go|ride|head)|\bwhere are we (?:going|headed|heading)|\b(?:you (?:choose|pick)|surprise me|your pick)|\b(?:suggest|recommend|show me|find me).{0,42}(?:place|stop|somewhere|detour)|where else/iu,
+ /\bwhere (?:shall|should|could|can|do) we (?:go|ride|head)|\bwhere are we (?:going|headed|heading)|\b(?:suggest|recommend|show me|find me).{0,42}(?:place|stop|somewhere|detour)|where else/iu,
+ /^(?:(?:okay|ok|then|please)[,\s]+)*(?:you (?:choose|pick)|your pick|surprise me)(?:[,\s]+(?:please|this time|for us|where we go(?: next)?|(?:a|the|our)(?: next)? (?:place|stop|destination|detour)))*[.!?\s]*$/iu,
  /(?:我们|咱们|你想|你想带我)?去(?:哪[里儿]?|哪兒)|你(?:来选|选吧|决定)|换个地方|推荐(?:别的|其他|一个|个地方)/u,
  /어디(?:로|에)?\s*(?:갈까|갈래|가볼까|가면|가요|가는)|어디\s*가|네가\s*(?:골라|정해)|다른\s*(?:곳|장소).{0,16}추천/u
 ];
