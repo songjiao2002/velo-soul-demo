@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {chatConfig,validateChat,createChatService,createChatHandler} from './chat-service.mjs';
+import {chatConfig,validateChat,createChatService,createChatHandler,loadSoulSkills} from './chat-service.mjs';
 import {createSoulChat,detectInputLanguage,renderVoiceTranscript,renderVoiceReply} from './public/soul-chat.mjs';
 import {outputLanguage} from './public/seoul-places.mjs';
 import {conversationMessages,CHAT_REQUEST_BYTES} from './public/conversation-limits.mjs';
@@ -95,6 +95,26 @@ test('each live persona receives its own delivery cues in the selected language'
    await service.reply({...input(soul,language),voice:true});
    assert.ok(prompt.includes(examples[i]));
    for(const other of Object.values(samples).flat().filter(word=>word!==examples[i]))assert.ok(!prompt.includes(other));
+  }
+ }
+});
+test('real follow-up turns load the active character’s reason guidance in the reply language',async()=>{
+ const guides=await loadSoulSkills();
+ const turns={en:['Which line would you choose?','I like the shorter line.','Why?'],ko:['어떤 구절을 고를래?','나는 짧은 구절이 좋아.','왜?'],zh:['你会选哪一句？','我喜欢短的那句。','为什么？']};
+ for(const [soul,guide] of Object.entries(guides)){
+  const live=guide.split('## Live conversation')[1].split(/^## /m)[0];
+  const rules=Object.fromEntries(Object.keys(turns).map(language=>[language,live.split('\n').find(line=>line.startsWith(language+' · ')&&/why|왜|为什么/iu.test(line))?.slice(5)]));
+  for(const [language,[opening,choice,why]] of Object.entries(turns)){
+   let firstPrompt;
+   const service=createChatService({env,fetchImpl:async(_,opts)=>{
+    const request=JSON.parse(opts.body);
+    if(request.response_format)return success(JSON.stringify({verdict:'adds_reason',replacement:''}));
+    firstPrompt=request.messages[0].content;return success(choice);
+   }});
+   await service.reply({soul,language,voice:true,messages:[{role:'user',content:opening},{role:'assistant',content:choice},{role:'user',content:why}]});
+   assert.ok(rules[language]&&firstPrompt?.includes(rules[language]),soul+' / '+language);
+   for(const [other,rule] of Object.entries(rules))if(other!==language)assert.ok(rule&&!firstPrompt.includes(rule));
+   assert.ok(!firstPrompt.includes('## Behavioral examples'));
   }
  }
 });

@@ -113,3 +113,27 @@ test('unplayed, modified, declined, wrong-role and expired-map offers are never 
   assert.ok(!prompt.includes(forged));
  }
 });
+
+test('validated place whys block invented travel effort before speech, even when the semantic reviewer approves',async()=>{
+ for(const [soul,language,name,kind,distance,claim,why] of [
+  ['bori','zh','GAMDO','cafe',312,'GAMDO 离我们 312 米，走过去就到了。','为什么？'],
+  ['mori','ko','피크닉 정원','garden',155,'피크닉 정원은 페달 한두 번이면 닿아.','왜?'],
+  ['lumi','en','D Museum','museum',78,'D Museum is just one breath away.','Why?']
+ ]){
+  const stop={id:'verified',name,kind,distance};
+  const played={form:'base0',language,line:invitation(stop,soul,language,true,0)};
+  const {service,requests}=mockService(request=>audit(request)?verdict('adds_reason'):completion(claim),()=>({places:[stop]}));
+  const body={soul,language,voice:true,messages:[user(why)],context:{nearbyId,invitedPlaceId:stop.id,playedInvitation:played}};
+  const spoken=[];
+  for(let i=0;i<3;i++){
+   const chunks=[],reply=await service.reply(body,{onDelta:line=>chunks.push(line)});
+   assert.deepEqual(chunks,[reply.reply]);assert.notEqual(reply.reply,claim);
+   if(!i){assert.ok(reply.reply.includes(name));delete body.context.playedInvitation;}
+   assert.equal(reply.reply.includes(String(distance)),false);
+   const evidence=JSON.parse(requests.at(-1).messages[1].content);
+   assert.equal(evidence.verifiedPlace.name,name);assert.equal(evidence.immediatelyPrecedingAnswer,i?spoken[i-1]:played.line);
+   spoken.push(reply.reply);body.messages.push(assistant(reply.reply),user(why));
+  }
+  assert.equal(new Set(spoken).size,3);
+ }
+});

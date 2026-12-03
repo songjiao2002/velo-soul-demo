@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback} from './followup-reason.mjs';
+import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
 
 const user=content=>({role:'user',content});
 const assistant=content=>({role:'assistant',content});
@@ -84,6 +84,48 @@ test('all six live probes get a reason plan, with the second probing the justifi
   const next=make(lang,[...turns,assistant(reason),user(again)]);
   assert.equal(next?.followupOfReason,true,again);assert.equal(next?.precedingAnswer,reason);
  }
+});
+test('physical imagery cannot pass as a new reason by reversing the action or adding sensory adjectives',()=>{
+ const cases=[
+  ['zh','给车篮起个和食物有关的小名吧','我叫它“小饭盒”，因为可以把点心放进去，盖上盖子带着走。','为什么喜欢这个名字？',
+   ['因为一掀开篮子，就像打开饭盒盖——热乎的、甜的、脆的，全在里头等你伸手拿。','因为掀开篮子那一瞬间，总像打开刚蒸好的小笼包——热乎、有盼头，还带点香。','因为小笼包一掀盖就冒热气，小饭盒一掀盖就露点心，都是让人忍不住笑一下的时刻呀。'],
+   '合上小饭盒像给一样东西留个位置，我喜欢那一点珍惜的意思。'],
+  ['en','Which object would you exhibit?','A crumpled receipt catches my eye because of its folds.','Why choose that particular exhibit?',
+   ['The tiny creases in that pale, wrinkled receipt are lovely.'], 'The folds on a receipt make me wonder which details a museum usually overlooks.'],
+  ['ko','바구니에 시 한 줄을 지어 줘.','바람이 속도를 묻지 않을 때.','왜 그 말을 골랐어?',
+   ['바람은 우리가 얼마나 빨리 가는지 묻지 않아서.'],'바람이 속도를 묻지 않는다는 건 누군가의 평가를 받을 필요가 없다는 뜻이라서.']
+ ];
+ for(const [lang,question,prior,why,bad,good] of cases){
+  const plan=make(lang,[user(question),assistant(prior),user(why)]);
+  for(const line of bad){
+   assert.equal(requiresReasonEdit(line,plan),true,line);
+   const [system,data]=reasonAuditMessages(plan,line);assert.match(JSON.parse(data.content).requiredRevision,/physical action/);assert.match(system.content,/must provide a replacement/);
+  }
+  assert.equal(requiresReasonEdit(good,plan),false,good);
+  assert.equal(JSON.parse(reasonAuditMessages(plan,good)[1].content).requiredRevision,undefined);
+ }
+});
+test('reject long spoken drafts, stage directions, swapped subject and unsupported real experience in all three languages',()=>{
+ const zh=make('zh',[user('给篮子起个小名。'),assistant('叫“小饭盒”吧。'),user('为什么喜欢这个名字？')]);
+ const en=make('en',[user('What would you exhibit?'),assistant('An imaginary receipt.'),user('Why choose that particular exhibit?')]);
+ for(const line of ['（小声）而且我闻着就饿。','我重要？不重要。','因为你随手把水壶、纸条、半块苹果搁进去，它都接得住。','第一句。第二句。第三句。'])assert.ok(requiresReasonEdit(line,zh),line);
+ for(const line of ['(whispering) I like the way it sounds.','Because I’m a bike who’s carried a thousand intentions.','That receipt is proof we paused.','We exchanged a receipt at the bakery.'])assert.ok(requiresReasonEdit(line,en),line);
+ assert.ok(requiresReasonEdit('(작은 목소리로) 그 말이 참 좋았어.','ko'));
+ assert.equal(requiresReasonEdit('A receipt could stand for a pause in our imaginary ride.',en),false);
+ const confirmed=make('zh',[user('我把水壶搁进篮子了，给车篮起个名字吧。'),assistant('我想叫它“小窝”。'),user('为什么喜欢这个名字？')]);
+ assert.equal(requiresReasonEdit('你把水壶搁进去，这让我想到照顾东西的那个动作。',confirmed),false);
+ const absent=make('zh',[user('我的水壶还在家。给车篮起个名字吧。'),assistant('我想叫它“小窝”。'),user('为什么喜欢这个名字？')]);
+ assert.equal(requiresReasonEdit('你把水壶搁进去，这让我想到照顾东西的那个动作。',absent),true);
+});
+test('a verified place follows consecutive reason turns including a pronoun, until the rider changes subjects',()=>{
+ const passive={place:invitation.place},history=[user('What stop do you recommend?'),assistant('I’d pick Center Coffee.'),user('Why there?'),assistant('Because I like a break with a concrete destination.')];
+ const plan=make('en',[...history,user('And why does that matter to you?')],passive);
+ assert.equal(plan.kind,'place');assert.deepEqual(plan.place,invitation.place);assert.equal(plan.followupOfReason,true);
+ const changed=[...history,user('Give my bell a nickname.'),assistant('I’d call it Pip.'),user('Why do you like that name?')];
+ assert.equal(make('en',changed,passive).place,null);
+ const newFact=[...history,user('Why do bicycle chains rust?'),assistant('A combination of oxygen and moisture.'),user('Why?')];
+ assert.equal(make('en',newFact,passive).place,null);
+ assert.equal(make('en',[user('Why?')],passive),null);
 });
 test('validate verdict and replacement together before speaking the correction',()=>{
  for(const verdict of ['repeats','off_topic'])assert.deepEqual(readReasonVerdict(JSON.stringify({verdict,reason:'same analogy',replacement:'The shorter word feels more like a greeting.'})),{verdict,replacement:'The shorter word feels more like a greeting.'});
