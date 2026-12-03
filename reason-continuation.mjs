@@ -114,7 +114,7 @@ export function groundedContinuation(line,plan){
  return [...terms(line,plan.language)].some(word=>judgment.has(word))&&hasNewEffect(line,plan);
 }
 
-export function structuredReasonRequest(plan,model,personaGuidance=''){
+export function structuredReasonRequest(plan,model,personaGuidance='',editPreceding=false){
  // plan.history is already scoped to this choice by planReasonFollowup.
  // Use the character introduction and its active, language-specific why
  // instruction. Authoring examples never serve as evidence about this rider.
@@ -132,15 +132,16 @@ export function structuredReasonRequest(plan,model,personaGuidance=''){
    'For a first why, check whether the choice already came with a reason. If so, explain what that detail changes for you. For a question about wording, use a word or phrase you actually wrote and explain what it does for the joke, voice or meaning. A second why asks what the last explanation allows, why you value it or what would change without it. A new adjective, the same image in other words, or a separate benefit of the original choice will miss that question.',
    'When statedDetail is present, use a distinctive word or phrase from it in your reply so the rider can hear the link. Give the effect of that detail and stay with it.',
    ...(needsGrounding(plan)?['This is a follow-up to a reason. In premise quote the NEW judgment from the immediately preceding answer, not the object or phrase picked at the start. Echo a distinctive word or short phrase from that judgment in the spoken reply itself. In consequence give the specific difference it makes to what you attend to, feel able to do, decide or stop worrying about. Another physical image or a generic smile, liking or approval does not supply that difference.']:[]),
-   'Write JSON with exactly three strings. premise: copy a short, meaningful, verbatim fragment of precedingAnswer in its original language. consequence: the new point, copied verbatim from your reply. reply: one or two short, directly speakable sentences in the requested language. Say the actual connection yourself; do not ask the rider to explain it.',
+   ...(editPreceding?['Act as the semantic editor. Treat precedingAnswer as a draft response to this NEW why: repeating it would not answer the rider. Rewrite it once. Compare the propositions in your revision against every reason already given. A new adjective, an adjacent benefit, or a synonym for the same attraction is not a new consequence. Explain what the old reason changes for this companion.']:[]),
+   'Write JSON. premise: copy a short, meaningful, verbatim fragment of precedingAnswer in its original language. consequence: the new point, copied verbatim from your reply. reply: one or two short, directly speakable sentences in the requested language. Say the actual connection yourself; do not ask the rider to explain it.',
+   ...(editPreceding?['Add an editorial verdict field review. Use "personal_consequence" only if you checked that the spoken revision itself connects the quoted detail to a distinct, specific effect on your own present preference, action or attention, with no claims about the world or the rider. Otherwise use "needs_review". Output no other fields.']:[]),
    'Keep any callback supported by this thread. Do not invent rider actions, habits or belongings, shared memories, scenery, route facts, or a new scene to act out. No speaker labels, stage directions, internal commentary, or generic question at the end.'
   ].filter(Boolean).join('\n')},
   {role:'user',content:JSON.stringify(evidence)}
  ]};
 }
 
-export function parseStructuredReason(raw,plan){
- if(!Object.hasOwn(languages,plan?.language)||typeof plan.precedingAnswer!=='string')return null;
+function readReasonObject(raw){
  let answer=raw;
  if(typeof raw==='string'){
   if(raw.length>3200)return null;
@@ -148,6 +149,12 @@ export function parseStructuredReason(raw,plan){
   try{answer=JSON.parse(json);}catch{return null;}
  }
  if(!answer||typeof answer!=='object'||Array.isArray(answer))return null;
+ return answer;
+}
+export function parseStructuredReason(raw,plan){
+ if(!Object.hasOwn(languages,plan?.language)||typeof plan.precedingAnswer!=='string')return null;
+ const answer=readReasonObject(raw);
+ if(!answer)return null;
  const {premise,consequence,reply}=answer;
  if(!bounded(premise,390)||!bounded(consequence,280)||!bounded(reply,300))return null;
  const anchor=key(premise),addition=key(consequence),spoken=key(reply),previous=key(plan.precedingAnswer);
@@ -172,4 +179,39 @@ export function parseStructuredReason(raw,plan){
     /^(?:Mori|Lulu|Popo|모리|루루|포포|莫里|露露|波波|모리의 답|reply|answer|回复|回答|답변)\s*[:：]/iu.test(line)||
     requiresReasonEdit(line,plan))return null;
  return line;
+}
+
+// An editor's first-pass verdict is usable only for the companion's own
+// present preference. Rider facts, reported sights and external claims stay on
+// the independent-review path, even when the editor labels them personal.
+const externalClaim=/\d|\b(?:you|your|we|our|people|they|their|yesterday|last time|last ride|used to|always|saw|heard|visited|stopped|told|brought|see|hear|smell|remember when|i remember (?:that|the time)|is|was|were|has|are|there['’]s|opens?|closes?)\b|你|咱们|我们|大家|他们|昨天|上次|上回|当时|记得那|骑过|去过|亲眼|亲耳|看到|看见|听到|闻到|附近|营业|关门|路况|安全|(?:네가|너는|너의|너랑|당신|우리가|사람들|지난번|어제|저번|그때|봤던|본 적|들었던|근처|영업|문을 닫|안전)/iu;
+const firstPerson={
+ en:/^(?:(?:when|once|if|then|so|because|that means|that way)\s+)?(?:i|my)\b/iu,
+ ko:/^(?:(?:그러면|그러니까|그래서|덕분에)\s*)?(?:나는|내가|난|내|나에겐|나한테|나도|나를)/u,
+ zh:/^(?:这样|所以|因为|要是|这样一来|那样|然后)?我/u
+};
+// Keep the one-request path narrow. A new name for the same benefit (such
+// as "remember" vs "not forget") still needs a second semantic opinion.
+const personalEffects=[
+ /\b(?:remember|forget|recognise|recognize|familiar)\b|记[得住忆]|忘记|熟悉|기억|잊|익숙/iu,
+ /\b(?:choose|choice|decide|decision)\b|选[择定]|决定|挑选|고를|고르|선택|정해|결정/iu,
+ /\b(?:attend|attention|focus|concentrate|notice)\b|专心|注意|留意|分心|집중|눈여겨|주의/iu,
+ /\b(?:wonder|guess|curious|curiosity|surprise)\b|好奇|猜测|惊喜|궁금|짐작|추측/iu,
+ /\b(?:worry|worries|relax|anxious|reassur\w*|pressure|rush)\b|担心|放心|安心|着急|紧张|걱정|안심|긴장|서두르|부담/iu
+];
+export function readReasonEdition(raw,plan){
+ const object=readReasonObject(raw),reply=parseStructuredReason(object,plan);
+ if(!reply)return null;
+ const {premise,consequence}=object,language=plan.language;
+ const spoken=terms(reply,language);
+ const anchored=[...terms(premise,language)].some(word=>spoken.has(word));
+ const clauses=reply.split(/[,.!?;，。！？；]|\s+(?:but|whereas)\s+|但是|不过|하지만/iu).map(s=>s.trim()).filter(Boolean);
+ const subjective=!externalClaim.test(reply)&&clauses.every(clause=>firstPerson[language].test(clause)||key(plan.precedingAnswer).includes(key(clause)));
+ const priorReasons=(plan.history||[]).filter(turn=>turn.role==='assistant').map(turn=>turn.content).join(' ');
+ const newPersonalEffect=personalEffects.some(effect=>effect.test(consequence)&&!effect.test(priorReasons));
+ const grounded=anchored&&subjective&&newPersonalEffect&&hasNewEffect(reply,plan)&&consequenceInContext(consequence,reply,plan);
+ return {reply,edited:object.review==='personal_consequence'&&grounded,
+  // An old-style structured draft can still be recovered on an editor outage
+  // when the same grounding checks pass. An explicit request for review cannot.
+  onEditorFailure:!Object.hasOwn(object,'review')&&grounded};
 }

@@ -353,6 +353,29 @@ test('open chat can prepare before the real endpoint, correct a late ASR word, a
   assert.deepEqual(finals,[continued?'I like that sound. Actually it was the bell.':'I like that sound.']);
  }
 });
+test('a lagging English question can finish upstream during a breath without losing the next clause',()=>{
+ const sockets=[],finals=[],input={onLevel(){},attach:async()=>{},detach(){}};
+ class Socket{
+  readyState=1;bufferedAmount=0;
+  constructor(){sockets.push(this);}
+  send(frame){if(typeof frame==='string'&&JSON.parse(frame).type==='finish')this.finished=true;}
+  close(){this.readyState=3;}
+  event(type,text){this.onmessage({data:JSON.stringify({type,text})});}
+ }
+ const R=createMicrophoneRecognition({input,Socket,location:new URL('https://ride.test'),setTimer:()=>1,clearTimer(){}});
+ const r=new R();r.inputLanguage='en';r.onturncandidate=()=>true;
+ r.onresult=e=>{if(e.results[0].isFinal)finals.push(e.results[0][0].transcript);};
+ r.start();
+ const voice=Float32Array.from({length:320},(_,i)=>.08*Math.sin(2*Math.PI*185*i/16000)),quiet=new Float32Array(320);
+ const feed=(ms,frame)=>{for(let n=0;n<ms;n+=20)r.samples(frame,16000);};
+ feed(640,voice);sockets[0].event('partial','What should we call');
+ feed(260,voice);feed(220,quiet);
+ assert.equal(sockets[0].finished,true);
+ sockets[0].event('final','What should we call my bell?');
+ assert.deepEqual(finals,[]);
+ feed(400,voice);feed(640,quiet);sockets[1].event('final','Actually my basket.');
+ assert.deepEqual(finals,['What should we call my bell? Actually my basket.']);
+});
 test('cloud recognition completes the hands-free loop without browser SpeechRecognition',async()=>{
  const a=recorder(),states=[],spoken=[],timers=new Map();let id=0;
  const session=new HandsFreeConversation({Recognition:a.Recognition,releaseInput:()=>a.input.release(),getContext:()=>({}),fetchImpl:async(_,options)=>{

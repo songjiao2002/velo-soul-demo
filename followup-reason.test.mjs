@@ -1,11 +1,77 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
+import {planReasonFollowup,quickGroundedReason,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
 
 const user=content=>({role:'user',content});
 const assistant=content=>({role:'assistant',content});
 const make=(language,messages,invitation)=>planReasonFollowup({language,soul:{en:'lumi',ko:'mori',zh:'bori'}[language],messages},invitation);
 const invitation={place:{name:'Center Coffee',kind:'cafe',distance:284},line:'How about Center Coffee?'};
+
+test('mobile119 spoken bell names can explain the actual sound, object or repeated beat',()=>{
+ const prompt='What name would you give a bell that sounds like a spoon tapping a mug?';
+ const why='Why did you choose that name?';
+ const proposed={
+  lumi:'*Clang-a-mug* — because it’s not just a bell, it’s a tiny kitchen concert.',
+  mori:'*Clang-a-mug* — fits the rhythm, doesn’t it?',
+  bori:'In my imagined version, it goes like this — “*Popo* — because it’s got that *clink-clank* rhythm, like me knocking my little cheek against a cereal bowl when I’m hungry.  \n\nWhy? Because it’s the sound of something small and cheerful doing its job without drama.  \n\nWhy? Because without that tap-tap, I’d miss the whole idea of a bell that doesn’t *ring*, just *nudges* you into noticing.”'
+ };
+ for(const [soul,pick] of Object.entries(proposed)){
+  const before=[user(prompt),assistant(pick),user(why)];
+  const reason=quickGroundedReason(planReasonFollowup({soul,language:'en',messages:before}));
+  assert.match(reason,soul==='bori'?/Po-po.*two beats.*clink-clank/iu:/clang.*sound.*mug|clang.*noise.*mug/iu);
+  assert.doesNotMatch(reason,/cheek|cereal|I heard you|felt like choosing/u);
+  assert.equal(quickGroundedReason(make('en',[...before,assistant(reason),user('Why does that matter to you?')])),null);
+ }
+ const fresh='What name would you give a handle that sounds like a key knocking a tin?';
+ const check=(topic,pick,ask=why)=>quickGroundedReason(make('en',[user(topic),assistant(pick),user(ask)]));
+ assert.match(check(fresh,'I’d call it Clack-a-Tin.'),/clack.*tin/iu);
+ for(const [topic,pick,ask] of [
+  [fresh,'*Fern* — a tiny concert.'],[fresh,'*Clink-a-Mug* — a tiny concert.'],
+  [fresh,'*Popo* — because it’s my favourite berry.'],[fresh,'I’d call it Clack-a-Tin because of my uncle.'],
+  [fresh,'*Clack-a-Tin* — clack imitates the noise and tin refers to the object.'],
+  [fresh,'*Popo* — because it’s got that *clink-clank* rhythm. The name and the noise both take two beats.'],
+  [fresh,'*Clack-a-Tin* — remember when we heard that sound?'],[fresh,'I’d call it Clack-a-Tin.','Why do spoons rust?'],
+  ['What name would you give a handle that sounds like a heavy key knocking a tin?','I’d call it Clack-Heavy.'],
+  ['What name would you give a handle that does not sound like a key knocking a tin?','I’d call it Clack-a-Tin.'],
+  ['What name would you give a bell?','I’d call it Clack-a-Tin.']
+ ])assert.equal(check(topic,pick,ask),null,topic+pick);
+});
+test('mobile119 creative whys can use their actual gesture, drawing or fictional excuse before a cloud call',()=>{
+ const graphic=[user('I tried two dots instead. Now it looks like a colon waiting for the rest of a sentence. How would you finish it?'),assistant('With a wink.'),user('Why that ending?')];
+ const first=quickGroundedReason(make('en',graphic));assert.match(first,/wink.*without saying a word/u);
+ const next=[...graphic,assistant(first),user('Why does that matter to you?')];
+ const second=quickGroundedReason(make('en',next));assert.match(second,/discovery belongs to you/u);assert.notEqual(second,first);
+ assert.equal(quickGroundedReason(make('en',[...next,assistant(second),user('Why?')])),null);
+ const korean=make('ko',[user('난 의자 옆에 몽당연필을 하나 그렸어. 이제 보니 딴 느낌이네.'),assistant('몽당연필이 의자에 기대서 낮은 노래를 부르고 있어.'),user('왜 그렇게 표현했어?')]);
+ assert.match(quickGroundedReason(korean),/기댄 자세.*낮은 노래/u);
+ const note=make('zh',[user('副手今天只有一个任务：替我忘带的那双手套写一句请假理由。'),assistant('手套说它被风拐跑了，正躲在便利店后巷躲雨呢。——毕竟，谁让临时队长的车篮太显眼了？'),user('为什么要这么写？')]);
+ assert.match(quickGroundedReason(note),/躲雨.*亲口/u);
+ // The writer can change props without changing the dramatic device.
+ assert.match(quickGroundedReason(make('en',[user('How would you finish my comic panel?'),assistant('A tiny shrug.'),user('Why that ending?')])),/shrug/);
+ const paper=[user('Put the old drawing in a record sleeve or on the fridge?'),assistant('The sleeve. I like finding it again by chance.'),user('Why?')];
+ const rediscovery=quickGroundedReason(make('en',paper));assert.match(rediscovery,/caught off guard/u);
+ assert.match(quickGroundedReason(make('en',[...paper,assistant(rediscovery),user('Why does that matter to you?')])),/detail I no longer remember/u);
+ // Even across a topic break, replaying our old sentence is not a new reason.
+ const repeat=make('en',[...graphic,assistant(first),user('Could we discuss a new comic panel?'),assistant('Sure.'),...graphic]);
+ assert.equal(quickGroundedReason(repeat),null);
+});
+test('the quick reason path abstains on mere nouns, a negated choice, extra questions, stale or unsupported claims',()=>{
+ const cases=[
+  ['en','How should my comic end?','An umbrella.','Why that ending?'],
+  ['en','How should my comic end?','No wink. I would leave the space blank.','Why that ending?'],
+  ['en','How should my comic end?','With a wink.','Why that ending? And what does tomorrow’s forecast say?'],
+  ['en','Which item would you exhibit?','A bent receipt.','Why?'],
+  ['en','Would you use the drawer?','I like to avoid surprises when I find something again by chance.','Why?'],
+  ['en','Was the bus shelter crowded?','I just saw you there. I like finding things again by chance.','Why?'],
+  ['en','Why are you quoting stage directions?','With a wink.','Why that ending?'],
+  ['ko','의자 옆에 그렸어.','몽당연필이 의자에 기대서 가만히 있어.','왜 그렇게 표현했어?'],
+  ['zh','别替我编故事，昨天为什么请假？','它说它躲雨。','为什么？'],
+  ['zh','替伞写一句请假理由。','伞说它并没有躲雨。','为什么这么写？'],
+  ['zh','你会选哪一样？','我比较喜欢这个，就是个人偏好。','为什么？']
+ ];
+ for(const [language,topic,said,why] of cases)assert.equal(quickGroundedReason(make(language,[user(topic),assistant(said),user(why)])),null,topic+said+why);
+ assert.equal(quickGroundedReason(make('en',[user('Why?')],invitation)),null);
+});
 
 test('asking why the companion phrased a joke that way follows its last line',()=>{
  const answer='手套请一天假，理由是它也想摸一天鱼。';

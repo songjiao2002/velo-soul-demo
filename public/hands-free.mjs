@@ -1,5 +1,6 @@
 import {VOICE_PRIVACY} from './voice-privacy.mjs';
-import {confirmedWords} from './turn-text.mjs';
+import {bareWhy,confirmedWords} from './turn-text.mjs';
+import {asksAboutName,nameFollowupQuestion,startsNameQuestion} from './name-followup.mjs';
 import {englishWords} from './local-english.mjs';
 import {readVoiceReply} from './chat-stream.mjs';
 import {allowsLiteralHesitation,isOnlyHesitation} from './spoken-hesitation.mjs';
@@ -59,14 +60,14 @@ export class HandsFreeConversation {
  setState(state){this.state=state;this.stateSince=Date.now();this.onState(state,this.active);}
  disconnect(){const r=this.recognizer;this.recognizer=null;if(r){r.onresult=r.onend=r.onerror=r.onspeechstart=r.onspeechend=r.onstart=r.onquiet=r.ontranscribing=r.onturncandidate=r.onturncontinued=r.onaudiorecovering=null;try{r.abort();}catch{}}}
  stopInterrupt(){this.clearTimer(this.interruptTimer);this.interruptTimer=null;this.interruptSpeech=false;this.playbackFinished=false;const r=this.interruptRecognizer;this.interruptRecognizer=null;if(r){r.onresult=r.onend=r.onerror=r.onspeechstart=r.ontranscribing=null;try{r.abort();}catch{}}}
- stop(reason='off'){this.active=false;this.epoch++;this.clearTimer(this.timer);this.discardDraft();this.controller?.abort();this.controller=null;this.disconnect();this.stopInterrupt();this.spokenPhrases=[];this.monitorLimit=null;this.releaseInput();this.stopSpeech();this.setState(reason);}
+ stop(reason='off'){this.active=false;this.epoch++;this.clearTimer(this.timer);this.discardNameReason();this.discardDraft();this.controller?.abort();this.controller=null;this.disconnect();this.stopInterrupt();this.spokenPhrases=[];this.monitorLimit=null;this.releaseInput();this.stopSpeech();this.setState(reason);}
  start(soul,language){this.stop();if(!this.Recognition){this.setState('unsupported');return;}this.soul=soul;this.language=language;this.active=true;this.primeReplies(soul,language);this.retryCount=0;this.audioIssue=false;this.pendingOpening=this.introduced.has(soul)?null:this.getOpening(soul,language);this.listen();}
  setLanguage(language){
   if(!['auto','en','ko','zh'].includes(language)||this.language===language)return;
   this.language=language;
   if(!this.active)return;
   this.epoch++;
-  this.primeReplies(this.soul,language);this.discardDraft();
+  this.primeReplies(this.soul,language);this.discardDraft();this.discardNameReason();
   this.clearTimer(this.timer);
   this.controller?.abort();this.controller=null;
   this.disconnect();this.stopInterrupt();this.stopSpeech();
@@ -88,6 +89,7 @@ export class HandsFreeConversation {
   const earlierCloudPrefix=text=>this.draft?.local&&englishWords(this.draft.text).startsWith(englishWords(text)+' ');
   const prepare=(text,ticket)=>{
    if(!valid()||!text||speakerEcho(text))return false;
+   if((!ticket||this.nameReason)&&this.prepareNameReason(text))return true;
    if(this.draft&&confirmedWords(this.draft.text)===confirmedWords(text))return true;
    if(earlierCloudPrefix(text))return false;
    this.discardDraft();
@@ -111,7 +113,8 @@ export class HandsFreeConversation {
     if(!valid())return;
     const {context,messages,image}=this.requestFor('',this.language).body;
     if(image)return;
-    recognitionContext={soul:this.soul,history:messages.slice(0,-1),context};
+    const skipNameReason=Boolean(this.nameQuestion(this.language==='auto'?'en':this.language));
+    recognitionContext={soul:this.soul,history:messages.slice(0,-1),context,...(skipNameReason?{skipNameReason}:{})};
     return recognitionContext;
    };
    r.onedgereply=(text,id)=>{if(recognitionContext&&typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))prepare(text,id);};
@@ -133,6 +136,7 @@ export class HandsFreeConversation {
     if(finalText){this.discardDraft();this.listen();}
     return;
    }
+   if(interim&&!finalText)this.prepareNameReason(interim);
    if(interim&&this.draft&&confirmedWords(interim)!==confirmedWords(this.draft.text)&&!earlierCloudPrefix(interim))this.discardDraft();
    if(this.language==='auto'&&interim&&substantialPreview(interim)){
     const language=replyLanguage(interim,this.language);
@@ -172,11 +176,45 @@ export class HandsFreeConversation {
   if(!this.draft)return;
   this.clearTimer(this.draft.timer);this.draft.controller.abort();this.draft=null;
  }
+ discardNameReason(){
+  const pending=this.nameReason;if(!pending)return;
+  this.nameReason=null;this.clearTimer(pending.timer);pending.controller.abort();
+ }
+ nameQuestion(language){
+  const history=this.histories[this.soul],prior=history.at(-1),prompt=history.at(-2);
+  if(prior?.role!=='assistant'||prompt?.role!=='user'||!this.canPrepareFirstSpeech()||globalThis.navigator?.connection?.saveData)return;
+  return nameFollowupQuestion(prompt.content,prior.content,language);
+ }
+ prepareNameReason(text){
+  if(!startsNameQuestion(text))return false;
+  const language=replyLanguage(text,this.language),question=this.nameQuestion(language);
+  if(!question)return false;
+  if(this.nameReason)return true;
+  const controller=new AbortController();
+  let request,flight;
+  try{
+   request=this.requestFor(question,language);
+   if(request.body.image)return;
+   flight=this.beginRequest(request,question,controller);
+  }catch{controller.abort();return;}
+  const pending={...flight,controller,language,request,previous:this.histories[this.soul].at(-1)};
+  this.nameReason=pending;
+  pending.timer=this.setTimer(()=>{if(this.nameReason===pending)this.discardNameReason();},6000);
+  flight.response.then(response=>{
+   if(this.nameReason===pending&&!response.ok)this.discardNameReason();
+  }).catch(()=>{if(this.nameReason===pending)this.discardNameReason();});
+  return true;
+ }
+ matchingNameReason(text,language){
+  const pending=this.nameReason;
+  return pending?.language===language&&pending.previous===this.histories[this.soul].at(-1)&&asksAboutName(text)?pending:null;
+ }
  prepareDraft(text,ticket,recognitionContext){
   // A probable ending may start a request. Only submit() can expose its
   // reply, after matching the final recognition of the complete utterance.
-  if(this.draft||text.length>512||!substantialPreview(text)||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
   const language=replyLanguage(text,this.language,this.soul);
+  if(this.matchingNameReason(text,language))return false;
+  if(this.draft||text.length>512||(!substantialPreview(text)&&!(this.histories[this.soul].length&&bareWhy(text)))||needsCamera(text)||endConversation.test(text)||repeatRequest.test(text))return;
   if(contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]))return;
   try{
    const request=ticket&&recognitionContext?{url:'/api/chat',body:{voice:true,soul:this.soul,language,context:recognitionContext.context,
@@ -201,8 +239,10 @@ export class HandsFreeConversation {
   if(!this.active||serial!==this.epoch)return;
   if(endConversation.test(text)){this.stop();return;}
   const language=replyLanguage(text,this.language,this.soul);
-  const draft=!retryRequest&&this.draft?.language===language&&confirmedWords(this.draft.text)===confirmedWords(text)?this.draft:null;
-  if(draft){this.clearTimer(draft.timer);this.draft=null;}else this.discardDraft();
+  const named=!retryRequest&&this.matchingNameReason(text,language);
+  const draft=named||(!retryRequest&&this.draft?.language===language&&confirmedWords(this.draft.text)===confirmedWords(text)?this.draft:null);
+  if(named){this.clearTimer(named.timer);this.nameReason=null;}else this.discardNameReason();
+  if(draft&&draft===this.draft){this.clearTimer(draft.timer);this.draft=null;}else this.discardDraft();
   const previous=this.histories[this.soul].at(-1);
   if(previous&&replyLanguage(previous.content)===language&&repeatRequest.test(text)){this.output(previous.content,language,serial,undefined,undefined,false,this.playbackByMessage?.get(previous));return;}
   const quick=contextualRideQuickReply(text,{soul:this.soul,language},this.histories[this.soul]);
@@ -258,7 +298,8 @@ export class HandsFreeConversation {
    const data=streamed?await readVoiceReply(response,{soul:this.soul,allowLiteralHesitation,joinReactions:Boolean(serverVoiceTurnId(flight.voiceTurnId)),onFirstSpeech:voice=>{firstVoice=voice;},onText:value=>{if(valid()&&value){receivedReply=true;this.onReply(value,playback);}},onSentence:enqueue}):await response.json();if(!valid())return;
    if(!response.ok)throw conversationServiceError(data,response.headers,'failed');if(data.soul!==this.soul||typeof data.reply!=='string'||!data.reply.trim())throw new Error('failed');
    if(isOnlyHesitation(data.reply)&&!allowLiteralHesitation)throw Error('invalid_response');
-   this.rememberTurn(text,data.reply,playback);if(streamed){complete=true;drain();}else this.output(data.reply,language,serial,undefined,undefined,false,playback);
+   this.rememberTurn(text,data.reply,playback);
+   if(streamed){complete=true;drain();}else this.output(data.reply,language,serial,undefined,undefined,false,playback);
   }catch(error){
    if(!this.active||serial!==this.epoch)return;
    const next=++this.epoch,reason=error.message;
@@ -347,7 +388,7 @@ export class HandsFreeConversation {
      if(final&&(yielded||this.playbackFinished))resume();return;
     }
     this.interruptSpeech=true;
-    if(!final){if(substantialPreview(text))yieldToRider();this.onTranscript(text,false);return;}
+    if(!final){if(substantialPreview(text)){yieldToRider();this.prepareNameReason(text);}this.onTranscript(text,false);return;}
     if(endConversation.test(text)){this.stop();return;}
     yieldToRider();
     const rest=interruption(text);

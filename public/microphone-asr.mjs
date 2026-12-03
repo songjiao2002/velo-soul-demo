@@ -572,10 +572,14 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const clearAudioEnd=audioOnly&&!unfinished&&this.clearVoiceMs>=360&&this.voiced-this.lastClearVoice<=80&&this.backgroundPause>=Math.max(460,this.statementPause||0);
       const endPause = unfinished ? 860 : this.voiced <= 220 ? 360 : 540;
       const settledQuestion=preparing&&this.part.stableEnding&&/[?？]$/u.test(this.part.preview.trim())&&!unfinished;
+      // The recognizer can trail the rider by several words. Send it the
+      // completed audio at a clean pause while still capturing a continuation.
+      const laggingQuestion=this.inputLanguage==='en'&&this.onturncandidate&&!this.part.unfinished&&this.clearVoiceMs>=360&&
+        this.voiced-this.previewVoiced<=640&&/^(?:why|what|where|how|when|which|who)\s+\S+\s+\S+/iu.test(this.part.preview);
       if(clearEnding||clearAudioEnd||this.quiet>=endPause)this.acousticEnd();
-      else if(!this.earlyPart&&(this.part.routine||preparing)&&this.stream&&!this.stream.closed&&
+      else if(!this.earlyPart&&(this.part.routine||preparing||laggingQuestion)&&this.stream&&!this.stream.closed&&
         this.backgroundPause>=(settledQuestion?120:180)&&
-        this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&this.voiced-this.previewVoiced<=160){
+        this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&(laggingQuestion||this.voiced-this.previewVoiced<=160)){
         // Ask ASR to finalize the first clause, but keep listening through the
         // normal end pause. A rider who adds "actually..." stays in this turn.
         this.earlyPart=this.part;
@@ -618,7 +622,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       clearTimer(part.backupTimer);clearTimer(part.agreementTimer);clearTimer(part.localTimer);
       input.localEnglish?.cancel(part.local);
       part.chunks=[];part.done=true;part.text=text.trim();
-      if(part.preparedText&&part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
+      if(part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
       while(this.parts[0]?.done){
         const next=this.parts.shift();
         this.confirmedText=joinSegments(this.confirmedText,next.text,next.overlap);

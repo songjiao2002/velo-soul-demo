@@ -1,15 +1,16 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {confirmedWords} from './public/turn-text.mjs';
+import {bareWhy,confirmedWords} from './public/turn-text.mjs';
+import {startsNameQuestion} from './public/name-followup.mjs';
 import {needsCamera,replyLanguage} from './public/input-language.mjs';
 import {rideIntent} from './public/ride-quick-replies.mjs';
 
-function eligible(text,final) {
+function eligible(text,final,hasHistory) {
   if(typeof text!=='string'||text.length>512||needsCamera(text)||rideIntent(text))return false;
   if(!/[\p{L}\p{N}]/u.test(text)||/(?:\.{2,}|[…,:;，、：；—-])\s*$/u.test(text))return false;
   if(/^(?:thank you|thanks|stop listening|stop voice conversation|repeat that|say that again|谢谢你?|停止.*对话|停止聆听|再说一次|重复一遍|감사합니다|고마워요?|대화\s*멈춰|다시\s*말해)[.!?。！？\s]*$/iu.test(text))return false;
   const longEnough=(text.match(/\p{Script=Han}/gu)||[]).length>=4||(text.match(/\p{Script=Hangul}/gu)||[]).length>=5||(text.match(/\p{L}+/gu)||[]).length>=4;
-  return longEnough&&(final||/[.!?。！？]["'”’」』)]*$/u.test(text)||/(?:습니다|니까|어요|아요|했어|웠어|네요|뿌듯해|할게|해요)$/u.test(text.trim()));
+  return (longEnough||(hasHistory&&bareWhy(text)))&&(final||/[.!?。！？]["'”’」』)]*$/u.test(text)||/(?:습니다|니까|어요|아요|했어|웠어|네요|뿌듯해|할게|해요)$/u.test(text.trim()));
 }
 
 // Each random ticket names one in-flight answer for one recognition socket.
@@ -28,7 +29,7 @@ export function createRecognitionDrafts(generate,canPrepare=()=>true) {
       configure(request){
         if(setup||!request||!['lumi','mori','bori'].includes(request.soul)||!Array.isArray(request.history)||request.history.length%2||
            request.history.some((m,i)=>m?.role!==(i%2?'assistant':'user')||typeof m.content!=='string'||!m.content.trim()))return;
-        setup={soul:request.soul,history:request.history,context:request.context};
+        setup={soul:request.soul,history:request.history,context:request.context,skipNameReason:request.skipNameReason===true};
       },
       transcript(text,final,allowNewDraft=true){
         if(!setup||finalized)return;
@@ -38,7 +39,8 @@ export function createRecognitionDrafts(generate,canPrepare=()=>true) {
         if(!final)lastUnticketedWords=undefined;
         if(current?.words===words&&!current.signal.aborted)return current.id;
         cancel();
-        if((!final&&(!allowNewDraft||attempts>=2))||!eligible(text,final)||waiting.size>=24||!canPrepare()){
+        if((!final&&(!allowNewDraft||attempts>=2))||!eligible(text,final,setup.history.length>0)||
+           (setup.skipNameReason&&startsNameQuestion(text))||waiting.size>=24||!canPrepare()){
           if(!final)lastUnticketedWords=words;
           return;
         }

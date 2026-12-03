@@ -1,3 +1,7 @@
+export function bareWhy(text){
+ return /^(?:why|为什么|왜|왜요)[.!?。！？]*$/iu.test(text.trim());
+}
+
 // Used at both ends of a single recognition turn. This is only a cache
 // identity; the final transcript is always displayed and saved verbatim.
 export function confirmedWords(text){

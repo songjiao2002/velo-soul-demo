@@ -29,6 +29,62 @@ const chat=t=>({soul:t.soul,language:t.language,voice:true,messages:[
  user(t.question),assistant(t.choice),user(t.why)
 ]});
 const audit=request=>request.response_format?.type==='json_object';
+const personalChoices=[
+ {language:'en',soul:'lumi',question:'Do you prefer a bookmark or a folded corner?',choice:'A bookmark.',why:'Why?',reason:'I can move it to another book.',
+  premise:'move it to another book',consequence:'one small familiar thing',reply:'When I move it to another book, I get to take one small familiar thing into a brand new story.'},
+ {language:'ko',soul:'mori',question:'노란 끈과 파란 고리 중 어느 쪽이 좋아?',choice:'파란 고리.',why:'왜?',
+  premise:'파란 고리',consequence:'다음 동작을 고를 수 있어',reply:'나는 파란 고리를 기준으로 다음 동작을 고를 수 있어.'},
+ {language:'zh',soul:'bori',question:'画画时用蓝色圆圈还是红色方框作标记？',choice:'我选蓝色圆圈。',why:'为什么？',
+  premise:'蓝色圆圈',consequence:'决定从哪里起笔',reply:'我用蓝色圆圈就能决定从哪里起笔。'}
+];
+const choicePayload=t=>({language:t.language,soul:t.soul,voice:true,messages:[
+ user(t.question),assistant(t.choice),user(t.why),...(t.reason?[assistant(t.reason),user(t.why)]:[])
+]});
+for(const t of personalChoices)test(t.language+' ordinary choice reaches speech in one editorial request',async()=>{
+ const {service,requests}=mockService(request=>{
+  const evidence=JSON.parse(request.messages[1].content);
+  assert.equal(evidence.precedingAnswer,t.reason||t.choice);
+  assert.match(request.messages[0].content,/personal_consequence/);
+  return completion(JSON.stringify({premise:t.premise,consequence:t.consequence,reply:t.reply,review:'personal_consequence'}));
+ });
+ const chunks=[];
+ const result=await service.reply(choicePayload(t),{onDelta:line=>chunks.push(line)});
+ assert.equal(requests.length,1);
+ assert.equal(result.reply,t.reply);
+ assert.deepEqual(chunks,[t.reply]);
+});
+
+test('an uncertain edit and a personal verdict on an external claim still need independent review',async()=>{
+ const t=personalChoices[0],valid={premise:t.premise,consequence:t.consequence,reply:t.reply};
+ for(const candidate of [{...valid,review:'needs_review'},{...valid,review:'personal_consequence',reply:t.reply+' I know the shop closes at noon.'}]){
+  const {service,requests}=mockService(request=>{
+   const evidence=JSON.parse(request.messages[1].content);
+   if(evidence.precedingAnswer)return completion(JSON.stringify(candidate));
+   return new Response('',{status:503});
+  });
+  const payload=choicePayload(t),chunks=[];
+  const result=await service.reply(payload,{onDelta:line=>chunks.push(line)});
+  assert.equal(requests.length,2);
+  assert.equal(result.reply,reasonFallback(planReasonFollowup(payload)));
+  assert.deepEqual(chunks,[result.reply]);
+ }
+});
+
+test('a semantic edit that calls the same physical benefit new still receives independent review',async()=>{
+ const t=personalChoices[0],draft='When I move it to another book, I can put it into a different volume.';
+ const {service,requests}=mockService(request=>{
+  const evidence=JSON.parse(request.messages[1].content);
+  if(evidence.precedingAnswer)return completion(JSON.stringify({premise:t.premise,consequence:'put it into a different volume',reply:draft,review:'personal_consequence'}));
+  assert.equal(evidence.candidate,draft);
+  return verdict('repeats',t.reply);
+ });
+ const chunks=[];
+ const result=await service.reply(choicePayload(t),{onDelta:line=>chunks.push(line)});
+ assert.equal(requests.length,2);
+ assert.deepEqual(chunks,[t.reply]);
+ assert.equal(result.reply,t.reply);
+});
+
 test('an ordinary second why reaches the new consequence, with a single spoken answer when the editor is unavailable',async()=>{
  const messages=[user('Do you prefer a bookmark or a folded corner?'),assistant('A bookmark.'),user('Why?'),assistant('I can move it to another book.'),user('Why?')];
  const fresh='When I move it to another book, I get to take one small familiar thing into a brand new story.';

@@ -4,6 +4,32 @@ import {HandsFreeConversation} from './public/hands-free.mjs';
 import {createVoiceSentenceReader} from './public/chat-stream.mjs';
 import {confirmedWords} from './public/turn-text.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
+test('a real naming follow-up can start during speech, stays silent and plays only for the matching final question',async()=>{
+ const original='What name would you give a bell that sounds like a spoon tapping a mug?';
+ const nickname='I’d call it Mug Chime.',reason='Mug names the cup and chime gives the tap a voice.';
+ function stream(text){
+  const frames=[{type:'first_voice',text},{type:'delta',text},{type:'complete',soul:'bori',reply:text},{type:'voice',done:true}];
+  return new Response(frames.map(f=>JSON.stringify(f)).join('\n')+'\n',{headers:{'content-type':'application/x-ndjson'}});
+ }
+ for(const [question,hit] of [['Why that name?',true],['Why did you choose that name for my other bell?',false],['Why is the moon so bright?',false]]){
+  const a=setup((url,options)=>{
+   const prompt=JSON.parse(options.body).messages.at(-1).content;
+   return stream(prompt===original?nickname:prompt==='Why did you choose that name?'?reason:'I heard your new question.');
+  },{getContext:()=>({}),canPrepareFirstSpeech:()=>true});
+  a.session.start('bori','en');a.recognizers.at(-1).hear(original);await flush();
+  assert.equal(a.calls.length,1);assert.deepEqual(a.voices.map(v=>v.text),[nickname]);
+  assert.equal(a.session.histories.bori.length,2);
+  a.voices[0].callback('ended');a.run(100);
+  const mic=a.recognizers.at(-1);
+  mic.onresult({results:[{0:{transcript:'Why did you choose'},isFinal:false}]});
+  mic.onturncandidate('Why that name?');
+  assert.equal(a.calls.length,2);assert.equal(a.voices.length,1);
+  mic.hear(question);await flush();
+  assert.equal(a.calls[1].signal.aborted,!hit);assert.equal(a.calls.length,hit?2:3);
+  assert.equal(a.voices.at(-1).text,hit?reason:'I heard your new question.');
+  assert.equal(a.session.histories.bori.at(-2).content,question);a.session.stop();
+ }
+});
 test('local drafts stay silent until confirmed and never answer the earlier version of a correction',async()=>{
  const text='Could you name my red bell';
  for(const changed of [false,true]){

@@ -104,7 +104,8 @@ export function planReasonFollowup(payload,verifiedInvitation){
   const precedingAnswer=history.at(-1)?.content||'';
   const followupOfReason=Boolean(lastPrompt&&referencesPriorChoice(lastPrompt,history.at(-3)?.content||''));
   const riderEvidence=turns.slice(0,-1).filter(turn=>turn.role==='user').slice(-12).map(turn=>cleaned(turn.content).slice(0,900));
-  return {language:payload.language,soul:payload.soul,question,history,kind,choice,place,precedingAnswer,followupOfReason,riderEvidence};
+  const recentReplies=turns.filter(turn=>turn.role==='assistant').map(turn=>turn.content);
+  return {language:payload.language,soul:payload.soul,question,history,kind,choice,place,precedingAnswer,followupOfReason,riderEvidence,recentReplies};
 }
 
 const generation={
@@ -323,32 +324,111 @@ export function readReasonVerdict(raw){
   return {verdict:data.verdict,replacement};
 }
 
-// Used only when neither a checked candidate nor a usable editorial revision
-// is available. Anchor a modest, subjective explanation in the actual choice.
-export function reasonFallback(plan){
+const directWhy=/^(?:why (?:does|did) (?:that|this|it) matter(?: to you)?|what (?:made|makes) you (?:pick|choose) (?:it|that)|为什么(?:你)?(?:会)?(?:这么|这样)(?:想|选|说)|(?:这|那)(?:一)?点为什么(?:对你)?重要|그게 왜 중요해|왜 그걸 골랐어)[?!？！。.\s]*$/iu;
+const singleGesture=/^(?:(?:with|just|a|an|one|a little|tiny|little|small|final)\s+)*(?:wink|nod|shrug|wave|grin|raised eyebrow|head tilt)[.!…\s]*$|^(?:就|最后)?(?:眨(?:了眨)?眼|点点头|耸肩|挥手|挑眉)(?:收尾)?[。！…\s]*$|^(?:살짝\s*)?(?:윙크|끄덕임|어깨를 으쓱)(?:로|으로)?[.!…\s]*$/iu;
+const whyName=/^(?:why (?:did|would) you (?:choose|pick) (?:that|this) name|why that name|为什么(?:你)?(?:选|喜欢)(?:这个|那个)名字|왜 그 이름(?:을)? 골랐어)[?!.。！？\s]*$/iu;
+const soundWord=/^(?:clang|clank|clink|clack|ding|ting|tink|plink|tick|tock|tap|ping|click|jingle|rattle)$/iu;
+function soundNameReason(plan){
+  if(plan.followupOfReason)return null;
+  const task=plan.history.findLast(m=>m.role==='user')?.content||'';
+  if(!/\b(?:what name|nickname|what would you call|name (?:this|my|our))\b/iu.test(task))return null;
+  const comparison=task.match(/\bsounds? like ([\p{L} -]{3,60})[.!?\s]*$/iu)?.[1];
+  if(!comparison||/\b(?:not|except|or|instead|never|doesn['’]t)\b/iu.test(task)||
+    /\b(?:and|but|because|when|which|that|while|then)\b/iu.test(comparison))return null;
+  const objects=comparison.trim().toLowerCase().match(/^(?:[a-z]+ ){0,3}([a-z]+) (?:tapping|knocking|jingling|rattling|striking|clinking) (?:(?:on|in|against) )?(?:[a-z]+ ){0,3}([a-z]+)$/u);
+  if(!objects)return null;
+  // Read only the proposed label and the start of its rationale. Later quoted
+  // dialogue, stage markup and the character's imagined backstory aren't facts.
+  const proposed=plan.precedingAnswer.match(/^(?:(?:in my imagined version, it goes like this\s*[—–-]|i(?:['’]d| would)? (?:call|name) it)\s*)?[“‘"'*]*([a-z][a-z -]{0,30}?)[*”’"']*(?=\s*[—–:.!?]|,?\s+because\b|$)/iu);
+  if(!proposed)return null;
+  const label=proposed[1].trim(),pieces=label.toLowerCase().split(/[\s-]+/u);
+  const echo=pieces.find(w=>soundWord.test(w));
+  const object=pieces.find(w=>w.length>=3&&w!==echo&&(w===objects[1]||w===objects[2]));
+  const rationale=plan.precedingAnswer.slice(proposed[0].length);
+  let spoken;
+  if(echo&&object){
+    if(/[\p{L}]/u.test(rationale)&&!/\b(?:sound|rhythm|beat|concert|music|percussion|chime|noise|ring|rattle|tap)\b/iu.test(rationale))return null;
+    if(/\b(?:imitates?|mimics?|copies|onomatopoeia|is the sound of|refers? to|names? the (?:object|thing))\b/iu.test(rationale))return null;
+    spoken={en:plan.soul==='mori'?`“${echo}” gives it a sound. “${object}” gives that sound somewhere to land.`:`“${echo}” imitates the noise, and “${object}” keeps a piece of your comparison in the name. Say them together and you get both.`,
+      ko:`‘${echo}’로 소리를 흉내 내고, ‘${object}’로 네가 빗댄 물건을 이름에 남겼어. 같이 부르면 둘이 한 번에 떠오르거든.`,
+      zh:`“${echo}”是我给那声响配的字，“${object}”则留下了你拿来作比的东西。连着念，两个意思都在。`}[plan.language];
+  }else{
+    const doubled=label.match(/^([bcdfghjklmnpqrstvwxyz]{0,2}[aeiou])\1$/iu);
+    const rhythm=rationale.slice(0,100)
+      .match(/^[*”’"']*\s*[—–:,-]\s*(?:because\s+)?(?:it['’]s got|it has|it follows|it matches) (?:that |the )?[*“"']*([a-z]+)[-–]([a-z]+)[*”"']* (?:rhythm|beat)/iu);
+    if(!doubled||!rhythm||!soundWord.test(rhythm[1])||!soundWord.test(rhythm[2])||/\btwo (?:beats|syllables)\b/iu.test(rationale))return null;
+    const beats=doubled[1]+'-'+doubled[1].toLowerCase(),pair=rhythm[1]+'-'+rhythm[2];
+    spoken={en:`“${beats}” takes two beats, just like the “${pair}” I meant. I wanted a name I could tap out as well as say.`,
+      ko:`‘${beats}’ 하고 부르면 내가 떠올린 ‘${pair}’처럼 두 박자야. 말로 불러도 톡톡 두드려도 되는 이름이라 좋아.`,
+      zh:`“${beats}”念起来有两拍，跟我刚才说的“${pair}”对得上。我想挑一个既能念、也能敲出来的名字。`}[plan.language];
+  }
+  return spoken;
+}
+// Null leaves all other reasoning to the model, including another request for
+// an already-spoken explanation and new questions tacked onto a familiar why.
+export function quickGroundedReason(plan){
+  if(!['choice','name'].includes(plan?.kind)||!plan.precedingAnswer||!plan.history?.length)return null;
+  const question=reasonCore(plan.question);
+  if(/\b(?:i (?:just )?saw you|remember when (?:we|you)|you always)\b|我(?:刚才|亲眼)看(?:见|到)你|记得上次(?:你|我们)|네가 늘|아까 네가.{0,10}봤어/iu.test(plan.precedingAnswer))return null;
+  if(shortWhy.test(question)||whyName.test(question)){
+    const acoustic=soundNameReason(plan);
+    if(acoustic){
+      const already=plan.recentReplies||plan.history.filter(m=>m.role==='assistant').map(m=>m.content);
+      return already.some(line=>normalized(line).includes(normalized(acoustic)))?null:acoustic;
+    }
+  }
+  if(plan.kind!=='choice')return null;
+  if(!shortWhy.test(question)&&!wordingWhy.test(question)&&!directWhy.test(question))return null;
+  const prior={...plan,history:plan.history.slice(0,-1)};
+  if(requiresReasonEdit(plan.precedingAnswer,prior))return null;
+  return reasonFallback(plan,true);
+}
+
+// After editorial failure the full fallback can also admit that a reason is a
+// personal preference. The fast path below only uses an attested mechanism.
+export function reasonFallback(plan,specificOnly=false){
   const {language:lang,choice}=plan;
   const earlier=plan.history.filter(m=>m.role==='assistant').map(m=>m.content);
   const used=earlier.join(' ');
   const options=[];
   const offer=(lines,overlap)=>options.push({line:lines[lang],overlap});
-  if(plan.followupOfReason||firstReasonDetail(plan)){
+  if(plan.followupOfReason||firstReasonDetail(plan)||specificOnly){
     // An initial choice can already contain the reason the rider is asking about.
     // Don't swap in a fresh but unrelated justification when editing failed.
     const last=plan.precedingAnswer;
     const device=firstCreativeDevice(plan);
-    if(device?.kind==='gesture')
+    if(device?.kind==='gesture'&&(!specificOnly||singleGesture.test(last)))
       offer({en:`I used “${device.word}” so the ending could answer without saying a word. I like leaving you a second to work out what it means.`,ko:`‘${device.word}’이라는 몸짓으로 말 대신 답하게 하고 싶었어. 무슨 뜻인지는 잠깐 네가 짐작할 수 있게.`,zh:`我让它用“${device.word}”这个动作回答。意思没有说破，读到最后还能自己猜一下。`},/answer without saying a word|말 대신 답|意思没有说破/iu);
-    if(device?.kind==='excuse')
+    if(device?.kind==='excuse'&&(!specificOnly||!/\b(?:not|never|instead of)\b|不是|不想|没有|말고|아니/u.test(last)))
       offer({en:`I slipped in “${device.word}” to give the character a motive it would rather keep quiet. It’s funnier when you can see through its excuse.`,ko:`‘${device.word}’이라는 속셈을 살짝 들키게 썼어. 그러면 핑계를 대는 목소리까지 상상돼서 난 더 웃겨.`,zh:`我故意写了“${device.word}”，让它编借口时露出一点马脚。这样就像有个小家伙站在那儿，嘴上请假，心里另有打算。`},/see through its excuse|속셈을 살짝|露出一点马脚/iu);
-    if(plan.followupOfReason&&unexpected.test(last)&&/\b(?:another look|look again|attention)\b|重新看看|再看一眼|多看一眼|새삼 눈길|한 번 더 보/iu.test(last))
+    if(plan.followupOfReason&&unexpected.test(last)&&/\b(?:another look|look again|attention)\b|重新看看|再看一眼|多看一眼|새삼 눈길|한 번 더 보/iu.test(last)&&(!specificOnly||earlier.slice(0,-1).some(chanceEncounter)))
       offer({en:'That second look gives me time to notice a detail I no longer remember. I like finding out what I missed the first time.',ko:'다시 보면 처음엔 그냥 지나쳤던 한 군데가 눈에 들어올 수도 있잖아. 난 그걸 찾아내는 재미가 좋아.',zh:'多看一眼，我才有机会发现上回没留意的小地方。我挺好奇，同一样东西，这回会先看到哪儿。'},/detail I no longer remember|지나쳤던 한 군데|上回没留意的小地方/iu);
-    if(chanceEncounter(last))
+    if(chanceEncounter(last)&&(!specificOnly||!plan.followupOfReason&&/\bI (?:like|love|enjoy)\b|我(?:喜欢|很喜欢|就爱)|좋아|마음에 들/iu.test(last)&&
+      !/\b(?:avoid\w*|hate|dislike|never|rather not)\b|不喜欢|不想|讨厌|싫어|피하고/u.test(last)))
       offer({en:'If I go looking for it, I already know what to expect. I like getting caught off guard long enough to give it another look.',ko:'일부러 찾으면 뭘 보게 될지 미리 알잖아. 뜻밖에 마주치면 새삼 눈길이 가는 게 좋아.',zh:'特意去找，我早就知道会看到什么。碰个巧就不一样了，我会愿意停一下，重新看看它。'},/know what to expect|미리 알잖아|早就知道会看到什么/iu);
     const office=last.match(/\b(?:official stamp|clock (?:in|out)|sick leave|report for work)\b|(?:盖个?|加盖)公章|来上班|病假条|공식 도장|출근|병가/iu);
     const origin=plan.history.find(m=>m.role==='user')?.content||'';
-    if(office&&wordingWhy.test(reasonCore(plan.question))&&/\b(?:excuse|sick note|leave note)\b|请假|假条|결근|병가/iu.test(origin)&&
+    if(office&&(!specificOnly||!plan.followupOfReason)&&wordingWhy.test(reasonCore(plan.question))&&/\b(?:excuse|sick note|leave note)\b|请假|假条|결근|병가/iu.test(origin)&&
       /\b(?:joke|pretend|imaginary)\b|替.{1,20}(?:写|请)|假如|想象|농담|상상|대신/iu.test(origin))
       offer({en:`I used “${office[0]}” to make the excuse sound like actual paperwork. I like the joke better when the voice delivering it stays completely serious.`,ko:`‘${office[0]}’이라는 말로 진짜 서류처럼 들리게 하고 싶었어. 엉뚱한 핑계를 시치미 뚝 떼고 쓰는 게 난 더 웃기거든.`,zh:`我特意用了“${office[0]}”，想让这张假条像真要交给谁批一样。借口越离谱，口气越正经，我越觉得好笑。`},/actual paperwork|진짜 서류|真要交给谁批/iu);
+    if(plan.followupOfReason&&/answer without saying a word|말 대신 답|动作回答/u.test(last)&&/work out what it means|네가 짐작|自己猜/u.test(last)&&
+       (!specificOnly||earlier.slice(0,-1).some(line=>singleGesture.test(line))&&/\b(?:finish|ending|comic|story|panel|joke)\b|结尾|收尾|漫画|故事|마무리|만화|마지막/iu.test(origin)))
+      offer({en:'When you get to work it out, the discovery belongs to you too. I like a joke best when the other person gets a hand in finishing it.',ko:'뜻을 스스로 알아채면 그 순간은 네 것이기도 하잖아. 둘이 한 번씩 보태서 완성하는 농담이 난 더 좋아.',zh:'自己猜出来的那一刻，也算你把这个玩笑补完了。我喜欢两个人各出一点主意的感觉。'},/discovery belongs to you|그 순간은 네 것|把这个玩笑补完/iu);
+    if(!plan.followupOfReason&&wordingWhy.test(reasonCore(plan.question))){
+      const drawing=/\b(?:draw|drew|comic|sketch)\b|画了|漫画|만화|그렸/u.test(origin);
+      if(drawing&&/lean(?:s|ing|ed)? (?:on|against) [\w -]{1,35}(?:and|while) (?:hum(?:s|ming)?|sing(?:s|ing)? (?:softly|a quiet))|(?:倚着|靠着)[^，。！？]{0,8}(?:轻轻哼|低声哼)|(?:기대서|기대어|기댄 채)\s*(?:조용히|나지막이|낮은)\s*(?:노래를 부르|흥얼)/iu.test(last))
+        offer({en:'Leaning there gives the figure a pose. Adding a little tune lets me suggest its mood without writing dialogue.',ko:'기댄 자세만 그려도 모양은 보이잖아. 낮은 노래를 얹으면 대사를 쓰지 않아도 기분까지 그려 볼 수 있어서 좋아.',zh:'靠着的姿势已经画出来了，再让它哼点什么，我就能把心情也放进画里，不用给它写一行对白。'},/suggest its mood|기분까지 그려|心情也放进画里/iu);
+      const inventedNote=/\b(?:write|make up|invent).{0,45}(?:excuse|sick note)\b|替.{1,30}写.{0,10}(?:请假|借口)|대신.{0,22}(?:핑계|병가).{0,10}(?:써|지어)/iu.test(origin);
+      const tookShelter=last.match(/\bshelter(?:ing)? from the rain\b|躲雨|비를 피하/iu);
+      if(inventedNote&&tookShelter&&/\b(?:it says|says it)\b|它说|说它|다고 (?:말|했)/iu.test(last)&&
+         !/(?:没有|没|不想|不是).{0,4}躲雨|\bnot sheltering|비를 피하지/iu.test(last))
+        offer({en:`“${tookShelter[0]}” gives it an excuse it can tell in its own voice. I like hearing the character try to make its case.`,ko:'비를 피한다는 핑계를 직접 대게 하면 그 물건에도 말투가 생기잖아. 제 입으로 변명하는 목소리가 재밌었어.',zh:'“躲雨”是它能亲口说的理由。让这个小家伙自己来圆借口，就有了它自己的口气。'},/in its own voice|물건에도 말투|自己来圆借口/iu);
+    }
+    if(specificOnly){
+      if(options.length!==1)return null;
+      const {line,overlap}=options[0],spoken=normalized(line);
+      return (plan.recentReplies||earlier).some(old=>overlap.test(old)||normalized(old).includes(spoken))?null:line;
+    }
     // These are meanings of the previous sentence, not subjects of the ride.
     // A receipt or a bell by itself says nothing about the speaker's reason.
     if(/\b(?:trace|mark|record|souvenir|receipt|crease|object|keepsake)\b|痕迹|记号|记录|物件|票根|纸条|小票|纪念物|흔적|기록|기념품|영수증/iu.test(last)&&

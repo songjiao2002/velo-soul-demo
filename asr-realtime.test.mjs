@@ -127,6 +127,17 @@ test('speculative replies are scoped to one transcript, role, language, context 
  abandoned.close();assert.ok(calls.at(-1).signal.aborted);
 });
 
+test('a private prepared name explanation suppresses only the matching ASR draft',async()=>{
+ const requests=[];
+ const shelf=createRecognitionDrafts(async p=>{requests.push(p.messages.at(-1).content);});
+ const history=[{role:'user',content:'Name my bell.'},{role:'assistant',content:'Cup Chime.'}];
+ for(const [question,expected] of [['Why did you choose that name?',false],['Why did you choose that name for a dog?',true],['Why?',true]]){
+  const session=shelf.session('en');session.configure({soul:'bori',history,skipNameReason:true});
+  assert.equal(Boolean(session.transcript(question,false)),expected);session.close();
+ }
+ assert.deepEqual(requests,['Why did you choose that name for a dog?','Why?']);
+});
+
 test('a final already sent without a ticket generates only when its own ticket is claimed',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const calls=[];

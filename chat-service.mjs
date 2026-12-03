@@ -24,10 +24,10 @@ import {reviewCreativeVoteReply,reviewRideObservation,reviewSpokenObservation,vi
 import {requestsSingleCreativeAnswer,singleCreativeAnswer} from './single-creative-answer.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
 import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_LENGTH} from './public/nearby-core.mjs';
-import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
+import {planReasonFollowup,quickGroundedReason,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
 import {basketReason} from './basket-reason.mjs';
 import {reviewPlaceReason} from './followup-place.mjs';
-import {structuredReasonRequest,parseStructuredReason,groundedContinuation} from './reason-continuation.mjs';
+import {structuredReasonRequest,readReasonEdition,groundedContinuation} from './reason-continuation.mjs';
 import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
@@ -534,11 +534,11 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         throw new ChatError('provider_unavailable',502);
       }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);release();}
   }
-  async function writeReason(plan,persona,config,signal){
-    const data=await complete(structuredReasonRequest(plan,config.model,persona),config,signal);
-    return parseStructuredReason(data?.choices?.[0]?.message?.content,plan);
+  async function writeReason(plan,persona,config,signal,editPreceding=false){
+    const data=await complete(structuredReasonRequest(plan,config.model,persona,editPreceding),config,signal);
+    return readReasonEdition(data?.choices?.[0]?.message?.content,plan);
   }
-  async function reviewReason(plan,candidate,payload,config,signal,creative,persona,structured){
+  async function reviewReason(plan,candidate,payload,config,signal,creative,persona,edition){
     // A private draft and its revision must never leak into the speech stream.
     const clean=line=>reviewSpokenObservation(line,payload,{creative,explanation:true}).trim();
     const draft=clean(candidate);
@@ -548,6 +548,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       return key&&!prior.some(old=>old===key||(key.length>=8&&old.includes(key)));
     };
     const admissible=line=>hasNewWords(line)&&!requiresReasonEdit(line,plan)&&groundedContinuation(line,plan);
+    if(edition?.edited&&edition.reply===candidate&&draft===candidate&&admissible(draft))return draft;
     let decision;
     try{
       const audit=await complete({model:config.model,enable_thinking:false,temperature:.25,max_tokens:640,
@@ -558,20 +559,20 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         if(key!==comparisonText(draft)&&admissible(revised))return revised;
       }
       if(decision?.verdict==='adds_reason'&&admissible(draft))return draft;
-      if(!decision&&structured&&admissible(draft))return draft;
+      if(!decision&&edition?.onEditorFailure&&draft===edition.reply&&admissible(draft))return draft;
       // A real verdict/revision can still be unusable. Anchor a fresh attempt
       // to a quotation from the last turn and require its new consequence in
       // the actual spoken line. Map responses have their own grounded fallback.
       if(!plan.place){
         const next=await writeReason(plan,persona,config,signal);
-        if(next){
-          const revised=clean(next);
+        if(next?.reply){
+          const revised=clean(next.reply);
           if(comparisonText(revised)!==comparisonText(draft)&&admissible(revised))return revised;
         }
       }
     }catch(error){
       if(!(error instanceof ChatError)||error.code==='cancelled'||signal?.aborted)throw error;
-      if(!decision&&structured&&admissible(draft))return draft;
+      if(!decision&&edition?.onEditorFailure&&draft===edition.reply&&admissible(draft))return draft;
     }
     return reasonFallback(plan);
   }
@@ -862,14 +863,15 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           else if(payload.messages.slice(-10,-1).some(turn=>turn.role==='assistant'&&turn.content.includes(invited.name)))invitationForWhy={place:invited};
         }
         const reasonPlan=!factReply&&!vision&&!reading&&!checkPlaceReply&&planReasonFollowup(payload,invitationForWhy);
-        const localReply=factReply||basketReason(reasonPlan);
+        const namedReason=basketReason(reasonPlan);
+        const localReply=factReply||namedReason||quickGroundedReason(reasonPlan);
         if(localReply){
           const release=reserve({localClip:true});
           try{
             signal?.throwIfAborted();
             remember();
             if(onDelta)await onDelta(localReply);
-            return {reply:localReply,soul:payload.soul,provider:'VELO SOUL',model:factReply?'ride-facts':'basket-reason',truncated:false};
+            return {reply:localReply,soul:payload.soul,provider:'VELO SOUL',model:factReply?'ride-facts':namedReason?'basket-reason':'grounded-reason',truncated:false};
           }finally{release();}
         }
         if(reasonPlan){
@@ -893,15 +895,16 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         const streamDelta=guard?guard.push:forward;
         // Ordinary preferences can concern any subject. Keep the reason tied
         // to the actual conversation rather than selecting a stock category.
-        let structured=null;
+        let edition=null;
         if(reasonPlan?.kind==='choice'){
-          try{structured=await writeReason(reasonPlan,persona,config,signal);}
+          try{edition=await writeReason(reasonPlan,persona,config,signal,true);}
           catch(error){
             // Voice conversations can use a different model from the editor.
             // Fall back to the regular draft for a model-specific outage.
             if(!(error instanceof ChatError)||error.status===429||error.code==='cancelled'||signal?.aborted)throw error;
           }
         }
+        const structured=edition?.reply;
         let data=structured?null:await complete(requestBody,config,signal,{background:vision||Boolean(payload.event),readResponse:streamDelta&&!vision&&!reviewBeforeSpeech?response=>readProviderChat(response,streamDelta,qwenFailure):undefined});
         let choice=data?.choices?.[0],reply=structured||choice?.message?.content;
         if(typeof reply!=='string'||(!reply.trim()&&!checkHesitation))throw new ChatError('invalid_response',502);
@@ -936,7 +939,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         }else if(guard)await guard.finish();
         let spoken=reply;
         if(reasonPlan){
-          spoken=reviewPlaceReason(reasonPlan,await reviewReason(reasonPlan,reply,payload,config,signal,creative,persona,Boolean(structured)));
+          spoken=reviewPlaceReason(reasonPlan,await reviewReason(reasonPlan,reply,payload,config,signal,creative,persona,edition));
           if(signal?.aborted)throw new ChatError('cancelled',499);
         }else if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
