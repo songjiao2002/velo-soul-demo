@@ -166,9 +166,9 @@ const everydayCharacter={
 // Keep the current conversation separate from background GPS invitations.
 // A rider can dismiss an offer and ask a different question in the same turn.
 const currentConversationTurn={
-  en:'Stay on the subject your friend is talking about now. For a name or comparison, use the details of the thing they described. A declined idea is settled. Answer any other question in the same turn, without adding an unsolicited stop.',
-  ko:'친구가 지금 꺼낸 얘기를 따라가. 별명이나 비유를 부탁하면 그 대상의 특징에서 떠올려. 친구가 어떤 제안을 거절하고 다른 걸 물으면 그 질문에 바로 답해. 들를 곳을 덧붙이지 마.',
-  zh:'跟着朋友现在聊的事走。起外号或打比方，就从他说的那个事物本身找灵感。对方跳过一个提议又问了别的，就直接答那个问题。别顺带推荐去处。'
+  en:'Stay on the subject your friend is talking about now. For a name or comparison, use the details of the thing they described. When asked for a vote, give one pick and its reason. When asked for a line, say the line itself. Save other possibilities for when they ask. A declined idea is settled. Answer any other question in the same turn, without adding an unsolicited stop.',
+  ko:'친구가 지금 꺼낸 얘기를 따라가. 별명이나 비유를 부탁하면 그 대상의 특징에서 떠올려. 골라 달라면 하나를 고른 이유까지, 한 줄을 부탁하면 바로 그 한 줄만 들려줘. 다른 안은 더 물어볼 때 꺼내. 친구가 어떤 제안을 거절하고 다른 걸 물으면 그 질문에 바로 답해. 들를 곳을 덧붙이지 마.',
+  zh:'跟着朋友现在聊的事走。起外号或打比方，就从他说的那个事物本身找灵感。让我投票，就挑一个，说出理由。请我写一句，就直接说那一句；其他点子留到对方想听时再讲。对方跳过一个提议又问了别的，就直接答那个问题。别顺带推荐去处。'
 };
 const conversationEvidence={
   en:'A rider’s description is their report. Never retell it as something you saw or heard. Only a supplied frame, map, weather report, actual conversation or saved memory can support claims about surroundings, places or shared history. If a fact is missing, say so. A nickname, a possibility or an imagined scene is welcome as your own idea.',
@@ -753,7 +753,6 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
             requestBody.messages[0].content+='\n'+placeFactsCopy[payload.language];
           }
           requestBody.messages[0].content+='\n'+conversationEvidence[payload.language];
-          if(!routeTurn)requestBody.messages[0].content+='\n'+currentConversationTurn[payload.language];
           if(payload.messages.some(message=>message.role==='assistant')){
             requestBody.messages[0].content+='\n'+recentConversationGuide[payload.language];
           }
@@ -762,6 +761,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
             ko:'별명이나 전시물, 이야기는 자유롭게 지어. 이름의 소리나 생김새, 발상에서 이유를 찾아봐. 지어낸 물건과 사건은 상상 속에 둬. 실제로 뭘 가져왔거나 받았거나 멈췄다는 건 라이더가 직접 말했을 때만 써. 네가 앞서 한 말은 근거가 아니야.',
             zh:'名字、展品和故事可以自由想。取名理由可以来自读音、形状或联想。虚构的道具和情节只放在想象里。骑手实际带过、收到过什么，或在哪里停过，只有骑手亲口说过才算；你自己上一轮编的故事不能作证。'
           }[payload.language];
+          if(!routeTurn)requestBody.messages[0].content+='\n'+currentConversationTurn[payload.language];
         }
         const turnId=!vision&&validFirstSpeechId(input.voiceTurnId)?input.voiceTurnId:null;
         let remembered=false;
