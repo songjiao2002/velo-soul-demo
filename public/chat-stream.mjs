@@ -145,12 +145,12 @@ function inlineVoice(text,onFirstSpeech){
  };
 }
 
-export async function readVoiceReply(response,{soul,onText,onSentence,onFirstSpeech,joinReactions=false,allowLiteralHesitation=false}){
- const reader=response.body.getReader(),decoder=new TextDecoder();let pending='',text='',result;
+export async function readVoiceReply(response,{soul,onText,onSentence,onFirstSpeech,joinReactions=false,allowLiteralHesitation=false,openReader=body=>body.getReader(),beforeFrame}){
+ const reader=openReader(response.body),decoder=new TextDecoder();let pending='',text='',result;
  let voice,captionStarted=false;
  const sentences=createVoiceSentenceReader(soul,onSentence,{joinReactions,allowLiteralHesitation});
- const line=raw=>{
-  if(!raw.trim())return;const frame=JSON.parse(raw);if(frame.error)throw conversationServiceError(frame,response.headers);
+ const line=frame=>{
+  if(frame.error)throw conversationServiceError(frame,response.headers);
   if(frame.type==='voice'&&voice){voice.push(frame);return;}
   if(result)throw Error('invalid_response');
   if(frame.type==='first_voice'&&!voice&&onFirstSpeech&&typeof frame.text==='string'&&frame.text.trim()&&frame.text.length<=540){voice=inlineVoice(frame.text,onFirstSpeech);return;}
@@ -169,7 +169,14 @@ export async function readVoiceReply(response,{soul,onText,onSentence,onFirstSpe
   while(!result||(voice&&!voice.finished)){
    const chunk=await reader.read();if(chunk.done)break;
    pending+=decoder.decode(chunk.value,{stream:true});
-   let end;while((end=pending.indexOf('\n'))>=0){if(end>CHAT_REQUEST_BYTES)throw Error('invalid_response');line(pending.slice(0,end));pending=pending.slice(end+1);}
+   let end;while((end=pending.indexOf('\n'))>=0){
+    if(end>CHAT_REQUEST_BYTES)throw Error('invalid_response');
+    const raw=pending.slice(0,end);pending=pending.slice(end+1);
+    if(!raw.trim())continue;
+    const frame=JSON.parse(raw),pause=beforeFrame?.(frame);
+    if(pause)await pause;
+    line(frame);
+   }
    if(pending.length>CHAT_REQUEST_BYTES)throw Error('invalid_response');
   }
   if(!result)throw Error('incomplete_response');return result;

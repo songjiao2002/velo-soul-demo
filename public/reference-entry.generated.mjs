@@ -1595,7 +1595,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile121";
+  var se = "20261203-mobile122";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1608,7 +1608,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile121").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile122").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4963,7 +4963,11 @@ window.addEventListener('velo:ready',()=>{
  settings.querySelector('.settings-actions').before(forestGuide);
  const voiceLabel=p('voiceSelectLabel');
  const localChoice=p('localEnglishChoice');
- const localLabels={en:'On-device English dictation (experimental)',ko:'기기 내 영어 받아쓰기 (실험 기능)',zh:'英文设备听写（试用）'};
+ const localLabels={
+  en:'Transcribe English on this device. Automatic on Wi-Fi or Ethernet with 8 GB or more reported memory. The first download is up to 58 MB.',
+  ko:'이 기기에서도 영어 음성을 받아써요. 기기 메모리가 8GB 이상으로 확인되고 Wi-Fi 또는 유선망에 연결되면 자동으로 켜져요. 첫 다운로드는 최대 58MB예요.',
+  zh:'在本机预识别英语。检测到设备内存至少 8 GB 且连接 Wi-Fi 或有线网络时自动开启，首次下载最多约 58 MB。'
+ };
  const toggleLanguages=()=>{
    const expanded=settings.toggleAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded',String(expanded));
@@ -4973,12 +4977,13 @@ window.addEventListener('velo:ready',()=>{
  voiceLabel.addEventListener('keydown',event=>{
    if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleLanguages();}
  });
- let inputTapped=false;
+ let inputTapped=false,localChanged=false;
+ localChoice.addEventListener('change',()=>{localChanged=true;});
  localChoice.checked=localEnglishEnabled();
  // The published form dispatches change only if its hidden select changes value.
  // A rider who taps the current default and saves has chosen it explicitly too.
  settings.addEventListener('click',event=>{
-   if(event.target.closest('[data-save-settings]'))setLocalEnglishEnabled(localChoice.checked);
+   if(localChanged&&event.target.closest('[data-save-settings]'))setLocalEnglishEnabled(localChoice.checked);
    if(event.target.matches('[name="voiceSelectChoice"]'))inputTapped=true;
    if(inputTapped&&event.target.closest('[data-save-settings]')){
      const selected=settings.querySelector('[name="voiceSelectChoice"]:checked')?.value;
@@ -4988,7 +4993,7 @@ window.addEventListener('velo:ready',()=>{
  },true);
  settings.addEventListener('close',()=>{
    localChoice.checked=localEnglishEnabled();
-   inputTapped=false;settings.removeAttribute('data-all-voice-languages');
+   inputTapped=false;localChanged=false;settings.removeAttribute('data-all-voice-languages');
    voiceLabel.setAttribute('aria-expanded','false');
  });
  liveIdlePurr=new LivePurr({session:He,canPlay:()=>P==='mori'&&Z&&!document.hidden&&!!M?.active&&['listening','quiet'].includes(M.state)&&!V.isOpen()&&!document.body.classList.contains('voice-playing')});

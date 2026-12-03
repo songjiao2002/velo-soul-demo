@@ -1,11 +1,18 @@
 const preference='velo-soul-local-english';
-export function localEnglishEnabled(storage){
-  try{return (storage??globalThis.localStorage)?.getItem(preference)==='on';}catch{return false;}
+export function localEnglishEnabled(storage,device=globalThis.navigator,platform=globalThis){
+  try{
+    const saved=(storage??globalThis.localStorage)?.getItem(preference);
+    if(saved==='on'||saved==='off')return saved==='on';
+    const network=device?.connection;
+    return Number.isFinite(device?.deviceMemory)&&device.deviceMemory>=8&&
+      typeof platform.Worker==='function'&&Boolean(platform.WebAssembly)&&network?.saveData!==true&&
+      (network?.type==='wifi'||network?.type==='ethernet');
+  }catch{return false;}
 }
 export function setLocalEnglishEnabled(enabled,storage){
   try{
     const preferences=storage??globalThis.localStorage;
-    if(enabled)preferences.setItem(preference,'on');else preferences.removeItem(preference);
+    preferences.setItem(preference,enabled?'on':'off');
   }catch{/* Devices without persistent storage continue using cloud recognition. */}
 }
 
@@ -37,14 +44,15 @@ export class LocalEnglish {
     return turn;
   }
   write(turn,chunks,rate){
-    if(!turn||this.turn!==turn)return;
+    if(!turn||this.turn!==turn)return false;
     const count=chunks.reduce((n,s)=>n+s.length,0);
     turn.pending+=count/rate;
-    if(turn.pending>2)return this.cancel(turn);
+    if(turn.pending>2){this.cancel(turn);return false;}
     const samples=new Float32Array(count);
     let offset=0;
     for(const chunk of chunks){samples.set(chunk,offset);offset+=chunk.length;}
     this.worker.postMessage({type:'audio',id:turn.id,samples,rate},[samples.buffer]);
+    return true;
   }
   finish(turn){if(turn&&this.turn===turn)this.worker.postMessage({type:'finish',id:turn.id});}
   cancel(turn){

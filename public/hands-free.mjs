@@ -4,6 +4,7 @@ import {asksAboutName,nameFollowupQuestion,startsNameQuestion} from './name-foll
 import {soundNameReply} from './sound-names.mjs';
 import {englishWords} from './local-english.mjs';
 import {readVoiceReply} from './chat-stream.mjs';
+import {prepareQuietVoice} from './quiet-voice-buffer.mjs';
 import {allowsLiteralHesitation,isOnlyHesitation} from './spoken-hesitation.mjs';
 import {newVoiceTurnId,serverVoiceTurnId} from './speech-cache.mjs';
 import {appFetch} from './app-network.mjs';
@@ -103,11 +104,10 @@ export class HandsFreeConversation {
   r.onspeechstart=event=>{if(valid()){overlapsTail=!!event?.fromPlaybackTail;this.clearTimer(this.timer);this.setState('hearing');}};
   if(this.canPrepareFirstSpeech()){
    if(this.language==='en'){
-    let triedLocal=false;
     r.onlocalcandidate=text=>{
-     if(triedLocal||!valid()||this.draft||draftStarts>=2||speakerEcho(text))return false;
+     if(!valid()||this.draft||draftStarts>=2||speakerEcho(text))return false;
      if(!this.prepareDraft(text,null,recognitionContext))return false;
-     triedLocal=true;draftStarts++;this.draft.local=true;return true;
+     draftStarts++;this.draft.local=true;return true;
     };
    }
    r.getReplyContext=()=>{
@@ -167,11 +167,13 @@ export class HandsFreeConversation {
   const extra=this.getContext(needsCamera(text)),messages=conversationMessages(this.histories[this.soul],text);
   return {url:extra.image?'/api/chat/scene':'/api/chat',body:{voice:true,soul:this.soul,language,messages,context:extra.context,image:extra.image}};
  }
- beginRequest(request,text,controller,ticket){
+ beginRequest(request,text,controller,ticket,prepareInMemory=false){
   const voiceTurnId=ticket||newVoiceTurnId();
   const id=request.url==='/api/chat'&&!needsCamera(text)&&this.canPrepareFirstSpeech()?serverVoiceTurnId(voiceTurnId):undefined;
   const response=this.fetchImpl(request.url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/x-ndjson'},signal:controller.signal,body:JSON.stringify({...request.body,voiceTurnId:serverVoiceTurnId(voiceTurnId),firstSpeechId:id,inlineFirstSpeech:id?true:undefined,recognitionDraft:ticket})});
-  return {id,voiceTurnId,response};
+  const quiet=prepareInMemory&&id?prepareQuietVoice(response,{soul:request.body.soul,
+    allowLiteralHesitation:allowsLiteralHesitation(text,request.body.messages.at(-2)?.content),joinReactions:true,signal:controller.signal}):null;
+  return {id,voiceTurnId,response,quiet};
  }
  discardDraft(){
   if(!this.draft)return;
@@ -196,7 +198,7 @@ export class HandsFreeConversation {
   try{
    request=this.requestFor(question,language);
    if(request.body.image)return;
-   flight=this.beginRequest(request,question,controller);
+   flight=this.beginRequest(request,question,controller,undefined,true);
   }catch{controller.abort();return;}
   const pending={...flight,controller,language,request,previous:this.histories[this.soul].at(-1)};
   this.nameReason=pending;
@@ -223,7 +225,7 @@ export class HandsFreeConversation {
     messages:[...recognitionContext.history,{role:'user',content:text}]}}:this.requestFor(text,language);
    if(request.body.image||(shortFollowup&&!this.histories[this.soul].length&&!request.body.context?.playedInvitation?.line))return;
    const controller=new AbortController();
-   const flight=this.beginRequest(request,text,controller,ticket);
+   const flight=this.beginRequest(request,text,controller,ticket,true);
    flight.response.catch(()=>{});
    this.draft={...flight,request,controller,text,language,ticket,timer:this.setTimer(()=>this.discardDraft(),3000)};
    return true;
@@ -308,7 +310,12 @@ export class HandsFreeConversation {
     if(speaking)prepareNext();else drain();
    };
    const allowLiteralHesitation=allowsLiteralHesitation(text,this.histories[this.soul].at(-1)?.content);
-   const data=streamed?await readVoiceReply(response,{soul:this.soul,allowLiteralHesitation,joinReactions:Boolean(serverVoiceTurnId(flight.voiceTurnId)),onFirstSpeech:voice=>{firstVoice=voice;},onText:value=>{if(valid()&&value){receivedReply=true;this.onReply(value,playback);}},onSentence:enqueue}):await response.json();if(!valid())return;
+   const callbacks={onFirstSpeech:voice=>{firstVoice=voice;},onText:value=>{if(valid()&&value){receivedReply=true;this.onReply(value,playback);}},onSentence:enqueue};
+   let data;
+   if(!streamed)data=await response.json();
+   else if(flight.quiet)data=await flight.quiet.claim(callbacks);
+   else data=await readVoiceReply(response,{soul:this.soul,allowLiteralHesitation,joinReactions:Boolean(serverVoiceTurnId(flight.voiceTurnId)),...callbacks});
+   if(!valid())return;
    if(!response.ok)throw conversationServiceError(data,response.headers,'failed');if(data.soul!==this.soul||typeof data.reply!=='string'||!data.reply.trim())throw new Error('failed');
    if(isOnlyHesitation(data.reply)&&!allowLiteralHesitation)throw Error('invalid_response');
    this.rememberTurn(text,data.reply,playback);

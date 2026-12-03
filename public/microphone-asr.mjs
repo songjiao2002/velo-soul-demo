@@ -328,32 +328,30 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     startLocal(part){
       if(this.inputLanguage!=='en'||!this.onlocalcandidate||!part.startsTurn)return;
-      const local=input.localEnglish;
-      part.local=local?.begin((text,final)=>{
-        if(!this.active||part.done||part.discarded||part!==this.part||this.earlyPart)return;
-        part.localText=text;part.localFinal=final;
-        this.considerLocal(part);
-        if(final)this.useLocalAgreement(part);
+      const local=input.localEnglish,draft={text:'',prepared:'',invalidated:''};
+      draft.handle=local?.begin(text=>{
+        if(!this.active||this.inputLanguage!=='en'||this.localTurn!==draft||typeof text!=='string')return;
+        draft.text=text;
+        this.considerLocal();
       });
-      local?.write(part.local,this.chunks,this.rate);
+      if(!draft.handle)return;
+      this.localTurn=draft;
+      if(local.write(draft.handle,this.chunks,this.rate)===false)this.discardLocal();
     }
-    considerLocal(part){
-      const text=part?.localText;
-      if(!text||part.localPrepared||this.earlyPart||this.parts.length!==1||this.clearVoiceMs<180||
+    discardLocal(){
+      if(this.localTurn)input.localEnglish?.cancel(this.localTurn.handle);
+      this.localTurn=null;
+    }
+    considerLocal(){
+      const draft=this.localTurn,text=draft?.text;
+      if(!text||draft.prepared||this.clearVoiceMs<180||
          (!this.finalizing&&this.backgroundPause<140)||text.length>512||text.split(/\s+/u).length<4)return;
-      const prior=englishWords(part.lastLive||''),candidate=englishWords(text);
+      const candidate=englishWords(text);
+      if(draft.invalidated&&(candidate===draft.invalidated||draft.invalidated.startsWith(candidate+' ')))return;
+      const cloud=this.parts.reduce((joined,p)=>joinSegments(joined,p.text||p.lastLive||'',p.overlap),this.confirmedText);
+      const prior=englishWords(cloud);
       if(prior&&prior!==candidate&&!candidate.startsWith(prior+' '))return;
-      part.localPrepared=Boolean(this.onlocalcandidate?.(text));
-    }
-    useLocalAgreement(part){
-      if(!this.active||!this.finalizing||!part.sealed||part.done||part.discarded||!part.startsTurn||
-         this.parts.length!==1||this.confirmedText||!part.localFinal||!part.lastLive||
-         !sameEnglishQuestion(part.localText,part.lastLive))return;
-      const remaining=300-(now()-part.liveSince);
-      clearTimer(part.localTimer);
-      if(remaining>0){part.localTimer=setTimer(()=>this.useLocalAgreement(part),remaining);return;}
-      part.stream?.close();part.controller?.abort();
-      this.completePart(part,part.lastLive);
+      if(this.onlocalcandidate?.(text))draft.prepared=text;
     }
     openStream(){
       const part=this.part;
@@ -378,7 +376,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
               // its final. Replace the waiting draft without reopening the mic.
               if(part.preparedText&&((part===this.earlyPart&&!this.part.hasFreshSpeech)||
                  (this.finalizing&&part===this.part)))this.preparePreview(part,text);
-              this.useLocalAgreement(part);this.useFileResult(part);return;
+              this.useFileResult(part);return;
             }
             if(part!==this.part)return;
             const earlier=part.preview.trim().toLowerCase();
@@ -528,7 +526,10 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         return;
       }
       this.chunks.push(audio); this.total += ms;
-      if(this.part.local)input.localEnglish?.write(this.part.local,[audio],rate);
+      if(this.localTurn&&(this.inputLanguage!=='en'||input.localEnglish?.write(this.localTurn.handle,[audio],rate)===false)){
+        if(this.localTurn.prepared)this.onturncontinued?.();
+        this.discardLocal();
+      }
       // During a provisional endpoint, the first syllable of a continuation
       // must pass the new-speech gate, including its motor-noise rejection.
       let freshOnset=continuing;
@@ -546,9 +547,11 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const speechProgress=watchOnset?freshOnset:continuing;
       if(speechProgress&&this.quiet>=80){
         this.previewEndPause=0;
-        if(!watchOnset&&(this.earlyPart||this.part.preparedText||this.part.localPrepared)){
-          this.onturncontinued?.();this.part.localPrepared=false;
+        const hadDraft=this.earlyPart||this.part.preparedText||this.localTurn?.prepared;
+        if(this.localTurn){
+          this.localTurn.invalidated=englishWords(this.localTurn.text);this.localTurn.prepared='';
         }
+        if(!watchOnset&&hadDraft)this.onturncontinued?.();
       }
       this.quiet = speechProgress ? 0 : this.quiet + ms;
       if(speechProgress){
@@ -562,7 +565,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const nearBackground=audioOnly ? rms<=.0008&&midRms<=.00035
         : rms<=Math.max(.0015,this.noise*1.4)&&midRms<=Math.max(.00045,this.midNoise*1.4);
       this.backgroundPause=!speechProgress&&nearBackground?this.backgroundPause+ms:0;
-      this.considerLocal(this.part);
+      this.considerLocal();
       // Stale words, a soft trailing syllable, or elevated street noise cannot shorten the pause.
       const preparing=this.considerPreview();
       const clearEnding=this.previewEndPause>0&&this.voiced-this.previewVoiced<=160&&this.backgroundPause>=this.endOfTurnPause();
@@ -600,7 +603,13 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
         }
       }
       const previous=this.part;
-      input.localEnglish?.cancel(previous.local);
+      // A speculative provider commit can finish while the rider is still
+      // talking. Keep the decoder for the whole utterance; never replay carry
+      // samples into it. A long forced cut still releases the bounded decoder.
+      if(!keepEndPause&&this.localTurn){
+        if(this.localTurn.prepared)this.onturncontinued?.();
+        this.discardLocal();
+      }
       this.chunks=carry;this.total=samples/this.rate*1000;
       if(!keepEndPause)this.previewEndPause=0;
       this.beginPart(samples>0,false);
@@ -619,8 +628,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     completePart(part,text){
       if(!this.active||part.discarded||part.done)return;
-      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);clearTimer(part.localTimer);
-      input.localEnglish?.cancel(part.local);
+      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
       part.chunks=[];part.done=true;part.text=text.trim();
       if(part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
       while(this.parts[0]?.done){
@@ -659,7 +667,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       this.ontranscribing?.(freshPreview?{text:this.part.preview}:undefined);
       clearTimer(this.captureTimer);this.captureTimer=null;
       const pending=this.parts.filter(part=>part.hasFreshSpeech);
-      if(this.part?.local){this.considerLocal(this.part);input.localEnglish?.finish(this.part.local);}
+      if(this.localTurn){this.considerLocal();input.localEnglish?.finish(this.localTurn.handle);}
       const sealed=this.sealPart(this.part);
       // An early segment cut is not the end of the rider's turn. Hedge only
       // a single complete utterance after the mic has actually detached.
@@ -674,6 +682,14 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     language(){return this.inputLanguage||({'ko-KR':'ko','en-US':'en','zh-CN':'zh'}[this.lang])||'auto';}
     deliver(text){
       if(!this.speech||this.voiced<120||!text.trim()){this.fail('no-speech');return;}
+      // Only the independent full cloud transcript reaches this method. A
+      // locally prepared answer for different words must be thrown away.
+      const prepared=this.localTurn?.prepared;
+      if(prepared){
+        const matches=text.trim().endsWith('?')?sameEnglishQuestion(prepared,text):
+          !prepared.trim().endsWith('?')&&englishWords(prepared)===englishWords(text);
+        if(!matches)this.onturncontinued?.();
+      }
       this.onresult?.({results:[{0:{transcript:text},isFinal:true}]});
       if(this.active){this.abort();this.onend?.();}
     }
@@ -714,9 +730,9 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       else this.completePart(part,text);
     }
     discardParts(){
+      this.discardLocal();
       for(const part of this.parts){
-        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);clearTimer(part.localTimer);
-        input.localEnglish?.cancel(part.local);
+        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
         part.discarded=true;part.stream?.close();part.controller?.abort();clearTimer(part.timer);part.chunks=[];
       }
       this.parts=[];this.part=null;this.earlyPart=null;this.confirmedText='';
