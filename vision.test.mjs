@@ -3,13 +3,21 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {SceneGate,frameSignature} from './public/vision-core.mjs';
 import {SoulVisionObserver,captureVisionFrame} from './public/soul-vision.mjs';
-import {validateChat,validateVision,createChatService,createChatHandler} from './chat-service.mjs';
+import {chatConfig,validateChat,validateVision,createChatService,createChatHandler} from './chat-service.mjs';
 import {reviewSpokenObservation} from './ride-observations.mjs';
 const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
 const body={soul:'lumi',language:'zh',image};
 const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,visibleDetail:'purple car',reply:'That purple car looks like a little grape on wheels!'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
 const upstream=v=>json({choices:[{message:{content:JSON.stringify(v)},finish_reason:'stop'}]});
+test('retiring VL model IDs select the supported multimodal model and explicit deployments keep their ID',()=>{
+ for(const configured of [undefined,'  ','qwen3-vl-plus','qwen3-vl-plus-us','qwen3-vl-plus-2025-09-23','qwen3-vl-plus-2025-12-19','qwen3-vl-plus-2025-12-19-us']){
+  assert.equal(chatConfig({QWEN_VISION_MODEL:configured}).visionModel,'qwen3.8-flash');
+ }
+ for(const configured of ['qwen3.7-plus','qwen3.8-flash','my-custom-deployment']){
+  assert.equal(chatConfig({QWEN_VISION_MODEL:configured}).visionModel,configured);
+ }
+});
 test('visual follow-ups use fresh evidence or the actual camera status, including older clients without a status',async()=>{
  const cases={en:['What can you see?','What about now?','a blue cup'],ko:['지금 뭐가 보여?','이번에는?','파란 컵'],zh:['你看到什么？','现在呢？','蓝色的杯子']};
  const obsolete=/share one|share (?:a|the) (?:photo|image)|发张照片|사진을 보내/u;
@@ -105,7 +113,7 @@ test('a missing frame reports only the current device reason for visual question
 });
 test('vision uses Qwen VL with supplied frame and validated structured output',async()=>{
  let sent;const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async(_,options)=>{sent=JSON.parse(options.body);return upstream(observed);}});
- const result=await service.reply({...body,language:'en'},{vision:true});assert.equal(result.reply,observed.reply);assert.equal(result.scene,'purple_vehicle');assert.equal(sent.model,'qwen3-vl-plus');assert.equal(sent.response_format.type,'json_object');assert.equal(sent.messages[1].content[0].image_url.url,image);assert.match(sent.messages[0].content,/You are Mori/);assert.match(sent.messages[0].content,/English/);assert.doesNotMatch(JSON.stringify(result),/base64|test-only|visibleDetail/);
+ const result=await service.reply({...body,language:'en'},{vision:true});assert.equal(result.reply,observed.reply);assert.equal(result.scene,'purple_vehicle');assert.equal(sent.model,'qwen3.8-flash');assert.equal(sent.response_format.type,'json_object');assert.equal(sent.messages[1].content[0].image_url.url,image);assert.match(sent.messages[0].content,/You are Mori/);assert.match(sent.messages[0].content,/English/);assert.doesNotMatch(JSON.stringify(result),/base64|test-only|visibleDetail/);
 });
 test('unclear or low-confidence observations stay quiet and malformed output is rejected',async()=>{
  for(const result of [{...observed,confidence:.3},{...observed,scene:'unclear'},{...observed,shouldSpeak:false}]){

@@ -13,7 +13,7 @@ switching, continuous voice, GPS and journal use the same companions. Printed
 QR IDs and PNG/SVG bytes are unchanged. See [character implementation](docs/CHARACTERS.md)
 and [design reference](docs/CHARACTER_DESIGN_REFERENCE.md).
 
-Run `npm ci` to install the server-side WebSocket dependency. The browser streams PCM16 to `/api/transcribe/live` on the same origin. Railway uses Qwen Audio 3.1 ASR Flash Message with intermediate results for English and Flash Streaming for Korean, Chinese and automatic language detection. Both send revisions as the rider speaks. Set `QWEN_ASR_REALTIME_MODEL` to choose one model for every language, or `QWEN_ASR_REALTIME_MODEL_EN` to override English. The previous model `qwen3-asr-flash-realtime` remains available. The key stays on the server. The proxy enforces origin, language, payload, duration, backpressure and shared demo quota limits. `QWEN_REALTIME_ASR=off` disables streaming. `QWEN_ASR_MODEL` configures the HTTP fallback.
+Run `npm ci` to install the server-side WebSocket dependency. The browser streams PCM16 to `/api/transcribe/live` on the same origin. The Qwen recognizer uses Audio 3.1 ASR Flash Message for English and Flash Streaming for Korean, Chinese and automatic language detection. When ElevenLabs is enabled, explicitly selected English, Korean and Chinese use Scribe for live transcription. Both send revisions as the rider speaks. Set `QWEN_ASR_REALTIME_MODEL` to choose one model for every language, or `QWEN_ASR_REALTIME_MODEL_EN` to override English. The key stays on the server. The proxy enforces origin, language, payload, duration, backpressure and shared demo quota limits. `QWEN_REALTIME_ASR=off` disables streaming. `QWEN_ASR_MODEL` configures the HTTP fallback.
 
 When the rider activates the microphone, the app can prepare a short-lived WebSocket to the VELO SOUL server. For Qwen duplex recognition, the server can establish one shared idle transport while the microphone listens. The device sends its buffered onset and starts a recognition task only after it detects speech. Each utterance has its own task ID. An unused transport expires after 35 seconds and a completed one can be reused for 15 seconds. See the [Qwen connection reuse guide](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/speech-recognition-best-practices).
 
@@ -38,7 +38,7 @@ The sections below retain historical implementation notes. Earlier character nam
 
 「开启实时陪伴」一次进入全屏相机并请求定位、相机及麦克风权限。底部中央圆形快门拍摄；连续语音说完自动发送、自动朗读并继续聆听。回答期间普通转写暂停，保留「等一下 / stop / 잠깐」关键词打断监听。GPS 与相机开启后可一同用于回复；中文仍用英语回答。手动聊天可选择是否附带传感器信息及自动朗读。
 
-连续对话是网页前台的轮流语音与关键词打断，并非流式双工音频通话。连续语音直接采集麦克风，经本站 `/api/transcribe` 使用 Qwen `qwen3-asr-flash` 识别，不再依赖浏览器 SpeechRecognition 服务；锁屏、后台和嘈杂环境仍需手机验证。
+连续对话是网页前台的轮流语音与关键词打断，并非流式双工音频通话。连续语音直接采集麦克风，经本站 `/api/transcribe` 使用 Qwen `qwen-audio-3.1-asr-flash` 识别，不再依赖浏览器 SpeechRecognition 服务；锁屏、后台和嘈杂环境仍需手机验证。
 
 ## 运行与部署
 
@@ -92,11 +92,11 @@ ASR、视觉、聊天共享同一请求限额。服务端只接受有大小上�
 
 ## 连续对话与云端朗读（2026-10-17 / voice7）
 
-动态回复改为 `qwen3-tts-flash` 生成真实 WAV，经本站 `/api/speech` 返回并由已解锁的 Web Audio 播放。第一次点击开始交流时解锁播放通道；以后每轮自动播报和恢复聆听，不依赖设备安装的 speechSynthesis 音色。固定欢迎台词仍使用原先的音频文件。
+动态回复改为 `qwen-audio-3.1-tts-flash` 生成真实 WAV，经本站 `/api/speech` 返回并由已解锁的 Web Audio 播放。第一次点击开始交流时解锁播放通道；以后每轮自动播报和恢复聆听，不依赖设备安装的 speechSynthesis 音色。固定欢迎台词仍使用原先的音频文件。
 
 相机和聊天窗口都使用同一套 HandsFreeConversation 循环：自动识别、自动发送、合成语音、播放结束后自动恢复。聊天窗口不再要求逐句点击麦克风和发送。临时识别连接失败最多自动重连三次；播放失败保留会话并显示一次性的声音恢复按钮，权限拒绝或限额达到仍会明确停止。两种模式支持时请求屏幕常亮；网页仍须保持前台。
 
-Lumi / Mori / Bori 分别使用 Cherry / Serena / Chelsie 音色。中文输入继续用英语回复；韩语用韩语合成。长回复按句拆成每段不超过 540 字符的请求，服务端上限 600 字符。连续语音提示模型简短回答。识别、聊天、视觉、合成共用同一服务请求预算，语音合成也会使用账号额度。
+Mori、Lulu 和 Popo 的动态台词按角色和语言选择音色，Lulu 沿用已配置的克隆音色。长回复按句拆成每段不超过 540 字符的请求，服务端上限 600 字符。连续语音提示模型简短回答。识别、聊天、视觉、合成共用同一服务请求预算，语音合成也会使用账号额度。
 
 新界面保留三个角色色调，把主操作收拢为「开始／暂停交流」、字幕、音量与圆形快门；相机设置和文字输入默认折叠。没有“说一句点一次”的默认流程。
 
@@ -134,7 +134,7 @@ Lumi 留意天气中的小发现；Mori 关心舒适节奏；Bori 联系安全�
 
 Starting voice conversation plays a packaged introduction in the selected Korean/English voice immediately after microphone readiness. It does not wait for GPS or a chat model. Weather is prepared while the introduction plays, then spoken when listening is idle. Missing GPS does not block conversation. Pause/resume and switching camera/chat do not repeat an introduction already heard in this page session. Chinese input continues to receive English output.
 
-Voice replies use QWEN_VOICE_MODEL (default qwen-flash, thinking disabled), separate from text QWEN_MODEL and camera QWEN_VISION_MODEL. Microphone PCM streams to the server during speech and interim transcription appears incrementally. Speech endpointing is 450 ms of silence; the confirmed transcript triggers a short reply and streaming PCM playback. Conversation uses turn-taking with keyword interruption. Dynamic replies still depend on network and service latency.
+Voice replies use QWEN_VOICE_MODEL (default qwen3.8-flash, thinking disabled), separate from text QWEN_MODEL and camera QWEN_VISION_MODEL. Microphone PCM streams to the server during speech and interim transcription appears incrementally. Speech endpointing is 450 ms of silence; the confirmed transcript triggers a short reply and streaming PCM playback. Conversation uses turn-taking with keyword interruption. Dynamic replies still depend on network and service latency.
 
 Camera and chat characters use a floating body, attached arms and programmable eyes/mouth. Greeting gestures, blinks, listening gaze, thinking face and speaking mouth follow actual session/playback state. Reduced-motion settings disable the animation. Assets are generated with built-in imagegen; prompts and saved paths are in ASSET_GENERATION.json. Runtime SVG/CSS articulates the unchanged PNG atlases.
 

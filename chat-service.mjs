@@ -18,7 +18,7 @@ import {VISION_SCENES} from './public/vision-core.mjs';
 import {answerLightingQuestion,asksToIdentifyLighting,cameraAppearance,infersSceneLighting} from './camera-light-evidence.mjs';
 import {readFile} from 'node:fs/promises';
 import {once} from 'node:events';
-import {createSpeechWave,relaySpeech,trimSpeechWave} from './speech-stream.mjs';
+import {createSpeechWave,relaySpeech,trimSpeechWave,speechWavePCM} from './speech-stream.mjs';
 import {describeWeather} from './weather-service.mjs';
 import {describeNearby} from './nearby-service.mjs';
 import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea,anotherVerifiedStop} from './grounded-place.mjs';
@@ -59,10 +59,26 @@ export function qwenFailure(failure={},status=0,retryHeader=null,now=Date.now())
   return new ChatError('provider_unavailable',502);
 }
 
+// Model Studio will retire these aliases on 2027-03-01, including existing
+// Railway variables that still name an older model explicitly.
+const retiredTextModels=new Map([
+  ...['qwen-plus','qwen-plus-latest','qwen-plus-2025-01-25','qwen-plus-2025-04-28','qwen-plus-2025-07-14','qwen-plus-2025-12-01'].map(id=>[id,'qwen3.7-plus']),
+  ['qwen-flash','qwen3.8-flash'],['qwen-flash-2025-07-28','qwen3.8-flash']
+]);
+function textModel(configured,fallback){
+  const id=configured?.trim()||fallback;
+  return retiredTextModels.get(id)??id;
+}
+const audioAsrModel='qwen-audio-3.1-asr-flash',audioTtsModel='qwen-audio-3.1-tts-flash';
+function migratedAudioModel(value,old,current){
+  const id=value?.trim();
+  return !id||id===old||id===old+'-latest'||(id.startsWith(old+'-')&&/^\d{4}-\d{2}-\d{2}$/.test(id.slice(old.length+1)))?current:id;
+}
 export function chatConfig(env=process.env){
   const apiKey=(env.DASHSCOPE_API_KEY||env.QWEN_API_KEY||'').trim();
   const baseURL=(env.QWEN_BASE_URL||'https://dashscope-intl.aliyuncs.com/compatible-mode/v1').replace(/\/+$/,'');
-  const model=env.QWEN_MODEL||'qwen-plus';
+  const model=textModel(env.QWEN_MODEL,'qwen3.7-plus');
+  const voiceModel=textModel(env.QWEN_VOICE_MODEL,'qwen3.8-flash');
   let valid=false;
   try {
     const u=new URL(baseURL);
@@ -70,10 +86,16 @@ export function chatConfig(env=process.env){
     const workspace=/^[a-z0-9-]+\.(ap-southeast-1|cn-beijing|cn-hongkong|us-east-1|ap-northeast-1)\.maas\.aliyuncs\.com$/.test(u.hostname);
     valid=u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.pathname==='/compatible-mode/v1'&&(legacy.includes(u.hostname)||workspace);
   }catch{}
-  const realtimeAsrModel=env.QWEN_ASR_REALTIME_MODEL||'qwen-audio-3.1-asr-flash-streaming';
-  const realtimeAsrModelEn=env.QWEN_ASR_REALTIME_MODEL_EN||env.QWEN_ASR_REALTIME_MODEL||'qwen-audio-3.1-asr-flash-message';
+  const realtimeAsrModel=migratedAudioModel(env.QWEN_ASR_REALTIME_MODEL,'qwen3-asr-flash-realtime','qwen-audio-3.1-asr-flash-streaming');
+  const realtimeAsrModelEn=migratedAudioModel(env.QWEN_ASR_REALTIME_MODEL_EN||env.QWEN_ASR_REALTIME_MODEL,'qwen3-asr-flash-realtime','qwen-audio-3.1-asr-flash-message');
   const scribeApiKey=env.VELO_ASR_PROVIDER==='elevenlabs'?env.ELEVENLABS_API_KEY?.trim():'';
-  return {apiKey,baseURL,model,voiceModel:env.QWEN_VOICE_MODEL||'qwen-flash',ttsModel:env.QWEN_TTS_MODEL||'qwen3-tts-flash',asrModel:env.QWEN_ASR_MODEL||'qwen3-asr-flash',realtimeAsrModel,realtimeAsrModelEn,scribeApiKey,visionModel:env.QWEN_VISION_MODEL||'qwen3-vl-plus',configured:Boolean(apiKey)&&valid,valid};
+  const configuredVision=env.QWEN_VISION_MODEL?.trim()||'qwen3.8-flash';
+  const retiredVision=['qwen3-vl-plus','qwen3-vl-plus-us','qwen3-vl-plus-2025-09-23',
+    'qwen3-vl-plus-2025-12-19','qwen3-vl-plus-2025-12-19-us'];
+  const visionModel=retiredVision.includes(configuredVision)?'qwen3.8-flash':configuredVision;
+  const asrModel=migratedAudioModel(env.QWEN_ASR_MODEL,'qwen3-asr-flash',audioAsrModel);
+  const ttsModel=migratedAudioModel(env.QWEN_TTS_MODEL,'qwen3-tts-flash',audioTtsModel);
+  return {apiKey,baseURL,model,voiceModel,ttsModel,asrModel,realtimeAsrModel,realtimeAsrModelEn,scribeApiKey,visionModel,configured:Boolean(apiKey)&&valid,valid};
 }
 
 export function validateChat(body,now=Date.now()){
@@ -478,7 +500,16 @@ function speechRequest(payload,config,tone){
       const pronunciation=Object.entries(words).filter(([word])=>payload.text.includes(word)).map(([word,pinyin])=>({[word]:pinyin}));
       if(pronunciation.length)input.hot_fix={pronunciation};
     }
-    return {model:'qwen-audio-3.1-tts-flash',input};
+    return {model:audioTtsModel,input};
+  }
+  if(config.ttsModel===audioTtsModel){
+    const curious=payload.soul==='lumi';
+    const instruction=curious?'Speak with bright, friendly curiosity. Give questions a little lift.':
+      'Sound warm and playful, with an unhurried rhythm and a small smile.';
+    const accent=payload.language==='English'?(curious?' Use a relaxed American West Coast accent.':' Use a light American accent.'):'';
+    return {model:config.ttsModel,input:{text:spokenPunctuation(payload.text,tone,payload.language,payload.soul),
+      voice:curious?'longanhuan_v3.1':'longanfengyue_v3.1',format:'wav',sample_rate:24000,instruction:instruction+accent,
+      ...(payload.language==='Korean'?{language_hints:['ko']}:{})}};
   }
   return {model:config.ttsModel,input:{text:spokenPunctuation(payload.text,tone,payload.language,payload.soul),voice:{lumi:'Cherry',bori:'Chelsie'}[payload.soul],language_type:payload.language}};
 }
@@ -584,7 +615,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
     let released=false;
     return ()=>{if(!released){released=true;pool.active--;}};
   }
-  async function complete(requestBody,config,signal,{speech=false,stream=false,background=false,readResult=async data=>data,readResponse}={}){
+  async function complete(requestBody,config,signal,{speech=false,asr=false,stream=false,background=false,readResult=async data=>data,readResponse}={}){
       if(signal?.aborted)throw new ChatError('cancelled',499);
       const release=reserve({background});
       const controller=new AbortController();
@@ -592,9 +623,9 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
       const timer=setTimeout(abort,timeoutMs);
       try {
-        const speechPath=requestBody.model==='qwen-audio-3.1-tts-flash'?'/api/v1/services/audio/tts/SpeechSynthesizer':'/api/v1/services/aigc/multimodal-generation/generation';
-        const response=await fetchImpl(speech?config.baseURL.replace('/compatible-mode/v1',speechPath):config.baseURL+'/chat/completions',{
-          method:'POST',headers:{'Authorization':'Bearer '+config.apiKey,'Content-Type':'application/json',...(stream?{'X-DashScope-SSE':'enable'}:{})},signal:controller.signal,redirect:'error',
+        const nativePath=speech&&requestBody.model===audioTtsModel?'/api/v1/services/audio/tts/SpeechSynthesizer':'/api/v1/services/aigc/multimodal-generation/generation';
+        const response=await fetchImpl(speech||asr?config.baseURL.replace('/compatible-mode/v1',nativePath):config.baseURL+'/chat/completions',{
+          method:'POST',headers:{'Authorization':'Bearer '+config.apiKey,'Content-Type':'application/json',...(stream?{'X-DashScope-SSE':'enable'}:asr?{'X-DashScope-SSE':'disable'}:{})},signal:controller.signal,redirect:'error',
           body:JSON.stringify(requestBody),...(transport&&config.baseURL===endpoint.baseURL?{dispatcher:transport.dispatcher}:{})
         });
         if(!response.ok){
@@ -608,6 +639,17 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         if(controller.signal.aborted)throw new ChatError(signal?.aborted?'cancelled':'timeout',signal?.aborted?499:504);
         throw new ChatError('provider_unavailable',502);
       }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);release();}
+  }
+  async function downloadSpeechWave(value,signal){
+    const url=speechAudioURL(value);
+    // Never forward the provider credentials to object storage.
+    const response=await fetchImpl(url,{signal,redirect:'error'});
+    if(!response.ok||!response.body||Number(response.headers.get('content-length'))>4000000)throw new ChatError('invalid_response',502);
+    const chunks=[];let length=0;
+    for await(const chunk of response.body){length+=chunk.length;if(length>4000000)throw new ChatError('invalid_response',502);chunks.push(chunk);}
+    const audio=Buffer.concat(chunks);
+    if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')throw new ChatError('invalid_response',502);
+    return audio;
   }
   async function writeReason(plan,persona,config,signal,editPreceding=false){
     const data=await complete(structuredReasonRequest(plan,config.model,persona,editPreceding),config,signal);
@@ -657,7 +699,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
     status(){
       const c=chatConfig(env),live=env.QWEN_REALTIME_ASR!=='off';
       const scribe=c.scribeApiKey?'scribe_v3_live':null;
-      return {configured:c.configured,provider:'Qwen',model:c.model,visionModel:c.visionModel,asrModel:c.asrModel,
+      return {configured:c.configured,provider:'Qwen',model:c.model,voiceModel:c.voiceModel,visionModel:c.visionModel,asrModel:c.asrModel,
         realtimeAsrModel:live?c.realtimeAsrModel:null,realtimeAsrModelEn:live?(scribe||c.realtimeAsrModelEn):null,
         realtimeAsrModelKo:live?(scribe||c.realtimeAsrModel):null,realtimeAsrModelZh:live?(scribe||c.realtimeAsrModel):null,ttsModel:c.ttsModel,skills:SOUL_IDS,
         conversationLimits:{dailyRequests:conversationBudget.maxDaily,requestsPerMinute:conversationBudget.maxMinute,maxConcurrentRequests:cloud.maxActive}};
@@ -668,7 +710,13 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       if(recording)return deliverAudio(recording.subarray(44),signal,emit);
       const request=speechRequest(payload,config,tone),key=commonSpeechKey(input,request,config,firstReply?'pcm-first':'pcm',tone);
       if(key&&await replayClip(key,signal,emit))return;
-      return complete(request,config,signal,{speech:true,stream:true,readResponse:async(response,requestSignal)=>{
+      const streamed=await complete(request,config,signal,{speech:true,stream:true,readResponse:async(response,requestSignal)=>{
+        if(response.headers.get('content-type')?.includes('application/json')){
+          const json=await response.json();
+          if(json.code||json.error)throw qwenFailure(json);
+          const url=json.output?.audio?.url;
+          return url?{empty:true,wave:await downloadSpeechWave(url,requestSignal)}:{empty:true};
+        }
         let recording=key?Buffer.allocUnsafe(maxClipBytes):null,size=0;
         const capture=async frame=>{
           requestSignal.throwIfAborted();
@@ -678,10 +726,20 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(size+bytes.length>maxClipBytes){recording=null;return;}
           bytes.copy(recording,size);size+=bytes.length;
         };
-        await relaySpeech(response,key?capture:emit,{trimPadding:true,firstReply,tone,soul:payload.soul,providerError:qwenFailure});
+        const result=await relaySpeech(response,key?capture:emit,{trimPadding:true,firstReply,tone,soul:payload.soul,allowEmpty:true,providerError:qwenFailure});
+        if(result?.empty)return result.fileURL?{empty:true,wave:await downloadSpeechWave(result.fileURL,requestSignal)}:result;
         requestSignal.throwIfAborted();
         if(recording&&size%2===0)rememberClip(key,recording.subarray(0,size));
       }});
+      if(streamed?.empty){
+        // Only an empty stream may start a new synthesis. A partial utterance
+        // cannot be replayed without making the rider hear its beginning twice.
+        const wave=streamed.wave||await complete(request,config,signal,{speech:true,readResult:(data,s)=>downloadSpeechWave(data?.output?.audio?.url,s)});
+        const pcm=speechWavePCM(trimSpeechWave(wave,{tone,soul:payload.soul}));
+        if(!pcm)throw new ChatError('invalid_response',502);
+        await deliverAudio(pcm,signal,emit);
+        if(key&&pcm.length<=maxClipBytes)rememberClip(key,pcm);
+      }
     },
     async speech(input,{signal}={}){
       const payload=validateSpeech(input),config=chatConfig(env);if(!config.configured)throw new ChatError('not_configured',503);
@@ -692,13 +750,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const cached=key&&await replayClip(key,signal);
       if(cached)return cached;
       return complete(request,config,signal,{speech:true,readResult:async(data,requestSignal)=>{
-        const url=speechAudioURL(data?.output?.audio?.url);
-        // Fetch only the provider's audio object; authorization is never forwarded to OSS.
-        const response=await fetchImpl(url,{signal:requestSignal,redirect:'error'});
-        if(!response.ok||Number(response.headers.get('content-length'))>4000000)throw new ChatError('invalid_response',502);
-        const chunks=[];let length=0;for await(const chunk of response.body){length+=chunk.length;if(length>4000000)throw new ChatError('invalid_response',502);chunks.push(chunk);}
-        const audio=Buffer.concat(chunks);
-        if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')throw new ChatError('invalid_response',502);
+        const audio=await downloadSpeechWave(data?.output?.audio?.url,requestSignal);
         const output=trimSpeechWave(audio,{tone,soul:payload.soul});
         requestSignal.throwIfAborted();
         // Cache only complete, standard-header PCM WAVs. Other valid provider
@@ -715,8 +767,13 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       if(input.language!==undefined&&!['en','ko','zh','auto'].includes(input.language))throw new ChatError('invalid_request');
       if(!config.configured)throw new ChatError('not_configured',503);
       transport?.warm();
-      const data=await complete({model:config.asrModel,messages:[{role:'user',content:[{type:'input_audio',input_audio:{data:audio}}]}],stream:false,asr_options:{enable_itn:false,...(input.language&&input.language!=='auto'?{language:input.language}:{})}},config,signal);
-      const text=data?.choices?.[0]?.message?.content;
+      const messages=[{role:'user',content:[{type:'input_audio',input_audio:{data:audio}}]}];
+      const language=input.language&&input.language!=='auto'?input.language:null;
+      const asr=config.asrModel===audioAsrModel;
+      const request=asr?{model:config.asrModel,input:{messages},parameters:{format:'wav',sample_rate:'16000',...(language?{language_hints:[language]}:{})}}:
+        {model:config.asrModel,messages,stream:false,asr_options:{enable_itn:false,...(language?{language}:{})}};
+      const data=await complete(request,config,signal,{asr});
+      const text=asr?data?.output?.text:data?.choices?.[0]?.message?.content;
       if(typeof text!=='string')throw new ChatError('invalid_response',502);
       return {text:text.trim(),provider:'Qwen',model:config.asrModel};
     },

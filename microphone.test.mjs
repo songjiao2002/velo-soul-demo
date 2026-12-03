@@ -66,7 +66,7 @@ test('idle purr waits for silence, stays sparse and stops immediately on activit
  time=105000;purr.tick();assert.equal(sources.length,2);allowed=false;purr.tick();assert.equal(sources[1].stopped,true);
  time=300000;purr.tick();assert.equal(sources.length,2);allowed=true;purr.tick();assert.equal(sources.length,2);
 });
-const success=text=>new Response(JSON.stringify({choices:[{message:{content:text}}]}));
+const success=text=>Response.json({output:{text}});
 
 test('recorder WAV resampling produces bounded PCM and server rejects remote or malformed audio',()=>{
  const wav=encodeWav([new Float32Array(48000).fill(.5)],48000);
@@ -79,7 +79,10 @@ test('recorder WAV resampling produces bounded PCM and server rejects remote or 
 test('ASR auto-detects language, keeps authorization on server and shares chat quota',async()=>{
  const transcripts=['你好，你听得到吗？','오늘 날씨가 좋아','Hello there. '.repeat(120).trim(),''];
  let calls=0;const service=createChatService({env:{...env,QWEN_CONVERSATION_MAX_DAILY_REQUESTS:'4'},fetchImpl:async(url,options)=>{
-  calls++;const body=JSON.parse(options.body);assert.equal(body.model,'qwen3-asr-flash');assert.deepEqual(body.asr_options,{enable_itn:false});
+  calls++;const body=JSON.parse(options.body);assert.equal(body.model,'qwen-audio-3.1-asr-flash');
+  assert.ok(url.endsWith('/api/v1/services/aigc/multimodal-generation/generation'));
+  assert.deepEqual(body.parameters,{format:'wav',sample_rate:'16000'});assert.equal(options.headers['X-DashScope-SSE'],'disable');
+  assert.equal(body.input.messages[0].content[0].input_audio.data,audio());
   assert.equal(options.headers.Authorization,'Bearer private-test-key');assert.equal(options.redirect,'error');
   return success(transcripts[calls-1]);
  }});
@@ -112,6 +115,8 @@ test('binary and legacy microphone uploads deliver the same samples and language
  assert.equal((await sendWave(wav)).status,200);
  assert.equal((await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:legacy,language:'ko'})})).status,200);
  assert.deepEqual(requests[0],requests[1]);
+ assert.deepEqual(requests[0].parameters.language_hints,['ko']);
+ assert.equal(requests[0].input.messages[0].content[0].input_audio.data,legacy);
  assert.equal((await sendWave(wav,'invalid')).status,400);
  assert.equal((await sendWave(wav.subarray(0,100))).status,400);
  assert.equal((await sendWave(Buffer.alloc(490001))).status,413);

@@ -51,7 +51,7 @@ class Upstream extends EventEmitter{
  event(event){this.emit('message',Buffer.from(JSON.stringify(event)));}
  terminate(){this.readyState=3;this.emit('close');}
 }
-async function relay(t,model='qwen3-asr-flash-realtime',env={}){
+async function relay(t,model='fixture-compatible-realtime',env={}){
  let upstream,options,endpoint,active=0;
  const app=http.createServer((req,res)=>res.end());
  attachRealtimeAsr(app,{env:{DASHSCOPE_API_KEY:'secret-test-value',QWEN_ASR_REALTIME_MODEL:model,...env},reserve:()=>{active++;let done=false;return ()=>{if(!done){done=true;active--;}};},connect:(url,opts)=>{endpoint=url;options=opts;return upstream=new Upstream();}});
@@ -62,7 +62,7 @@ async function relay(t,model='qwen3-asr-flash-realtime',env={}){
 }
 
 test('an opt-in ASR socket starts a new reply before the browser asks and an exact HTTP claim uses that original stream',async t=>{
- const env={DASHSCOPE_API_KEY:'test-only',QWEN_ASR_REALTIME_MODEL:'qwen3-asr-flash-realtime'};
+ const env={DASHSCOPE_API_KEY:'test-only',QWEN_ASR_REALTIME_MODEL:'fixture-compatible-realtime'};
  const calls=[];let upstream;
  const handle=createChatHandler({env,fetchImpl:async(url,options)=>{
    calls.push(url);const body=JSON.parse(options.body);
@@ -202,7 +202,7 @@ test('realtime relay streams partials, revises them, combines VAD segments and s
 });
 
 test('3.1 streaming relay uses native PCM and language hints, revises subtitles and ignores heartbeat',async t=>{
- const a=await relay(t,''),ws=new WebSocket(a.url+'?language=zh',{origin:a.origin}),events=[];
+ const a=await relay(t,'qwen3-asr-flash-realtime'),ws=new WebSocket(a.url+'?language=zh',{origin:a.origin}),events=[];
  t.after(()=>ws.terminate());
  ws.on('message',raw=>events.push(JSON.parse(raw)));
  await wait(()=>events.some(e=>e.type==='ready'));
@@ -228,7 +228,7 @@ test('3.1 streaming relay uses native PCM and language hints, revises subtitles 
 });
 
 test('English Flash Message emits revised text while the microphone is open and confirms one final',async t=>{
- const a=await relay(t,''),events=[];
+ const a=await relay(t,'',{QWEN_ASR_REALTIME_MODEL_EN:'qwen3-asr-flash-realtime'}),events=[];
  const ws=new WebSocket(a.url+'?language=en',{origin:a.origin});
  t.after(()=>ws.terminate());
  ws.on('message',raw=>events.push(JSON.parse(raw)));
@@ -269,8 +269,10 @@ test('live ASR status respects language defaults, explicit model settings, provi
  };
  const streaming='qwen-audio-3.1-asr-flash-streaming',message='qwen-audio-3.1-asr-flash-message',legacy='qwen3-asr-flash-realtime';
  assert.deepEqual(models({}),[streaming,message,streaming,streaming]);
- assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL:legacy}),[legacy,legacy,legacy,legacy]);
- assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL:legacy,QWEN_ASR_REALTIME_MODEL_EN:message}),[legacy,message,legacy,legacy]);
+ assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL:legacy}),[streaming,message,streaming,streaming]);
+ assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL_EN:legacy}),[streaming,message,streaming,streaming]);
+ assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL:legacy+'-2025-09-08',QWEN_ASR_REALTIME_MODEL_EN:message}),[streaming,message,streaming,streaming]);
+ assert.deepEqual(models({QWEN_ASR_REALTIME_MODEL:'alternate'}),['alternate','alternate','alternate','alternate']);
  assert.deepEqual(models({VELO_ASR_PROVIDER:'elevenlabs',ELEVENLABS_API_KEY:' '}),[streaming,message,streaming,streaming]);
  assert.deepEqual(models({ELEVENLABS_API_KEY:'secret-provider-key'}),[streaming,message,streaming,streaming]);
  const scribe={VELO_ASR_PROVIDER:'elevenlabs',ELEVENLABS_API_KEY:'secret-provider-key'};

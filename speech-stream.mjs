@@ -1,4 +1,16 @@
 const bytesPerMs=48; // 24 kHz mono PCM16
+export function speechWavePCM(wave){
+ if(wave.length<44||wave.toString('ascii',0,4)!=='RIFF'||wave.toString('ascii',8,12)!=='WAVE')return null;
+ let pcm16=false;
+ for(let at=12;at+8<=wave.length;){
+  const type=wave.toString('ascii',at,at+4),start=at+8,length=wave.readUInt32LE(at+4);
+  if(length>wave.length-start)return null;
+  if(type==='fmt '&&length>=16)pcm16=wave.readUInt16LE(start)===1&&wave.readUInt16LE(start+2)===1&&wave.readUInt32LE(start+4)===24000&&wave.readUInt16LE(start+14)===16;
+  if(type==='data')return pcm16&&length>0&&length%2===0?wave.subarray(start,start+length):null;
+  at=start+length+(length%2);
+ }
+ return null;
+}
 export function createSpeechWave(){
  const chunks=[];
  let size=0,complete=false;
@@ -207,7 +219,7 @@ export function trimSpeechWave(wave,{tone='neutral',soul='lumi'}={}){
 
 // Provider SSE stays on the server. Only bounded PCM and an explicit completion
 // marker reach the browser; credentials, provider URLs and errors never do.
-export async function relaySpeech(response,emit,{trimPadding=false,firstReply=false,tone='neutral',soul='lumi',providerError=()=>new Error('provider_stream_error')}={}){
+export async function relaySpeech(response,emit,{trimPadding=false,firstReply=false,tone='neutral',soul='lumi',allowEmpty=false,providerError=()=>new Error('provider_stream_error')}={}){
  if(!response.body||!response.headers.get('content-type')?.includes('text/event-stream'))throw new Error('invalid_stream');
  const edges=trimPadding?speechEdges(firstReply):null,delivery=speechTone(tone,soul);
  let started=false,heldHead=Buffer.alloc(0);
@@ -227,7 +239,7 @@ export async function relaySpeech(response,emit,{trimPadding=false,firstReply=fa
    if(head<pcm.length)await emit({audio:pcm.subarray(head).toString('base64'),rate:24000});
   }
  }
- const decoder=new TextDecoder();let pending='',header=Buffer.alloc(0),ready=false,done=false,total=0,readChars=0;
+ const decoder=new TextDecoder();let pending='',header=Buffer.alloc(0),ready=false,done=false,total=0,pcmBytes=0,readChars=0,fileURL;
  async function consume(encoded,partial=false){
    let pcm=Buffer.from(encoded,'base64');total+=pcm.length;if(total>4000000)throw new Error('invalid_audio');
    if(!ready){
@@ -248,6 +260,7 @@ export async function relaySpeech(response,emit,{trimPadding=false,firstReply=fa
     }else pcm=header;
     ready=true;header=Buffer.alloc(0);
    }
+   pcmBytes+=pcm.length;
    if(edges)pcm=edges.push(pcm);
    await sendPcm(pcm,partial);
  }
@@ -263,7 +276,7 @@ export async function relaySpeech(response,emit,{trimPadding=false,firstReply=fa
   }
   else if(readChars)throw new Error('invalid_audio');
   readChars=0;
-  if(data.output?.finish_reason==='stop')done=true;
+  if(data.output?.finish_reason==='stop'){done=true;fileURL=data.output.audio?.url;}
  }
  // For the provider's unambiguous, canonical audio-first SSE envelope the
  // front of a Base64 string is final as soon as four characters arrive.
@@ -288,6 +301,7 @@ export async function relaySpeech(response,emit,{trimPadding=false,firstReply=fa
   if(firstReply&&!started&&pending)await preview();
  }
  pending+=decoder.decode();if(pending.trim())await line(pending.trimEnd());
+ if(allowEmpty&&(!total||(done&&ready&&!pcmBytes)))return {empty:true,fileURL};
  if(!ready||!done)throw new Error('incomplete_audio');
  await sendPcm(edges?.finish());
  delivery?.finish();

@@ -755,6 +755,42 @@ test('media playback of a live continuation wraps the same streamed samples in W
  assert.deepEqual(wave.subarray(44),frameAudio(frames));
  assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);
 });
+test('empty synthesis streams recover playable audio for both the browser and Android WAV paths',async t=>{
+ const file='https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/recovered.wav';
+ const wave=speechAfterQuiet(280),calls=[];let mode;
+ const handler=createChatHandler({env:{DASHSCOPE_API_KEY:'fixture'},fetchImpl:async(url,options)=>{
+  if(url===file){assert.equal(options.headers,undefined);calls.push('download');return new Response(wave);}
+  assert.ok(url.endsWith('/SpeechSynthesizer'));
+  const body=JSON.parse(options.body);assert.equal(body.model,'qwen-audio-3.1-tts-flash');assert.equal(body.input.text,payload.text);
+  if(options.headers['X-DashScope-SSE']!=='enable'){calls.push('synthesis');return Response.json({output:{audio:{url:file}}});}
+  calls.push('stream');
+  if(mode==='url')return response(['data: '+JSON.stringify({output:{finish_reason:'stop',audio:{data:'',url:file}}})+'\n']);
+  if(mode==='json')return Response.json({output:{audio:{data:''}}});
+  return response([sse(wave.subarray(0,44)),done]);
+ }});
+ const server=http.createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(()=>new Promise(r=>{server.close(r);server.closeAllConnections();}));
+ const base='http://127.0.0.1:'+server.address().port;
+ for(mode of ['header','json','url'])for(const path of ['/api/speech','/api/speech/stream']){
+  calls.length=0;
+  const result=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,voiceTurnId:randomUUID()})});
+  assert.equal(result.status,200);
+  let samples;
+  if(path.endsWith('/stream')){
+   const frames=(await result.text()).trim().split('\n').map(line=>JSON.parse(line));assert.equal(frames.at(-1).done,true);
+   samples=frameAudio(frames);
+  }else{
+   const audio=Buffer.from(await result.arrayBuffer());assert.equal(audio.readUInt32LE(24),24000);samples=audio.subarray(44);
+  }
+  assert.ok(samples.length>1000);assert.deepEqual(calls,mode==='url'?['stream','download']:['stream','synthesis','download']);
+ }
+});
+test('a truncated utterance never starts a second synthesis',async()=>{
+ let calls=0;const frames=[];
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'fixture'},fetchImpl:async()=>{calls++;return response([sse(speechAfterQuiet(280))]);}});
+ await assert.rejects(service.speechStream(payload,{emit:frame=>frames.push(frame)}),{code:'provider_unavailable'});
+ assert.equal(calls,1);assert.ok(frameAudio(frames).length);assert.equal(frames.some(frame=>frame.done),false);
+});
 function player(){
  const sources=[],timers=new Map();let clock=0,stream;class Context{constructor(){this.state='running';this.sampleRate=24000;this.currentTime=1;this.destination={};}resume(){return Promise.resolve();}close(){return Promise.resolve();}createBuffer(c,n,rate){return {duration:n/rate,getChannelData:()=>new Float32Array(n)};}createBufferSource(){const node={playbackRate:{value:1},connect(){},disconnect(){},start(at){this.at=at;},stop(){this.stopped=true;}};sources.push(node);return node;}}
  const p=new CloudSpeechPlayer({Context,fetchImpl:async()=>new Response(new ReadableStream({start(c){stream=c;}}),{headers:{'Content-Type':'application/x-ndjson'}}),setTimer:(fn,ms)=>{timers.set(++clock,{fn,ms});return clock;},clearTimer:id=>timers.delete(id)});
@@ -783,7 +819,7 @@ test('Korean selection reaches the microphone POST, ASR language hint, reply and
  const input={attach:async r=>input.r=r,detach(){},onLevel(){}};let post;
  const Recognition=createMicrophoneRecognition({input,fetchImpl:async(url,options)=>{post={language:new URL(url,'https://localhost').searchParams.get('language'),audio:Buffer.from(options.body)};return new Response(JSON.stringify({text:payload.text}));}});
  const r=new Recognition();r.lang='ko-KR';r.start();await flush();for(let i=0;i<7;i++)r.samples(Float32Array.from({length:1600},(_,i)=>.1*Math.sin(2*Math.PI*230*i/16000)),16000);for(let i=0;i<7;i++)r.samples(new Float32Array(1600),16000);await flush();assert.equal(post.language,'ko');
- let options;const service=createChatService({env:{DASHSCOPE_API_KEY:'private'},fetchImpl:async(_,o)=>{options=JSON.parse(o.body);return new Response(JSON.stringify({choices:[{message:{content:payload.text}}]}));}});await service.transcribe(post);assert.equal(options.asr_options.language,'ko');await assert.rejects(service.transcribe({...post,language:'invalid'}),{code:'invalid_request'});
+ let options;const service=createChatService({env:{DASHSCOPE_API_KEY:'private'},fetchImpl:async(_,o)=>{options=JSON.parse(o.body);return Response.json({output:{text:payload.text}});}});await service.transcribe(post);assert.deepEqual(options.parameters.language_hints,['ko']);await assert.rejects(service.transcribe({...post,language:'invalid'}),{code:'invalid_request'});
  let recognizer,reply,speech;class FakeRecognition{constructor(){recognizer=this;}start(){this.onstart?.();}abort(){}}
  const session=new HandsFreeConversation({Recognition:FakeRecognition,fetchImpl:async(_,o)=>{reply=JSON.parse(o.body);return new Response(JSON.stringify({soul:'mori',reply:'응, 잘 들려!'}));},speak:(text,language)=>speech={text,language}});
  session.start('mori','ko');recognizer.onresult({results:[{0:{transcript:payload.text},isFinal:true}]});await flush();assert.equal(recognizer.inputLanguage,'ko');assert.equal(reply.language,'ko');assert.equal(speech.language,'ko');session.stop();

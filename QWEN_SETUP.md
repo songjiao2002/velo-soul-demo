@@ -8,8 +8,8 @@ Railway → `velo-soul-demo` 服务 → **Variables**，设置以下变量并重
 | --- | --- |
 | `DASHSCOPE_API_KEY` | 阿里云百炼 / Model Studio 密钥 |
 | `QWEN_BASE_URL` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` |
-| `QWEN_MODEL` | `qwen-plus`（文字对话） |
-| `QWEN_VISION_MODEL` | `qwen3-vl-plus`（图像理解） |
+| `QWEN_MODEL` | `qwen3.7-plus`（文字对话） |
+| `QWEN_VISION_MODEL` | `qwen3.8-flash`（图像理解） |
 | `QWEN_MAX_DAILY_REQUESTS` | 自动观察、地点事件和骑行后记的每日云端调用预算，默认 200。 |
 | `QWEN_MAX_REQUESTS_PER_MINUTE` | 上述后台任务的每分钟云端调用预算，默认 60。 |
 | `QWEN_CONVERSATION_MAX_DAILY_REQUESTS` | 骑手主动对话的每日云端调用预算，包含语音识别、角色回复及语音合成。留空时不限次数。 |
@@ -58,7 +58,7 @@ API Key 仅在服务端使用。文字、语音和视觉观察共享并发容量
 
 连续语音模式：自动识别中英韩，说完自动发送给千问，回复自动朗读，结束后继续听。普通转写在播报时暂停，但会保留打断指令监听；中文说「等一下」、英语说「stop」、韩语说「잠깐」，可中止当前播报，接着提问。可说「停止对话 / stop listening / 대화 멈춰」结束。打断识别失败或浏览器不支持时会显示状态，不保证在扬声器回声或嘈杂环境中识别成功。
 
-语音和手动聊天均可结合 30 秒内的有效定位（精度不超过 60 米）与 AI 观察开启时的一张相机画面。坐标留在本机；模型仅收到目录地点 ID 对应的资料、估算距离、精度及速度。目录外不会虚构当前位置地址。相机对话走 `/api/chat/scene`，由 `qwen3-vl-plus` 生成自然对话；纯文字或位置对话仍用 `qwen-plus`。自动相机观察继续使用 `/api/vision`。
+附近建议使用最近 30 秒内的定位。位置误差在 60 至 250 米时只推荐所在区域内有资料的地点；路线规划需要误差不超过 60 米的定位。地点查询服务接收当前位置，对地图供应商使用近似网格坐标。相机对话走 `/api/chat/scene`，由 `qwen3.8-flash` 生成自然对话；纯文字或位置对话仍用 `qwen3.7-plus`。自动相机观察继续使用 `/api/vision`。
 
 手动聊天可关闭「结合已开启的 GPS 和相机」及「自动朗读回复」。连续语音使用已开启的传感器，关闭相机/定位后后续请求不再携带对应信息。
 
@@ -87,17 +87,17 @@ API Key 仅在服务端使用。文字、语音和视觉观察共享并发容量
 
 ## 直接麦克风识别（voice6）
 
-新增 `QWEN_ASR_MODEL=qwen3-asr-flash`，有默认值，无需新密钥。沿用同一 `DASHSCOPE_API_KEY` 与新加坡兼容端点。已用现有账号和项目预制语音验证该模型返回识别文字。
+`QWEN_ASR_MODEL=qwen-audio-3.1-asr-flash` 用于短录音的 HTTP 识别。服务端使用相同地域的 Model Studio API Key，通过 DashScope 原生音频接口提交 WAV。
 
 `POST /api/transcribe` 接收 `{audio: "data:audio/wav;base64,..."}`，仅允许最长约 15 秒的 16 kHz 单声道 PCM。ASR 与聊天、视觉共享每日/每分钟并发限制；一次对话至少包含 ASR 和聊天两次请求，模型费用分别计入账号。
 
 手机打开相机语音入口后，看麦克风音量条，说完停顿约一秒。字幕应依次显示「收到声音／正在识别」和回答。8 秒没有人声会显示检查输入设备的提示；12 秒未取得真实采样会停止启动，避免虚假的 Listening。原二维码继续使用。
 
-官方接口：[Qwen 录音识别与 Base64 输入](https://www.alibabacloud.com/help/en/model-studio/non-realtime-speech-recognition-user-guide)。当前使用短片段请求，并非 Qwen Realtime 流式连接。
+官方接口：[Qwen 录音识别与 Base64 输入](https://help.aliyun.com/en/model-studio/qwen-audio-asr-http-api)。当前使用短片段请求，并非 Qwen Realtime 流式连接。
 
 ## 云端朗读与持续会话（voice7）
 
-新增可选变量 `QWEN_TTS_MODEL=qwen3-tts-flash`，默认已经生效，沿用现有密钥。`POST /api/speech` 接收 `{soul,language,text}`，服务器生成并代理 WAV，不把密钥或带签名的音频网址交给浏览器。合成文本单次不超过 600 字符，音频最多 4 MB；仅下载 Qwen 返回的指定 OSS 域名，禁止重定向并不转发 API 授权头。
+新增可选变量 `QWEN_TTS_MODEL=qwen-audio-3.1-tts-flash`，默认已经生效，沿用现有密钥。`POST /api/speech` 接收 `{soul,language,text}`，服务器生成并代理 WAV，不把密钥或带签名的音频网址交给浏览器。合成文本单次不超过 600 字符，音频最多 4 MB；仅下载 Qwen 返回的指定 OSS 域名，禁止重定向并不转发 API 授权头。
 
 用户只需点击一次「开始交流」。相机和聊天窗口都自动完成识别、发送、语音回复及下一轮。第一次点击会解锁 Web Audio；若设备拦截声音，会保留会话并显示「开启声音」恢复按钮。短暂识别网络错误自动重连，明确的权限和额度错误不无限重试。
 
@@ -129,7 +129,7 @@ Lumi 留意天气中的小发现；Mori 关心舒适节奏；Bori 联系安全�
 
 ## 低延迟与角色表情（20261018-voice9）
 
-语音短句默认改用 qwen-flash；可选环境变量 QWEN_VOICE_MODEL=qwen-plus 可切回。文字聊天和看相机画面仍分别使用原来的 QWEN_MODEL 和 QWEN_VISION_MODEL，不需要新密钥。语音请求关闭思考，要求先说一句简短完整的话。停顿判定从650毫秒改为450毫秒；没有更改录音长度限制、来源校验和共享额度。
+语音短句默认改用 qwen3.8-flash；可选环境变量 QWEN_VOICE_MODEL=qwen3.7-plus 可切回。文字聊天和看相机画面仍分别使用原来的 QWEN_MODEL 和 QWEN_VISION_MODEL，不需要新密钥。语音请求关闭思考，要求先说一句简短完整的话。停顿判定从650毫秒改为450毫秒；没有更改录音长度限制、来源校验和共享额度。
 
 六段韩英自我介绍随网站发布，进入角色页面预载，麦克风就绪后直接播放，不再请求千问生成固定开场。介绍播放时后台准备天气音频，介绍后在空闲时播报。新名字不会在天气寒暄中重复，定位失败时仍可正常聊天。动态回答继续流式播放第一段音频。
 

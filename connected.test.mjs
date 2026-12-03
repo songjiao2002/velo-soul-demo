@@ -27,7 +27,7 @@ test('a combined GPS and camera chat uses the vision model and bounded recent co
  const previous=[{role:'user',content:'请关注几何图形。'},{role:'assistant',content:'好。'}],question='What can you see nearby?';
  const input={soul:'bori',language:'zh',image,context:{location},messages:[{role:'user',content:'x'.repeat(1024*1024)},{role:'assistant',content:'An old turn.'},...previous,{role:'user',content:question}]};
  const response=await service.reply(input);
- assert.equal(response.model,'qwen3-vl-plus');assert.equal(request.model,'qwen3-vl-plus');
+ assert.equal(response.model,'qwen3.8-flash');assert.equal(request.model,'qwen3.8-flash');
  assert.equal(response.reply,'我喜欢红色方块。');assert.equal(request.response_format.type,'json_object');
  assert.match(request.messages[0].content,/Daelim Warehouse Gallery/);assert.match(request.messages[0].content,/Reply in Simplified Chinese/);
  assert.match(request.messages[0].content,/Only the current image supplies visual evidence/);

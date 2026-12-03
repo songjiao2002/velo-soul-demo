@@ -106,7 +106,8 @@ test('later WAV and streamed phrases inherit a successful turn mood only for tha
  await service.speech(speech);assert.ok(calls.at(-1).input.instruction.includes(pandaDirection.disappointed));
  await service.speechStream({...speech,voiceTurnId:ids[1]},{emit:()=>{}});assert.ok(calls.at(-1).input.instruction.includes(pandaDirection.playful));
  await service.speech({...speech,language:'ko'});assert.ok(calls.at(-1).input.instruction.includes(pandaDirection.neutral));
- await service.speech({...speech,soul:'bori'});assert.deepEqual(calls.at(-1).input,{text:'Okay.',voice:'Chelsie',language_type:'English'});
+ await service.speech({...speech,soul:'bori'});const foodVoice=calls.at(-1).input;
+ assert.equal(foodVoice.text,'Okay.');assert.equal(foodVoice.voice,'longanfengyue_v3.1');assert.equal(foodVoice.format,'wav');
  time+=5*60000;
  await service.speech(speech);assert.ok(calls.at(-1).input.instruction.includes(pandaDirection.neutral));
  assert.ok(calls.every(c=>!JSON.stringify(c).includes('I was disappointed.')));

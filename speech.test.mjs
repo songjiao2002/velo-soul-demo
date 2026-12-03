@@ -9,6 +9,15 @@ const wav=readFileSync(new URL('./public/audio/en/lumi-hello.wav',import.meta.ur
 const expectedSpeech=trimSpeechWave(wav);
 const env={DASHSCOPE_API_KEY:'test-private-key'},input={soul:'lumi',language:'en',text:'I can hear you. Keep talking.'};
 const flush=()=>new Promise(r=>setImmediate(r));
+test('HTTP speech model settings migrate retired aliases and preserve custom model names',()=>{
+ const status=overrides=>createChatService({env:overrides}).status();
+ for(const suffix of ['','-latest','-2025-11-27']){
+  const s=status({QWEN_ASR_MODEL:'qwen3-asr-flash'+suffix,QWEN_TTS_MODEL:'qwen3-tts-flash'+suffix});
+  assert.equal(s.asrModel,'qwen-audio-3.1-asr-flash');assert.equal(s.ttsModel,'qwen-audio-3.1-tts-flash');
+ }
+ const custom=status({QWEN_ASR_MODEL:'alternate-asr',QWEN_TTS_MODEL:'alternate-tts'});
+ assert.equal(custom.asrModel,'alternate-asr');assert.equal(custom.ttsModel,'alternate-tts');
+});
 test('speech validates bounded text and restricts provider audio URLs',()=>{
  for(const body of [{...input,text:''},{...input,text:'a'.repeat(601)},{...input,soul:'unknown'},{...input,language:'fr'}])assert.throws(()=>validateSpeech(body));
  assert.equal(validateSpeech({...input,language:'zh'}).language,'Chinese');
@@ -17,7 +26,7 @@ test('speech validates bounded text and restricts provider audio URLs',()=>{
 });
 test('cloud speech preserves persona voices across three languages and keeps credentials out of storage requests',async()=>{
  let request,downloads=0;const service=createChatService({env,fetchImpl:async(url,options)=>{
-  if(url.endsWith('/generation')||url.endsWith('/SpeechSynthesizer')){assert.equal(options.headers.Authorization,'Bearer test-private-key');request=JSON.parse(options.body);assert.equal(request.model,url.endsWith('/SpeechSynthesizer')?'qwen-audio-3.1-tts-flash':'qwen3-tts-flash');return new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/file.wav'}}}));}
+  if(url.endsWith('/api/v1/services/audio/tts/SpeechSynthesizer')){assert.equal(options.headers.Authorization,'Bearer test-private-key');request=JSON.parse(options.body);assert.equal(request.model,'qwen-audio-3.1-tts-flash');return new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/file.wav'}}}));}
   downloads++;assert.equal(options.headers,undefined);assert.equal(options.redirect,'error');return new Response(wav);
  }});
  for(const [language,spoken] of [['zh','Chinese'],['en','English'],['ko','Korean']])for(const soul of ['lumi','mori','bori']){
@@ -27,8 +36,9 @@ test('cloud speech preserves persona voices across three languages and keeps cre
    assert.ok(request.input.instruction.startsWith('Speak in '+spoken+'.'));
    assert.equal(request.input.instruction.includes('light Taiwan Mandarin accent'),language==='zh');
   }else{
-   assert.equal(request.input.voice,soul==='lumi'?'Cherry':'Chelsie');
-   assert.equal(request.input.language_type,spoken);
+   assert.equal(request.input.voice,soul==='lumi'?'longanhuan_v3.1':'longanfengyue_v3.1');
+   assert.deepEqual(request.input.language_hints,language==='ko'?['ko']:undefined);
+   assert.equal(request.input.format,'wav');assert.equal(request.input.sample_rate,24000);
   }
  }
  assert.equal(downloads,9);
@@ -40,14 +50,14 @@ test('cloud speech preserves persona voices across three languages and keeps cre
  assert.equal(request.input.hot_fix,undefined);
 });
 test('speech HTTP route serves non-cacheable WAV and enforces origins and shared budget',async t=>{
- const handler=createChatHandler({env:{...env,QWEN_CONVERSATION_MAX_DAILY_REQUESTS:'1'},fetchImpl:async url=>url.endsWith('/generation')?new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/a.wav'}}})):new Response(wav)});
+ const handler=createChatHandler({env:{...env,QWEN_CONVERSATION_MAX_DAILY_REQUESTS:'1'},fetchImpl:async url=>url.endsWith('/SpeechSynthesizer')?new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/a.wav'}}})):new Response(wav)});
  const server=http.createServer(async(req,res)=>{if(!await handler(req,res)){res.statusCode=404;res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const base='http://127.0.0.1:'+server.address().port;
  const send=(origin=base)=>fetch(base+'/api/speech',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)});
  assert.equal((await send('https://elsewhere.example')).status,403);assert.equal((await fetch(base+'/api/speech')).status,405);
  const response=await send();assert.equal(response.headers.get('content-type'),'audio/wav');assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual(Buffer.from(await response.arrayBuffer()),expectedSpeech);assert.equal((await send()).status,429);
 });
 test('invalid audio is rejected and provider failures are sanitized',async()=>{
- const service=createChatService({env,fetchImpl:async url=>url.endsWith('/generation')?new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/a.wav'}}})):new Response('not audio')});
+ const service=createChatService({env,fetchImpl:async url=>url.endsWith('/SpeechSynthesizer')?new Response(JSON.stringify({output:{audio:{url:'https://dashscope-result-sgp.oss-ap-southeast-1.aliyuncs.com/a.wav'}}})):new Response('not audio')});
  await assert.rejects(service.speech(input),{code:'invalid_response'});
  const denied=createChatService({env,fetchImpl:async()=>new Response('test-private-key',{status:401})});await assert.rejects(denied.speech(input),{code:'provider_auth'});
 });
