@@ -92,12 +92,17 @@ test('all three diary skills receive images and conversation, written Chinese st
   assert.doesNotMatch(JSON.stringify(call),/37\.1234567|FAKE-REVIEW-INJECTION|diary-test-secret/);assert.match(call.messages[0].content,/untrusted data/);
  }assert.match(calls.at(-1).messages[0].content,/faithfully into Simplified Chinese/);
 });
-test('diary rejects external images, oversized context and malformed or truncated provider output',async()=>{
+test('diary rejects invalid inputs and recovers from malformed content using only the rider’s actual words',async()=>{
  let calls=0;const service=createChatService({env,fetchImpl:async()=>{calls++;return answer();}});
  for(const patch of [{soul:'__proto__'},{language:'constructor'},{photos:['https://private.example/photo']},{photos:Array(4).fill(image)},{conversation:Array(9).fill(input().conversation[0])},{observations:[{scene:'x',impression:'x'.repeat(401)}]},{rideId:'../other'}])await assert.rejects(service.diary({...input(),...patch}));
  assert.equal(calls,0);
- for(const payload of ['not-json',JSON.stringify({title:'x',body:''}),JSON.stringify({title:'x'.repeat(81),body:'x'})])await assert.rejects(createChatService({env,fetchImpl:async()=>Response.json({choices:[{message:{content:payload}}]})}).diary(input()),{code:'invalid_response'});
- await assert.rejects(createChatService({env,fetchImpl:async()=>Response.json({choices:[{finish_reason:'length',message:{content:'{"title":"x","body":"unfinished"}'}}]})}).diary(input()),{code:'invalid_response'});
+ for(const choice of [{message:{content:'not-json'}},{message:{content:'{"title":"x","body":""}'}},{finish_reason:'length',message:{content:'{"title":"x","body":"incomplete draft marker"}'}}]){
+  const result=await createChatService({env,fetchImpl:async()=>Response.json({choices:[choice]})}).diary(input());
+  assert.equal(result.provider,'Local');assert.match(result.body,/That blue door looks like the sea\./);assert.doesNotMatch(result.body,/incomplete draft marker|not-json/);
+ }
+ for(const choice of [null,{message:{content:''}},{finish_reason:'content_filter',message:{content:'filtered'}}]){
+  await assert.rejects(createChatService({env,fetchImpl:async()=>Response.json({choices:choice?[choice]:[]})}).diary(input()),{code:'provider_unavailable'});
+ }
 });
 test('diary uses the background budget independently of conversations and handles cancellation and upstream errors',async()=>{
  const service=createChatService({env:{...env,QWEN_MAX_DAILY_REQUESTS:'1'},fetchImpl:async()=>answer()});
@@ -108,6 +113,26 @@ test('diary uses the background budget independently of conversations and handle
  await assert.rejects(createChatService({env,fetchImpl:async()=>new Response('diary-test-secret',{status:401})}).diary(input()),e=>e.code==='provider_auth'&&!e.message.includes('diary-test-secret'));
  const aborted=new AbortController();aborted.abort();await assert.rejects(createChatService({env,fetchImpl:async(_,options)=>{options.signal.throwIfAborted();}}).diary(input(),{signal:aborted.signal}),{code:'cancelled'});
 });
+
+test('an unusable author response saves an attributed rider detail on phones without turning a declined detour into a visit',async()=>{
+ const conversation=[
+  {user:'The second bell note is lower.',reply:'That is a detail worth keeping.'},
+  {user:'Please keep going to Seoul Forest. I do not want a café detour.',reply:'We can skip the café.'}
+ ];
+ for(const soul of ['lumi','mori','bori'])for(const language of ['en','ko','zh']){
+  const record={id:'fiction-bell-refused-detour',soul,conversation};
+  const service=createChatService({env,fetchImpl:async(_,options)=>{
+   const system=JSON.parse(options.body).messages[0].content;
+   if(system.startsWith('PHOTO_EVIDENCE'))return Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:[conversation[0].user]})}}]});
+   return Response.json({choices:[{message:{content:'malformed draft: we went into the café'}}]});
+  }});
+  const saved=await generateRideDiary(record,language,{fetchImpl:async(_,o)=>Response.json(await service.diary(JSON.parse(o.body)))});
+  assert.equal(saved.source,'local');assert.match(saved.body,/The second bell note is lower\./u);
+  assert.doesNotMatch(saved.body,/Seoul Forest|café|without many words|barely spoke|said little|stayed silent|沉默|话很少|말이 없었|말수가 적/iu);
+  if(language!=='en')assert.match(saved.baseDiary.body,/The second bell note is lower\./u);
+ }
+ await assert.rejects(createChatService({env:{}}).diary(diaryPayload({id:'no-service',soul:'mori',conversation},'en')),{code:'not_configured'});
+});
 test('diary writer receives selected exact rider excerpts, not raw refusals, recommendations or fabricated quotes',async()=>{
  const calls=[];const payload={...input(),photos:[],conversation:[{user:'That blue door looks like the sea. No detour today.',reply:'You should visit it next time.'}]};
  const service=createChatService({env,fetchImpl:async(_,options)=>{const body=JSON.parse(options.body);calls.push(body);return calls.length===1?photoAnswer():answer();}});
@@ -115,7 +140,8 @@ test('diary writer receives selected exact rider excerpts, not raw refusals, rec
  assert.deepEqual(context.riderExcerpts,['That blue door looks like the sea.']);assert.deepEqual(context.visiblePhotoDetails,[]);
  assert.doesNotMatch(JSON.stringify(context),/No detour|visit it next time/);assert.equal(calls[0].model,'qwen4-max');
  const forged=createChatService({env,fetchImpl:async()=>Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:['We stopped for bread.'],impressions:[]})}}]})});
- await assert.rejects(forged.diary(payload),{code:'invalid_response'});
+ const safe=await forged.diary(payload);
+ assert.equal(safe.provider,'Local');assert.match(safe.body,/That blue door looks like the sea\./);assert.doesNotMatch(safe.body,/stopped for bread|No detour/);
  let evidenceAttempts=0;
  const recovery=createChatService({env,fetchImpl:async(_,options)=>{
   const {messages}=JSON.parse(options.body);
@@ -257,7 +283,8 @@ test('format failure gets one bounded rewrite using original evidence and an exp
  const result=await service.diary(payload);assert.equal(calls.length,2);assert.equal(diaryFormat(result.body,'en').valid,true);
  assert.match(calls[1].messages.at(-1).content,/has 2 counted units/);assert.match(calls[1].messages.at(-1).content,/NOT additional ride evidence/);
  assert.equal(calls[0].messages[1].content,calls[1].messages[1].content);assert.deepEqual(JSON.parse(calls[1].messages[2].content),{title:'A little sea',body:'Too short.'});
- let attempts=0;await assert.rejects(createChatService({env,fetchImpl:async(_,options)=>{if(JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE'))return photoAnswer();attempts++;return answer('en','Too short.');}}).diary(payload),{code:'invalid_diary_format'});assert.equal(attempts,2);
+ let attempts=0;const recovered=await createChatService({env,fetchImpl:async(_,options)=>{if(JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE'))return photoAnswer();attempts++;return answer('en','Too short.');}}).diary(payload);
+ assert.equal(attempts,2);assert.equal(recovered.provider,'Local');assert.ok(diaryFormat(recovered.body,'en').valid);assert.doesNotMatch(recovered.body,/Too short/);
  let budgetCalls=0;await assert.rejects(createChatService({env:{...env,QWEN_MAX_DAILY_REQUESTS:'2'},fetchImpl:async(_,options)=>{budgetCalls++;return JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE')?photoAnswer():answer('en','Too short.');}}).diary(payload),{code:'daily_limit'});assert.equal(budgetCalls,2);
  const controller=new AbortController();let cancelledCalls=0;
  await assert.rejects(createChatService({env,fetchImpl:async(_,options)=>{cancelledCalls++;if(cancelledCalls===1)controller.abort();options.signal.throwIfAborted();return answer('en','Too short.');}}).diary(payload,{signal:controller.signal}),{code:'cancelled'});assert.equal(cancelledCalls,1);

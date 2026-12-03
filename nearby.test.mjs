@@ -7,7 +7,7 @@ import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
 import {createChatService} from './chat-service.mjs';
 import {nearbyTiles,mapPlace,createMapPlaceLookup} from './map-places.mjs';
-import {destinationIntent} from './public/destination-intent.mjs';
+import {destinationIntent,rideDestinationKey,matchesRideDestination} from './public/destination-intent.mjs';
 import {asksForNearbyPlace,groundedPlaceReply,unmappedRideIdea} from './grounded-place.mjs';
 
 test('asking the character to choose a sound, or explain a choice, keeps the conversation off the map',()=>{
@@ -26,6 +26,45 @@ test('a real request to choose a stop with no map results cannot stream an inven
  }
 });
 const time=1806500000000,point={lat:37.5443,lon:127.0396,accuracy:12,time};
+const park={...point,id:'park',kind:'park',name:'서울숲',names:{en:'Seoul Forest',ko:'서울숲',zh:'首尔林'}};
+const wing={...point,id:'wing',kind:'rest_area',name:'Seoul Forest Waterside Community Center',names:{en:'Seoul Forest Waterside Community Center',ko:'서울숲 수변휴게실 커뮤니티센터',zh:'首尔林水畔休息中心'}};
+const skipped={...point,id:'skipped',kind:'garden',name:'Green Garden'};
+const goals=['I want to go to Seoul Forest.','I wanna go to Seoul Forest.','서울숲에 가고 싶어.','오늘 서울숲 가고 싶어.','想去首尔森林','我想去首尔林。'];
+test('destination aliases match the full POI across languages, including different places within the park',()=>{
+ for(const goal of goals){
+  assert.equal(destinationIntent(goal),'focus',goal);assert.ok(matchesRideDestination(park,rideDestinationKey(goal)),goal);
+  assert.equal(matchesRideDestination(wing,rideDestinationKey(goal)),false);
+ }
+ for(const target of [wing.name,wing.names.ko+'에 가고 싶어','我想去'+wing.names.zh]){
+  assert.equal(matchesRideDestination(wing,rideDestinationKey(target)),true,target);
+  assert.equal(matchesRideDestination(park,rideDestinationKey(target)),false,target);
+ }
+});
+test('legacy field clients receive specific stops while current clients can also use the park-wide map marker',async()=>{
+ const service=createNearbyService({fieldPlaces:[wing],now:()=>time,fetchImpl:async()=>Response.json({elements:[
+  {type:'node',id:556,lat:point.lat,lon:point.lon,tags:{leisure:'park',name:'서울숲','name:en':'Seoul Forest'}}
+ ]})});
+ const old=await service.search({point,soul:'mori'}),current=await service.search({point,soul:'mori',filtersDestination:true});
+ assert.deepEqual(old.places.map(p=>p.id),['wing']);
+ assert.deepEqual(new Set(current.places.map(p=>p.id)),new Set(['node/556','wing']));
+});
+test('three characters check the named destination and refused stops before any recommendation reaches the rider',async()=>{
+ const id='00000000-0000-0000-0000-000000000002';
+ for(const soul of ['lumi','mori','bori'])for(const goal of goals){
+  let places=[park,skipped,wing];const lang=goal.includes('숲')?'ko':goal.includes('林')?'zh':'en';
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},getNearby:()=>({places}),
+   fetchImpl:async()=>Response.json({choices:[{message:{content:'Seoul Forest is nearby. Fancy a quiet pause there first?'}}]})});
+  const context={nearbyId:id,declinedPlaceIds:['skipped']};
+  for(const messages of [[{role:'user',content:goal}],[{role:'user',content:goal},{role:'assistant',content:'Okay.'},{role:'user',content:'Where should we go?'}]]){
+   const chunks=[];const reply=await service.reply({soul,language:lang,voice:true,context,messages},{onDelta:s=>chunks.push(s)});
+   assert.ok(reply.reply.includes(wing.names[lang]),reply.reply);assert.equal(chunks.join(''),reply.reply);
+   assert.ok(!reply.reply.includes(skipped.name));
+  }
+  places=[park,skipped];
+  const result=await service.reply({soul,language:lang,voice:true,context,messages:[{role:'user',content:goal}]});
+  assert.equal(result.model,'ride-facts');assert.ok(!result.reply.includes(park.names[lang]));assert.ok(!result.reply.includes(skipped.name));
+ }
+});
 test('a rider asking before the map is ready hears that the lookup is pending',async()=>{
  const svc=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:()=>{throw Error('No invented stop while waiting');}});
  for(const soul of ['lumi','mori','bori']){
@@ -130,6 +169,23 @@ function companion(fetchImpl,options={}){
  const c=new NearbyCompanion({document:doc,now:()=>now,getPoint:()=>gps,getSoul:()=>soul,getSession:()=>soul,getLanguage:()=> 'en',ensureGPS(){},canSpeak:()=>allow,speak:(line,language,state)=>{spoken.push(line);state('playing');state('ended');},...options,fetchImpl:async(...args)=>{calls++;return fetchImpl(...args);}});
  return {c,spoken,get calls(){return calls;},soul:value=>soul=value,gps:value=>gps=value,allow:()=>allow=true,now:value=>now=value};
 }
+test('three companions filter cached places on a new goal, keep park subplaces and drop a matching queued clip',async t=>{
+ for(const soul of ['lumi','mori','bori']){
+  const spoken=[],stopped=[];let pending;
+  const service=companion(async()=>Response.json({id:'cached',soul,places:[park,skipped,wing]}),{
+   autoStart:true,showEntry:false,canSpeak:()=>true,getSoul:()=>soul,getSession:()=>soul,
+   speak:(line,language,onState)=>{spoken.push(line);onState('loading');pending=onState;},stopUnheard:line=>stopped.push(line)
+  });
+  t.after(()=>service.c.destroy());await flush();service.c.tick();
+  const first=spoken[0];assert.ok(first.includes(park.names.en));
+  service.c.riderTurn('我想去首尔森林');pending('playing');
+  assert.deepEqual(stopped,[first]);assert.equal(service.c.lastInvited,null);
+  service.c.declinedPlaces.push(skipped);service.c.blockedPlace=skipped;
+  service.c.tick();service.c.tick();assert.ok(spoken.at(-1).includes(wing.names.en));
+  assert.equal(spoken.length,2);pending('playing');pending('ended');
+  service.c.riderTurn('取消目的地');assert.equal(service.c.riderDestination,null);
+ }
+});
 test('location is opt-in; losing permission or changing characters cancels late results',async t=>{
  let finish,signal;const a=companion((_,options)=>{signal=options.signal;return new Promise(r=>finish=r);});t.after(()=>a.c.destroy());a.c.tick();assert.equal(a.calls,0);a.gps(null);a.c.enable();assert.equal(a.calls,0);a.gps(point);a.c.tick();assert.equal(a.calls,1);a.soul('mori');a.c.tick();assert.equal(signal.aborted,true);finish(Response.json({id:'old',soul:'bori',places:rankPlaces(parsePlaces(fixture),point,'bori')}));await flush();assert.equal(a.c.result,null);assert.deepEqual(a.c.context(),{});
 });

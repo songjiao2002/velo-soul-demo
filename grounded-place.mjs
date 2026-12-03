@@ -120,7 +120,7 @@ function namedPlaces(line,places){
  return places.filter(p=>[p.name,...Object.values(p.names||{})].some(name=>name&&text.includes(normalize(name))));
 }
 
-export function anotherVerifiedStop(payload,places,question){
+export function anotherVerifiedStop(payload,places,question,available=places){
  const kinds=categoriesIn(question);
  const asking=/[?？]\s*$/u.test(payload.messages.at(-1)?.content||'')||/^(?:another |any other |a different |(?:please )?(?:suggest|recommend|try) |(?:换|推荐|找)|다른\s)/iu.test(question);
  const asksDifferentKind=asking&&kinds.length&&/\b(?:other|another|different)\b|另(?:一|外)|别的|其他|다른/iu.test(question)&&!/[;；]|\b(?:because|but)\b|因为|但是|하지만/iu.test(question);
@@ -145,7 +145,7 @@ export function anotherVerifiedStop(payload,places,question){
    break;
   }
  }
- const alternatives=places.filter(p=>!offered.has(p.id)&&!payload.declinedPlaceIds?.includes(p.id)&&(!kinds.length||kinds.some(kind=>categoryMatches(p,kind))));
+ const alternatives=available.filter(p=>!offered.has(p.id)&&!payload.declinedPlaceIds?.includes(p.id)&&(!kinds.length||kinds.some(kind=>categoryMatches(p,kind))));
  if(alternatives.length)return groundedPlaceReply('',payload,alternatives,question);
  return {en:'That’s all the matching places I can verify nearby right now.',ko:'지금 근처에서 확인한 곳 중 그 조건에 맞는 다른 곳은 없어.',zh:'目前查到的附近地点里，没有别的符合这个条件的了。'}[language];
 }

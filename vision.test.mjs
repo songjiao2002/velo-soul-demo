@@ -81,6 +81,21 @@ test('a confident, named object in ordinary Flash output can prompt each charact
  }
 });
 
+test('a gap in a drawn object cannot substantiate a claim that parts went missing',async()=>{
+ for(const [language,details,object] of [
+  ['en',['keyboard with a few keys missing','a few missing keyboards'],'keyboard'],
+  ['zh',['缺少几个键帽的键盘','缺少一把键盘'],'键盘'],
+  ['ko',['키캡이 몇 개 빠진 키보드','없어진 키보드 여러 개'],'키보드']
+ ]){
+  for(const [index,visibleDetail] of details.entries()){
+   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:1,visibleDetail,reply:'{detail}'})});
+   const out=await service.reply({soul:'bori',language,image},{vision:true});
+   assert.equal(out.shouldSpeak,index===0);assert.doesNotMatch(out.reply,/missing|缺少|빠진/i);
+   if(index===0)assert.ok(out.reply.toLowerCase().includes(object));else assert.equal(out.reply,'');
+  }
+ }
+});
+
 test('asking for the current scene uses the same photo and observation request as the automatic watcher',async()=>{
  const questions={zh:'我在咖啡馆，现在是晚上，你看到啥了？',en:'It’s night and I’m in a café. What can you see?',ko:'지금 밤이고 카페 안이야. 눈앞에 뭐가 있어?'};
  for(const [language,question] of Object.entries(questions)){

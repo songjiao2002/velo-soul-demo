@@ -1598,7 +1598,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile129";
+  var se = "20261203-mobile130";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1611,7 +1611,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile129").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile130").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4767,7 +4767,8 @@ window.addEventListener('velo:ready',()=>{
   autoStart:true,showEntry:false,isActive:()=>['welcome','camera','ride'].includes(D),
   canSpeak:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&(!M?.active||!me.openingPending())&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000),
   canSpeakManual:()=>Z&&!cameraPaused&&!document.hidden&&!V.isOpen()&&!Pe&&!document.body.classList.contains('voice-playing')&&(!M?.active||!M.isBusy()),
-  prepareSpeech:()=>ue.prepare(),speak:(line,language,onState)=>ze(line,language,P,onState)
+  prepareSpeech:()=>ue.prepare(),speak:(line,language,onState)=>ze(line,language,P,onState),
+  stopUnheard:line=>{if(G?.line===line)Ce();}
  });
  document.addEventListener('velo:screen',()=>{
   // The screen renderer releases its previous GPS watch. Keep the encounter's

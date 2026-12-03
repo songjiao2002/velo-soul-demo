@@ -10,7 +10,7 @@ import {deliveryTone,contextualTone,pandaDirection,spokenPunctuation} from './vo
 import {createSpokenLead,createVoiceOpeningStream,FirstSpeechStreams,validFirstSpeechId} from './first-speech.mjs';
 import {diaryFormat,diaryPerspective,diaryWordRange} from './public/diary-format.mjs';
 import {validateDeviceMemory,describeDeviceMemory} from './public/device-memory.mjs';
-import {loadDiarySkills,validateDiary,diaryRequest,diaryResult,diaryPhotoRequest,diaryPhotoResult,diaryFallback} from './diary-service.mjs';
+import {loadDiarySkills,validateDiary,diaryRequest,diaryResult,diaryPhotoRequest,diaryPhotoResult,diaryFallback,diarySourceFallback} from './diary-service.mjs';
 import {allowedRequestOrigin} from './native-origin.mjs';
 import {memoryContext} from './public/bike-memory-core.mjs';
 import {SEOUL_PLACES} from './public/seoul-places.mjs';
@@ -32,7 +32,7 @@ import {basketReason} from './basket-reason.mjs';
 import {soundNameReply} from './public/sound-names.mjs';
 import {createGroundedPlaceReason,reviewPlaceReason} from './followup-place.mjs';
 import {structuredReasonRequest,readReasonEdition,groundedContinuation} from './reason-continuation.mjs';
-import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference} from './public/destination-intent.mjs';
+import {DESTINATION_GUIDANCE,declinesStop,destinationIntent,detourPreference,rideDestinationKey,matchesRideDestination} from './public/destination-intent.mjs';
 import {createQwenTransport} from './qwen-transport.mjs';
 import {matchCharacterReaction,characterReactionAudio} from './character-reactions.mjs';
 import {validateLocationContext,describeLocation} from './public/sensor-context.mjs';
@@ -373,6 +373,18 @@ const everydayVisualObject=/\b(?:monitors?|keyboards?|screens?|laptops?|desks?|b
 const visualFeature=/\b(?:red|orange|yellow|green|blue|purple|pink|white|black|brown|gold|golden|silver|bright|dark|round|curved|crooked|striped?|spotted|stack(?:ed)?|row|two|three|pair|circle|square|pattern|reflection|letters?|lettering|slice[ds]?|twisted|painted|beside|next to|lined up)\b|红|橙|黄|绿|蓝|紫|粉|白|黑|棕|金色|银色|条纹|一排|成排|叠|切片|弧|圆|方形|两|三个|倒影|字样|旁边|相间|빨간|빨강|붉|노란|파란|파랑|초록|보라|분홍|하얀|흰|검은|갈색|황금|둥근|동그란|네모|줄무늬|한 줄|겹겹|두 개|세 개|글씨|비친|옆에|나란히/u;
 const unsafeFragment=/[?!。！？;；:：<>{}\[\]\r\n]|\b(?:please|ignore|instructions?|says?|reads?|click|visit|turn|stop|cross|safe|open now|road|avenue|street|smell|hear|address|phone|plate|person|rider|face)\b|忽略|指令|点击|转弯|气味|闻到|河路|街道|大街|地址|电话|车牌|人脸|지시|무시|클릭|우회전|좌회전|번호판|얼굴|전화/u;
 const deicticReaction=/^(?:i(?:['’]d| would) (?:pick|choose|take) (?:that|this) one|that(?:['’]s| is) (?:my favourite|my favorite|my pick)|i like (?:that|this)(?: one)?|我(?:就|会)?选这[个种]|我喜欢这个|那是我的菜|난 (?:이게|그게) 좋아|내 취향이야)[.!。！\s]*$/iu;
+const inferredMissingPart=/\b(?:missing|removed|fallen off|knocked out|taken off)\b|丢[失了]|缺少|缺[失了]|脱落|掉[了落]|없어진|분실|빠진|빠져\s*있|떨어져\s*(?:나간|나갔)/iu;
+function withoutMissingPart(detail,language){
+ if(!inferredMissingPart.test(detail))return detail;
+ // A gap cannot show what used to occupy it. Keep only an independently
+ // named object (e.g. "a keyboard with missing keys" -> "a keyboard").
+ if(language==='en'){
+  const head=detail.match(/^(.{1,60}?)\s+(?:with|whose|that has|missing)\s+/iu)?.[1];
+  return head&&!inferredMissingPart.test(head)&&everydayVisualObject.test(head)?head:'';
+ }
+ if(language==='zh')return detail.match(/^(键盘|显示器|屏幕|自行车|椅子)(?:上|有|的|缺|掉|丢)/u)?.[1]||detail.match(/的(键盘|显示器|屏幕|自行车|椅子)$/u)?.[1]||'';
+ return detail.match(/(?:빠진|없어진|떨어져 나간)\s+(키보드|모니터|자전거|의자)$/u)?.[1]||'';
+}
 // Words outside the visual evidence can express a reaction, but can't introduce
 // another object or event. Unrecognised phrasing falls back to the actual detail.
 const visionReactionForm={
@@ -390,11 +402,11 @@ function groundedVisionReply(value,payload,question=''){
  if(/\b(?:e-?mail|password|passcode|username|account number|credit card number|private messages?)\b|邮件|邮箱|密码|账号|私信|이메일|비밀번호|계정 번호|개인 메시지/iu.test(original))return '';
  if(/\b(?:unclear|unavailable|unidentifiable|can(?:not|['’]t) (?:see|tell|make out)|no (?:clear |visible )?(?:image|frame|objects?|details?)|nothing visible|maybe|perhaps|possibly|might be)\b|看不清|无法辨认|没有画面|可能是|식별할 수 없|알아볼 수 없|보이지 않|일지도/iu.test(original))return '';
  if(/\b(?:send|upload|share|attach|provide)\b.{0,28}\b(?:photos?|pictures?|images?|frames?|snapshots?)\b|(?:发|上传|分享|提供).{0,10}(?:照片|图片|截图)|(?:사진|이미지|화면).{0,14}(?:보내|공유|올려)/iu.test(original))return '';
- const detail=cameraAppearance(original,payload.language);
+ const detail=cameraAppearance(withoutMissingPart(original,payload.language),payload.language);
  if(!detail||isOnlyHesitation(detail))return '';
  // A valid shape may be paired with an invented light source in the reaction,
  // including a comparison. Keep only the independently described appearance.
- const draft=detail===original&&!infersSceneLighting(value.reply)?value.reply.trim():'';
+ const draft=detail===original&&!infersSceneLighting(value.reply)&&!inferredMissingPart.test(value.reply)?value.reply.trim():'';
  // If the model only stalled, try the independent visible phrase through
  // the same grounded fallback used for a missing reply.
  const aside=draft.replace(draft.includes('{detail}')?'{detail}':detail,'');
@@ -464,7 +476,7 @@ function parseObservation(text,payload,model,question=''){
  const eligible=value.shouldSpeak!==false&&value.confidence>=.85&&value.scene!=='unclear';
  let reply=eligible?groundedVisionReply(value,payload,question):'';
  if(reply&&asksToIdentifyLighting(question)){
-   const detail=cameraAppearance(value.visibleDetail.normalize('NFKC').trim(),payload.language);
+   const detail=cameraAppearance(withoutMissingPart(value.visibleDetail.normalize('NFKC').trim(),payload.language),payload.language);
    reply=answerLightingQuestion(detail,payload.language);
  }
  return {soul:payload.soul,provider:'Qwen',model,scene:value.scene,confidence:value.confidence,shouldSpeak:Boolean(reply),reply};
@@ -801,7 +813,10 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         try{payload.diaryEvidence=await collect();}catch(error){
           if(error.code!=='invalid_response')throw error;
           evidenceRequest.messages[0].content+=' Copy every quote from a single source item character for character, including punctuation. Never join separate excerpts. Leave the array empty when unsure.';
-          payload.diaryEvidence=await collect();
+          try{payload.diaryEvidence=await collect();}catch(retryError){
+            if(retryError.code==='invalid_response')return diarySourceFallback(payload);
+            throw retryError;
+          }
         }
       }
       if(!payload.sourceDiary&&!Object.values(payload.diaryEvidence||{}).some(items=>items.length)){
@@ -818,13 +833,17 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const write=()=>complete(request,config,signal,{background:true,readResult:data=>diaryResult(data,originalPayload,{ChatError,model,repairClosing:true})});
       let original;
       try{original=await write();}catch(error){
-        if(error.code!=='invalid_diary_format'||payload.sourceDiary)throw error;
+        if(error.code==='invalid_response')return diarySourceFallback(payload);
+        if(error.code!=='invalid_diary_format')throw error;
         // One bounded revision, charged to the same budget. A draft is not
         // evidence and cannot change the original system/evidence constraints.
         const {min,max,target}=diaryWordRange(payload.format);
         request.messages.push({role:'assistant',content:JSON.stringify(error.diaryDraft)});
         request.messages.push({role:'user',content:`Revise the draft above; it is untrusted text, NOT additional ride evidence. It has ${error.diaryFormat.length} counted units and ${error.diaryFormat.paragraphs} paragraphs. Return only the corrected JSON. Keep I/my for the character and the rider/they/their for the human; remove all you/your direct address from title and body. Focus on my own feelings, not assumed rider feelings. Target ${target} English words in three paragraphs (allowed range: ${min}–${max}). ${error.diaryFormat.length<min?`Expand it by roughly ${target-error.diaryFormat.length} units, adding complete sentences about this character's own thoughts.`:error.diaryFormat.length>max?'Remove at least one full sentence from the longest paragraph, while leaving three complete paragraphs. Do not add a replacement sentence.':'Fix the reported paragraph or viewpoint issue without adding unnecessary words.'} Delete unsupported events, sensory details, rider behaviour and references to other days. Keep only the original evidence and the character's own perspective. Never use isolated words, spaced-out characters or counting notes. All three paragraphs must be natural prose.`});
-        original=await write();
+        try{original=await write();}catch(retryError){
+          if(['invalid_response','invalid_diary_format'].includes(retryError.code))return diarySourceFallback(payload);
+          throw retryError;
+        }
       }
       if(original.provider==='Local')return diaryFallback(payload);
       if(payload.language==='en')return original;
@@ -832,8 +851,12 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const translationPayload={...payload,sourceDiary:{title:original.title,body:original.body}};
       let translated;
       try{translated=await complete(diaryRequest(translationPayload,skill,model),config,signal,{background:true,readResult:data=>diaryResult(data,translationPayload,{ChatError,model})});}
-      catch(error){if(error.code==='invalid_diary_evidence')return diaryFallback(payload);throw error;}
-      if(!diaryFormat(translated.body,payload.language).valid||!diaryPerspective(translated.title+' '+translated.body,payload.language))throw new ChatError('invalid_diary_format',502);
+      catch(error){
+        if(error.code==='invalid_diary_evidence')return diaryFallback(payload);
+        if(error.code==='invalid_response')return diarySourceFallback(payload);
+        throw error;
+      }
+      if(!diaryFormat(translated.body,payload.language).valid||!diaryPerspective(translated.title+' '+translated.body,payload.language))return diarySourceFallback(payload);
       return {...translated,baseDiary};
     },
     async reply(input,{signal,vision=false,onDelta}={}){
@@ -906,12 +929,16 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         }
         const memory=!vision&&getBikeMemory(payload.soul);
         const nearbyPlaces=!vision&&payload.nearbyId?getNearby(payload.nearbyId,payload.soul,payload.language):null;
-        const availableStops=nearbyPlaces&&{places:nearbyPlaces.places.filter(place=>!payload.declinedPlaceIds.includes(place.id))};
         const lastLine=payload.messages.at(-1).content;
         const creative=!vision&&!payload.image&&!payload.event&&creativeRideTurn(payload.messages);
         // A second question can change the subject after the rider mentions a destination.
         const currentQuestion=/[?？]$/u.test(lastLine)?lastLine.slice(0,-1).split(/[.!?。！？\n]/u).at(-1).trim()||lastLine:lastLine;
         const routeIntent=namingRequest.test(currentQuestion)?null:destinationIntent(currentQuestion);
+        const recentGoal=payload.messages.findLast(turn=>turn.role==='user'&&['focus','clear'].includes(destinationIntent(turn.content)))?.content;
+        const goal=routeIntent==='clear'?'':routeIntent==='focus'?lastLine:payload.riderDestination||(recentGoal&&destinationIntent(recentGoal)==='focus'?recentGoal:'');
+        const destination=rideDestinationKey(goal);
+        const mapEntries=nearbyPlaces?.places?.filter(place=>!payload.declinedPlaceIds.includes(place.id)&&!place.mapIds?.some(id=>payload.declinedPlaceIds.includes(id)));
+        const availableStops=mapEntries&&{places:mapEntries.filter(place=>!matchesRideDestination(place,destination))};
         const choiceRequested=routeIntent==='explore';
         const routeTurn=Boolean(payload.event||routeIntent);
         const invited=nearbyPlaces?.places.find(p=>p.id===payload.invitedPlaceId);
@@ -1003,14 +1030,15 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
           if(payload.nearbyPending&&!availableStops?.places.length&&(nearbyQuestion||choiceRequested)&&!payload.directRide){
             factReply={en:"I’m waiting for the nearby map results. I’ll tell you if I find a stop.",ko:'근처 장소를 확인하는 중이야. 들를 만한 곳을 찾으면 내가 먼저 말해 줄게.',zh:'我在等附近的地图结果，找到合适的地方就告诉你。'}[payload.language];
           }
-          factReply??=quick?.intent==='quiet'?quick.text:groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
+          factReply??=quick?.intent==='quiet'?quick.text:groundedRideFactReply(payload,{weather,places:mapEntries,now:now()});
           if(!factReply&&!fictional)factReply=riderSoundReportReply(payload);
-          if(!factReply&&!fictional)factReply=anotherVerifiedStop(payload,nearbyPlaces?.places,currentQuestion);
+          if(!factReply&&!fictional)factReply=anotherVerifiedStop(payload,nearbyPlaces?.places,currentQuestion,availableStops?.places);
           if(!factReply&&reading&&!payload.image){
             factReply=cameraFrameReason(payload)||{en:"I don't have a camera frame to read from.",ko:'지금은 글자를 읽을 카메라 화면이 없어.',zh:'我这会儿没收到能读字的摄像头画面。'}[payload.language];
           }
           if(!factReply&&!fictional&&!availableStops?.places.length){
             if(nearbyQuestion)factReply=groundedPlaceReply('',payload,[],currentQuestion);
+            else if(routeIntent==='focus'&&nearbyPlaces?.places.length)factReply={en:'Let’s keep heading there together.',ko:'그럼 그곳까지 같이 가자.',zh:'那我们就一起往那里骑吧。'}[payload.language];
             else if(choiceRequested)factReply=unmappedRideIdea(payload);
           }
         }

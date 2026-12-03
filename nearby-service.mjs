@@ -3,6 +3,7 @@ import {allowedRequestOrigin} from './native-origin.mjs';
 import {freshPoint,suggestionPoint,rankPlaces,placeName,samePlace,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 import {SEOUL_FOREST_PLACES} from './public/seoul-forest-catalog.mjs';
+import {matchesRideDestination} from './public/destination-intent.mjs';
 const FOREST_PROVIDER='Seoul Forest catalog';
 export class NearbyError extends Error{constructor(code,status=502){super(code);this.code=code;this.status=status;}}
 const clean=s=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160):'';
@@ -74,7 +75,10 @@ export function createNearbyService({fetchImpl=fetch,now=Date.now,env=process.en
     ...field.map(place=>({...place,fieldCatalog:true})),
     ...live.filter(place=>!field.some(entry=>samePlace(entry,place)))
    ]:live;
-   const places=rankPlaces(candidates,p,soul,language,field.length?SEOUL_FOREST_RESULT_LIMIT:5);
+   // Older apps voice the list as downloaded and never send the rider's goal.
+   // Within this field site, give them individual stops rather than the park-wide marker.
+   const stops=field.length&&body.filtersDestination!==true?candidates.filter(place=>!matchesRideDestination(place,'seoulforest')):candidates;
+   const places=rankPlaces(stops,p,soul,language,field.length?SEOUL_FOREST_RESULT_LIMIT:5);
    const hasField=places.some(place=>place.fieldCatalog),hasLive=places.some(place=>!place.fieldCatalog);
    const provider=hasField&&hasLive?cached.provider+' + '+FOREST_PROVIDER:hasField?FOREST_PROVIDER:cached?.provider??FOREST_PROVIDER;
    const id=randomUUID();searches.set(id,{soul,candidates:places,at:now()});while(searches.size>300)searches.delete(searches.keys().next().value);

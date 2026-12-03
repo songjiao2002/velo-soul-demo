@@ -35,8 +35,29 @@ export function destinationIntent(text=''){
  if(asksForPlaceChoice(t))return 'explore';
  if(/\b(?:take (?:me|us) there|(?:let['’]s )?(?:go|stop) there(?: first)?|yes,? let['’]s)|\b(?:stop (?:at|by)|go to) .+? first\b|先(?:绕去|去|到)|去那[里儿]|거기\s*(?:먼저|가자|갈래)|먼저\s*(?:가자|들르)/iu.test(t))return 'stopover';
  if(directDestination.some(pattern=>pattern.test(t)))return 'focus';
+ if(/\b(?:I|we) wanna (?:go|ride|head|cycle|visit|reach)\b|\S\s+가고\s*싶/iu.test(t))return 'focus';
  if(/\b(?:I|we)(?:['’]d| would)?\s+(?:want|like|need|plan|intend)\s+to\s+(?:go|head|ride|cycle|visit|reach)|\b(?:take|guide|navigate|direct)\s+(?:me|us)\s+to\b|\b(?:let['’]s|shall we)\s+(?:go|head|ride|visit)\b|\b(?:how (?:do|can) (?:I|we) (?:get|go)|directions)\s+to\b|\b(?:I['’]m|we['’]re|I am|we are)\s+(?:going|heading|riding)\s+to\b|(?:我|我们)?(?:想|要|打算|准备)去|(?:带我|带我们|导航到|怎么去|如何去|就去|去那里|去那儿|目的地是)|(?:에|로|으로)\s*(?:가고\s*싶|갈래|갈게|가자|가려고|안내해|데려다)|(?:거기|그곳|저기)\s*(?:가자|갈래)|어떻게\s*가|목적지는/iu.test(t))return 'focus';
  return null;
+}
+
+const placeKey=text=>text.normalize('NFKC').toLowerCase().replace(/^the\s+/u,'').replace(/[\s\p{P}]+/gu,'');
+const forestNames=new Set(['Seoul Forest','Seoul Forest Park','서울숲','서울숲공원','首尔林','首尔森林','首尔森林公园','首爾林','首爾森林','首爾森林公園'].map(placeKey));
+function canonicalPlaceName(text){
+ const key=placeKey(text);
+ return forestNames.has(key)?'seoulforest':key;
+}
+export function rideDestinationKey(statement){
+ if(!statement)return '';
+ const text=statement.normalize('NFKC').trim();
+ const target=text.match(/\b(?:go|ride|head|cycle|get|going|heading|riding|directions|way|route|(?:take|guide|navigate|direct) (?:me|us))\s+(?:(?:straight|directly)\s+)?to\s+(.+)|\b(?:visit|reach|destination is)\s+(.+)/iu);
+ const chinese=text.match(/(?:目的地(?:是|改成)|(?:想|要|打算|准备|直接|带我|带我们)?去|导航到|前往|直奔|直达)\s*(.+)/u);
+ const korean=text.match(/^(?:(?:나는|난|저는|우리(?:는)?|오늘(?:은)?)\s+)*(.+?)(?:으로|로|에|까지|\s+)\s*(?:(?:쭉|곧장|곧바로|바로)\s*)?(?:가고\s*싶|갈래|갈게|가자|가려고|안내해|데려다)/u);
+ const name=(target?.[1]||target?.[2]||chinese?.[1]||korean?.[1]||text).split(/[?!。！？,，;；\n]|\.(?:\s|$)|\s+(?:before we|on the way|and then)\b/iu)[0]
+  .replace(/\s+please$|(?:吧|呀|啊)$/iu,'').trim();
+ return canonicalPlaceName(name);
+}
+export function matchesRideDestination(place,key){
+ return Boolean(key&&place&&[place.name,...Object.values(place.names||{}),...(place.aliases||[])].some(name=>name&&canonicalPlaceName(name)===key));
 }
 
 export const DESTINATION_GUIDANCE = [

@@ -1,7 +1,7 @@
 import {appFetch} from './app-network.mjs';
 import {approachingStop,freshPoint,suggestionPoint,rideInvitation,CATEGORY_NAMES,invitationCount,invitationSentenceKeys,MAX_INVITATION_QUOTE_LENGTH,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
-import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop} from './destination-intent.mjs';
+import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop,rideDestinationKey,matchesRideDestination} from './destination-intent.mjs';
 import {rideIntent} from './ride-quick-replies.mjs';
 const COPY={
  en:{entry:'Nearby ideas',title:'A little detour together?',start:'Find nearby places',refresh:'Refresh places',stop:'Pause suggestions',close:'Close',gps:'Enable location to find real places nearby.',waiting:'Waiting for a recent GPS fix. Allow location access and try outdoors.',loading:'Looking for places that suit my personality…',empty:'No matching places were found within 2 km. Try again after moving.',failed:'Places could not load. Try again in a moment.',busy:'The place service is busy. Please try again later.',routeFailed:'A cycling route could not be found. Try another place or open BRouter.',routing:'Planning a cycling route…',route:'Plan cycling route',view:'Show route on map',clear:'Clear route',listen:'Hear suggestion',source:'Place information',privacy:'Finding places shares your location with our server, which queries an approximate area through Overpass or OpenFreeMap. Planning a route shares the start and destination with BRouter. Your full ride trail is not sent.',scope:'Within 2 km · distances below are straight-line estimates · opening now is not verified.',routeNote:'Cycling route estimate. Some sections may require walking your bike; follow signs on site. The dashed line is a proposed route, not your recorded trail.',auto:'Nearby suggestions are on for this ride. I will wait until our conversation is quiet.',more:'Open in BRouter',minutes:'min',estimated:'Estimated',preferences:{lumi:'Mori · sights, art & discoveries',mori:'Lulu · parks, gardens & a gentle pause',bori:'Popo · cafés, bakeries & food'},why:{lumi:'Something new to discover together.',mori:'I’d choose a stop like this for a breather.',bori:'A possible stop for something tasty.'}},
@@ -18,8 +18,8 @@ const nearbyLineKeys={lumi:'velo.mori.nextNearbyLine',mori:'velo.lulu.nextNearby
 const offerInterval={lumi:70000,mori:95000,bori:80000};
 const asksForQuiet=/^(?:(?:please\s+)?(?:be quiet|stay quiet|stop talking|do not disturb|don't disturb me|no more (?:suggestions|recommendations)|let['’]s (?:ride in silence|ride quietly))|(?:请|先|我们)?(?:别说话|安静一下|安静一会儿?|勿打扰|不要再推荐了?)|(?:우리\s*)?(?:조용히\s*(?:가자|갈래|타자)|말\s*걸지\s*마|추천\s*그만))(?:[,.!?，。！？\s]|$)/iu;
 export class NearbyCompanion{
- constructor({getPoint,getRoutePoint=getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,isActive=()=>!!doc.querySelector('.camera-fullscreen'),autoStart=false,showEntry=true,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
-  Object.assign(this,{getPoint,getRoutePoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,isActive,autoStart,showEntry,canSpeak,canSpeakManual,prepareSpeech,speak,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
+ constructor({getPoint,getRoutePoint=getPoint,getSoul,getLanguage,getVoiceLanguage=getLanguage,getSession,ensureGPS,getGPSState=()=>'',isPaused=()=>false,isActive=()=>!!doc.querySelector('.camera-fullscreen'),autoStart=false,showEntry=true,canSpeak,canSpeakManual=canSpeak,prepareSpeech=()=>{},speak,stopUnheard=()=>{},onRoute=()=>{},onClearRoute=()=>{},fetchImpl=appFetch,document:doc=globalThis.document,now=Date.now}){
+  Object.assign(this,{getPoint,getRoutePoint,getSoul,getLanguage,getVoiceLanguage,getSession,ensureGPS,getGPSState,isPaused,isActive,autoStart,showEntry,canSpeak,canSpeakManual,prepareSpeech,speak,stopUnheard,onRoute,onClearRoute,fetchImpl,doc,now});this.serial=0;this.session=null;this.enabled=false;this.seen=[];this.lastSpoken=-Infinity;this.state='gps';this.speechSerial=0;
   this.onClick=e=>{const b=e.target.closest?.('[data-nearby]');if(!b)return;const a=b.dataset.nearby;if(a==='open')this.open();else if(a==='close')this.dialog.close();else if(a==='start')this.enable();else if(a==='stop'){this.autoPaused=true;this.enabled=false;this.pendingSpeech=null;this.cancelUnheardOffer();this.cancel();this.render();}else if(a==='route')void this.plan(b.dataset.place);else if(a==='listen')this.listen(b.dataset.place);else if(a==='view'&&this.route){this.dialog.close();this.onRoute(this.route);}else if(a==='clear'){this.route=null;this.selectedPlace=null;this.onClearRoute();this.render();}};
   doc.addEventListener('click',this.onClick);this.onVisibility=()=>{if(doc.hidden){this.retryInterrupted=this.state==='loading';this.cancel();}};doc.addEventListener('visibilitychange',this.onVisibility);
   this.onGesture=()=>{if(this.autoStart&&this.isActive()&&!this.isPaused()){this.prepare();this.audioBlocked=false;}};
@@ -36,7 +36,14 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
  riderTurn(text=''){
   const quiet=rideIntent(text)==='quiet';
   const intent=quiet?null:destinationIntent(text);
-  if(intent==='focus')this.riderDestination=String(text).trim().slice(0,400);
+  if(intent==='focus'){
+   this.riderDestination=String(text).trim().slice(0,400);
+   const destination=rideDestinationKey(this.riderDestination);
+   if(matchesRideDestination(this.blockedPlace,destination))this.blockedPlace=null;
+   if(matchesRideDestination(this.awaitingPlayback?.place,destination)){
+    const line=this.awaitingPlayback.line;this.cancelUnheardOffer();this.stopUnheard(line);
+   }
+  }
   if(intent==='clear')this.riderDestination=null;
   const preference=quiet||asksForQuiet.test(text.trim())?'direct':detourPreference(text);
   if(asksForPlaceChoice(text))this.requestedIdea=true;
@@ -59,7 +66,8 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
   // Only associate the reply with a map entry when one named candidate is unambiguous.
   const normalize=text=>text.normalize('NFKC').toLowerCase();
   const reply=normalize(turn.reply);
-  const matches=this.result.places.filter(place=>[place.name,...Object.values(place.names||{})]
+  const destination=rideDestinationKey(this.riderDestination);
+  const matches=this.result.places.filter(place=>!matchesRideDestination(place,destination)&&[place.name,...Object.values(place.names||{})]
    .some(name=>name&&reply.includes(normalize(name))));
   if(matches.length!==1)return;
   const choice=asksForPlaceChoice(turn.user);
@@ -105,7 +113,7 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
   if(manual)this.prepare();
   const soul=this.getSoul(),language=this.getVoiceLanguage();
   const placeIndex=this.seen.findIndex(other=>samePlace(p,other));
-  if(!manual&&soul==='mori'&&(placeIndex>=0||this.declinedPlaces.some(other=>samePlace(other,p))))return null;
+  if(!manual&&(matchesRideDestination(p,rideDestinationKey(this.riderDestination))||this.declinedPlaces.some(other=>samePlace(other,p))||soul==='mori'&&placeIndex>=0))return null;
   const count=invitationCount(soul),storageKey=nearbyLineKeys[soul];
   if(this.offerStart==null){
    this.offerStart=0;
@@ -137,7 +145,7 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
   }
   const serial=++this.speechSerial,session=this.session;
   this.setSpeechStatus('voiceLoading');
-  const pending=this.awaitingPlayback={place:p,at:this.now()};
+  const pending=this.awaitingPlayback={place:p,line:turn.line,at:this.now()};
   const onState=state=>{
    if(serial!==this.speechSerial||session!==this.session||session!==this.getSession()||soul!==this.getSoul())return;
    this.setSpeechStatus(({loading:'voiceLoading',playing:'voicePlaying',ended:'',blocked:'voiceBlocked'})[state]??'voiceFailed');
@@ -205,7 +213,8 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
   if(this.blockedPlace&&this.canSpeak()){const retry=this.blockedPlace;this.blockedPlace=null;if(this.say(retry)===false)this.blockedPlace=retry;return;}
   const moving=this.hasMoved(point);
   if(!this.result||!this.canSpeak()||(!this.requestedIdea&&this.now()<this.declineUntil))return;
-  const excluded=[...this.seen,...this.declinedPlaces,...this.exhaustedOffers.filter(x=>x.language===this.getVoiceLanguage()).map(x=>x.place)];
+  const destination=rideDestinationKey(this.riderDestination);
+  const excluded=[...this.seen,...this.declinedPlaces,...this.result.places.filter(p=>matchesRideDestination(p,destination)),...this.exhaustedOffers.filter(x=>x.language===this.getVoiceLanguage()).map(x=>x.place)];
   if(!this.offerAnchor||this.requestedIdea){
    const first=this.result.places.find(p=>this.currentPlace(p)&&!excluded.some(q=>samePlace(p,q)));
    if(first)this.say(first);
@@ -245,7 +254,7 @@ reset(){this.cancel();this.autoPaused=false;this.awaitingPlayback=null;this.retr
  async search(){
   const point=this.getPoint();if(!suggestionPoint(point,this.now())||this.isPaused())return;this.cancel();const serial=this.serial,soul=this.getSoul(),controller=new AbortController();this.controller=controller;this.result=null;this.pendingSpeech=null;this.retryInterrupted=false;this.state='loading';this.lastSearch=this.now();this.lastPoint={...point};this.render();
   const timer=setTimeout(()=>controller.abort(),30000);
-  try{const r=await this.fetchImpl('/api/places/nearby',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({point,soul,language:this.getLanguage()}),signal:this.controller.signal});const d=await r.json();if(!r.ok)throw Error(d.error);if(serial!==this.serial||soul!==this.getSoul())return;
+  try{const r=await this.fetchImpl('/api/places/nearby',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({point,soul,language:this.getLanguage(),filtersDestination:true}),signal:this.controller.signal});const d=await r.json();if(!r.ok)throw Error(d.error);if(serial!==this.serial||soul!==this.getSoul())return;
    if(!Array.isArray(d.places)||d.soul!==soul)throw Error('places_unavailable');this.result=d;this.failureAt=null;this.state=d.places.length?'ready':'empty';this.pendingSpeech=d.places.find(p=>!this.seen.some(q=>samePlace(p,q)))||null;
   }catch(e){if(serial!==this.serial)return;this.failureAt=this.now();this.state=e.message==='places_busy'?'busy':'failed';}finally{clearTimeout(timer);if(serial===this.serial){this.controller=null;this.render();}}
  }
