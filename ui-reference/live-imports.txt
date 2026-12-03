@@ -1,6 +1,6 @@
 import {appFetch as liveFetch,getDeviceMedia as liveDeviceMedia} from './app-network.mjs';
 import {generateRideDiary as liveDiary,DIARY_GENERATION_COPY as liveDiaryCopy} from './diary-generation.mjs';
-import {rideDiary as liveRideDiary,DIARY_COPY as liveDiaryLabels} from './journey-diary.mjs';
+import {rideDiary as liveRideDiary,usesBriefDiary,fragmentAfterword,DIARY_COPY as liveDiaryLabels} from './journey-diary.mjs';
 import {CloudSpeechPlayer as LiveSpeech} from './cloud-speech.mjs';
 import {setMediaTempo as liveSetMediaTempo} from './speech-tempo.mjs';
 import {HandsFreeConversation as LiveConversation} from './hands-free.mjs';
@@ -22,6 +22,8 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
-import {captureVisionFrame as liveCameraFrame,createVisionProbe,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
+import {captureVisionFrame as liveCameraFrame,questionCameraContext,createVisionProbe,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
 import {rideIntent as liveRideIntent} from './ride-quick-replies.mjs';
 import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';
+import {installResearchRecording} from './research-controls.mjs';
+import {deleteResearchRecording} from './research-recorder.mjs';

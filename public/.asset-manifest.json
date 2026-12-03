@@ -1,45 +1,45 @@
 {
-  "version": "20261203-mobile125",
+  "version": "20261203-mobile126",
   "files": {
     "/index.html": {
-      "size": 9974,
-      "sha256": "f8341c42097129d53a99aafb099a76199827b3e3be6058d65b1eb36364113f36",
+      "size": 10138,
+      "sha256": "e69b5578d0b4b17a769a5416674506f1988b6b60b172cf4a0a6c643cf1e17327",
       "br": {
-        "size": 3882,
-        "sha256": "4f84b1b7d4427bcf1607c95700193d641d9801c166606bfdb6373cc4d58dfd6d",
+        "size": 3931,
+        "sha256": "e6730abf4d6e3ab1ef6958af637f246352df44d491cef07a9b959b8cd8c66bd1",
         "suffix": ".br"
       },
       "gzip": {
-        "size": 4680,
-        "sha256": "7bbc6d4e6b4f873cc2d9cf9ce71c9f0fc52a4aeaee57ea234a04697b0b4326b7",
+        "size": 4729,
+        "sha256": "406cb08a4156297f7e7aa440b54529ce83df30379609a1ad9c3caa97589a983b",
         "suffix": ".gz"
       }
     },
     "/boot.js": {
       "size": 2905,
-      "sha256": "4ea06c777e26cb290bcc2036d61b18fa9030f2b34e9dbf007ff1921180d80c97",
+      "sha256": "f23f7de3f6290c88fb787b7c788338137d1d63e0b97623d64140bdee5cd3b26b",
       "br": {
         "size": 1111,
-        "sha256": "c972dd9c15d3059cfb53cc2d8f77f982d57a328335b6ec47d7fb19e0a8c08c13",
+        "sha256": "d578dc6033dda39a855fdef5f14a4e119571e146ada40274d1a14afdd98e61db",
         "suffix": ".br"
       },
       "gzip": {
-        "size": 1298,
-        "sha256": "523cfc079c125f937027018ddaf2cf78b40535db1302031dfb50f08f0fdf77ed",
+        "size": 1299,
+        "sha256": "60b0ec119bc6041c17044bb8055dbce74ac449732bb014904a8f2951ef2c73ed",
         "suffix": ".gz"
       }
     },
     "/app.bundle.js": {
-      "size": 759749,
-      "sha256": "c67e14f1b519dc09aea7c71000972afa009b5f8d5a074eb5835a79e1054f512e",
+      "size": 794690,
+      "sha256": "ab60da1d241ed553b45ba435cc37cafb8434f91db0764a8f08a8fa06ab304b9f",
       "br": {
-        "size": 192035,
-        "sha256": "56144b2defd1452c4d80549eef88414bdc68fd3be2280b62802927ac691ce970",
+        "size": 203604,
+        "sha256": "25f34e7e4f294a53791fdac9a78e29709e885198df0b3f686cf4ada9cc731fd2",
         "suffix": ".br"
       },
       "gzip": {
-        "size": 287594,
-        "sha256": "b25f367f08c1c752cad9c1064893244783b5a958209acff5b07b98a11a619e47",
+        "size": 301144,
+        "sha256": "3b99ea2962362572f77523fc223580114ce7fcde2895ca7c0fecd81b633a2b45",
         "suffix": ".gz"
       }
     },
@@ -86,16 +86,16 @@
       }
     },
     "/native-layout.css": {
-      "size": 6100,
-      "sha256": "05f3874dfff21eeb825bf9accdc2fb7ecf3cc2e4ef035832e1e6fe08d1803b2e",
+      "size": 8214,
+      "sha256": "945e882ac8c82e0a5b4d24deb235b277d85f375391fae72fde4d373465285407",
       "br": {
-        "size": 1535,
-        "sha256": "a6ee9fe14506c11b0a33466712092cabc5e3f1510823472a04e75122bc013366",
+        "size": 2089,
+        "sha256": "f42b3e93be07da0cbde9e47fef5e9f556a362e8a74b34034aad34005c301b938",
         "suffix": ".br"
       },
       "gzip": {
-        "size": 1683,
-        "sha256": "b67115851b995935e95f519db23890de74f9c5c930f4ec1bd9ed63dd6d72e10e",
+        "size": 2297,
+        "sha256": "ed6da8693ebee9c7b4edee3501511ec067a8e1d0b896ec80e54fcbe8926fe3c9",
         "suffix": ".gz"
       }
     },

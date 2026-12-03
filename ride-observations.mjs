@@ -66,7 +66,23 @@ function unsupportedSource(sentence,payload){
   }
   return false;
 }
+// Daylight is easy to infer from brightness, but a bright patch alone cannot
+// identify its source. Match a current observation, never a quotation or a
+// general fact about the sun, when deciding whether that inference was made.
+const sunlightAssertions=[
+  /^(?:(?:oh|wow|hey|look|look at that|right (?:here|there)|in (?:this|the) (?:frame|picture))[,!: —-]+)*(?:(?:i|we) (?:can |just |clearly |can clearly )?(?:see|saw|spot|spotted|noticed) (?:the |that |some |bright |warm |golden )*(?:sun|sunshine|sunlight|sunbeams?)\b|(?:the sun(?:'s| is) (?:out|shining)|the sun (?:just )?(?:came|peeked) out|(?:the |that |some )?(?:sunlight|sunshine) (?:is |was )?(?:pouring|streaming|shining|falling|coming|filtering)|(?:that's|that is|there's|there is) (?:the |some |definitely )?(?:sunshine|sunlight))\b)/iu,
+  /^(?:(?:哇|咦|嘿|快看|你看|看|瞧|看那边|你瞧|镜头里|画面里|眼前)[,、!:\s]*)*(?:我(?:们)?(?:也|刚刚|刚才|刚|正好|清楚地|能|可以|确实|亲眼)*\s*)?(?:看到|看见|瞧见)了?(?:有|一束|一道|一缕|明亮的|暖暖的|金色的)?(?:太阳光?|阳光|日光)/u,
+  /^(?:(?:哇|咦|快看|你看|看|瞧)[,、!:\s]*)*(?:(?:画面[里中]|镜头里|这儿|那儿|这|那|这里|那边)(?:明明是|就是|是|有)(?:一束|一缕|一道)?(?:太阳光?|阳光|日光)|太阳(?:已经|正好|终于|刚刚|刚)?(?:出来了|露出来了|露头了)|(?:这|那|一束|一缕)?(?:阳光|日光|太阳光)(?:正|刚好|就)?(?:照在|洒在|透过|照进|洒进|照过来))/u,
+  /^(?:(?:와|봐|저기|여기|지금|화면에(?:는)?|카메라에(?:는)?|내\s*눈에|내가|나도|방금)[,!！:\s]*)*(?:저\s*|밝은\s*|따뜻한\s*|환한\s*)?(?:햇살|햇빛|태양|해)(?:을|를|이|가|도|는)?\s*(?:(?:지금|저기|잘|반짝)\s*)?(?:보여|보이네|보인다|보였어|봤어|떠\s*있|떴네|떴어|비치네|비치고\s*있|들어오네|쏟아지네)/u
+];
+const indirectSunlight=/["“”「」『』]|\b(?:if|imagine|pretend|usually|always|sometimes|according to|you (?:said|mentioned)|in (?:a|the|our|my) (?:story|dream|painting)|in (?:a |the )?(?:book|video game)|yesterday|tomorrow|on mars|in space|solar system|would be)\b|如果|假设|假如|想象|有时|通常|昨天|明天|火星|太阳系|你说|据说|故事里|画里的|만약|상상|보통|어제|내일|화성|우주|소설|이야기\s*속|(?:봤|보인|비친)다고/iu;
+export function assertsCurrentSunlight(text){
+  if(!text||indirectSunlight.test(text))return false;
+  const sentences=text.normalize('NFKC').replace(/[’‘]/gu,"'").match(/[^\n.!?。！？]+[.!?。！？]*/gu)||[];
+  return sentences.some(line=>!/[?？]/u.test(line)&&sunlightAssertions.some(rule=>rule.test(line.trim())));
+}
 export function claimsUnframedSight(sentence){
+  if(assertsCurrentSunlight(sentence))return true;
   const text=sentence.replace(/(\bon (?:my|our|the) map|地图上|지도에는)[,，]\s*/giu,'$1 ');
   return text.split(/[;；]|(?:,\s*|\s+)(?:but|yet)\s+|(?:,\s*|\s+and\s+)(?=(?:I|we)\s)|但(?:是)?|不过|하지만|[，,](?=我|咱们|나도|내가)/iu).some(clause=>{
     if(imagined.test(clause)||nonVisualSee.test(clause))return false;

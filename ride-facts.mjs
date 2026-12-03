@@ -1,5 +1,27 @@
 import {SEOUL_PLACES} from './public/seoul-places.mjs';
+import {assertsCurrentSunlight} from './ride-observations.mjs';
+import {currentViewQuestions} from './public/input-language.mjs';
 import {WEATHER_CODES,weatherFresh,weatherSummary} from './public/weather-core.mjs';
+
+const cameraFrameReasons={
+  off:{en:'The camera is off, so I haven’t received a picture.',ko:'카메라가 꺼져 있어서 화면을 받지 못했어.',zh:'摄像头还没开启，所以我没收到画面。'},
+  paused:{en:'Camera sharing is paused. I can see a new frame once you resume it.',ko:'화면 공유가 일시 정지돼 있어. 공유를 다시 켜면 새 화면을 볼 수 있어.',zh:'相机画面分享已暂停。恢复分享后，我就能看新画面了。'},
+  starting:{en:'The camera is starting. Its first picture hasn’t arrived yet.',ko:'카메라가 켜지는 중이야. 아직 첫 화면이 도착하지 않았어.',zh:'摄像头正在启动，第一帧还没传过来。'},
+  unclear:{en:'The latest image has too little detail for me to make anything out.',ko:'방금 화면은 구분할 수 있는 부분이 너무 적어서 알아보기 어려워.',zh:'刚才的画面缺少能辨认的细节，我没看清。'},
+  unavailable:{en:'The app couldn’t capture a still from the camera preview this time.',ko:'방금 앱이 카메라 미리보기에서 사진 한 장을 가져오지 못했어.',zh:'这次应用没能从相机预览里取到一张图。'},
+  blocked:{en:'Camera access hasn’t been granted. You can allow it in the camera permissions.',ko:'카메라 사용 권한이 없어. 권한 설정에서 카메라를 허용하면 돼.',zh:'应用还没有摄像头权限，可以在权限设置里允许使用相机。'}
+};
+export function validCameraFrameStatus(value){
+  return typeof value==='string'&&Object.hasOwn(cameraFrameReasons,value)?value:null;
+}
+export function cameraFrameReason(payload){
+  return !payload.image&&cameraFrameReasons[validCameraFrameStatus(payload.cameraFrameStatus)]?.[payload.language]||null;
+}
+export function cameraFrameProblem(question){
+  return /\b(?:why|how come)\b|为什么|為什麼|怎么|怎麼|为啥|왜/iu.test(question)&&
+    /\b(?:camera|frame|preview|live view)\b|摄像头|攝像頭|镜头|鏡頭|相机|相機|画面|畫面|카메라|화면/iu.test(question)&&
+    /\b(?:can(?:not|['’]t)|(?:do|does|did)n['’]t) (?:you |i |we |it |the app )?(?:see|get|capture|take|receive|access|open|share|show|load|have|turn on)\b|\b(?:no|missing|blank) (?:camera |live )?(?:frame|preview|picture|view|image)|\b(?:camera|frame|preview)\b.{0,20}\b(?:missing|blank|unavailable|off|paused|blocked)\b|(?:看|收|取|拿|抓|拍)不到|(?:没有|沒有|没收到|没拿到|不显示|无法获取|没开)(?:摄像头|相机|镜头|画面|图像|camera|frame)|(?:摄像头|相机|画面).{0,8}(?:打不开|没有显示|是空的|黑屏)|안\s*(?:보|나오|떠|열)|(?:화면|프레임)(?:이|은)?\s*(?:없|안\s*잡|못\s*받)|못\s*(?:보|받)/u.test(question.toLowerCase());
+}
 
 // These are requests for a concrete observation, not topic keywords. An offer
 // to go somewhere, a story about the weather, and a question about how a camera
@@ -49,14 +71,7 @@ const requests={
   /(?:你|现在|刚刚).{0,8}闻(?:到|见).{0,18}(?:吗|什么|没有)|这是什么(?:味道|气味)/u,
   /(?:무슨|어떤)\s*(?:냄새|향).{0,8}(?:나|맡)|(?:너도|지금|빵|커피).{0,8}냄새.{0,6}(?:맡|나[?？]|나니|나지)/u
  ],
- sight:[
-  /\b(?:describe (?:what you see|the (?:live |current )?(?:view|scene|surroundings)(?: around (?:us|you))?)|what are (?:you|we) seeing|what(?:'s| is) (?:visible|in view)(?: right now)?|what (?:did|have) (?:you|we) (?:just )?(?:spot|spotted|pass|passed))\b/u,
-  /(?:描述|说说|讲讲)(?:一下)?(?:你(?:眼前|面前|现在|刚才)|当前画面|眼前的景色)|你(?:刚才|刚刚|现在)(?:瞧见|看见|看到)(?:了)?啥/u,
-  /(?:눈앞에|주변에|지금)\s*.{0,15}(?:뭐가 있니|뭐가 있어|풍경을 (?:말해|설명해))|(?:지금|방금)\s*뭘?\s*봤/u,
-  /\b(?:what (?:can|do|did) you see|(?:can|do|did) you see (?:this|that|the|anything|any |a |my )|what(?:'s| is) (?:in front of (?:us|me)|in (?:the|this) (?:camera|frame|picture|photo))|what (?:colou?r|shape) is (?:this|that|the|my) |what does (?:this|that|the) (?:sign|menu board|notice|label) say|what are we (?:riding past|looking at))\b/u,
-  /(?:你.{0,5})?(?:看见|看到|看得见|看得到).{0,18}(?:什么|吗|了吗|没有)|(?:镜头|相机|画面|照片|屏幕)里.{0,12}(?:有什么|是什么|有啥|看到了啥)|(?:前面|眼前|那边|那辆|这辆|那台|这台|这块牌子).{0,12}(?:是什么|有什么|什么色|什么颜色|写了什么)/u,
-  /(?:지금|화면에|카메라에|앞에|저기|뭐가|뭐|무엇이|어떤\s*게).{0,12}(?:보여|보이니|보이나|보이지)|(?:저|이|그)\s*(?:차|자동차|간판|표지판).{0,12}(?:무슨\s*색|어떤\s*색|뭐라고\s*쓰)/u
- ],
+ sight:currentViewQuestions,
  weather:[
   /\b(?:(?:what(?:'s| is) (?:the )?(?:weather|temperature|forecast)(?: like)?|how(?:'s| is) (?:the )?weather|is it (?:raining|snowing|sunny|windy|foggy|cold|hot|cloudy))(?: outside| here| today| now| right now| at the moment| for (?:this|our) ride)*[?.! ]*$|will it (?:rain|snow) (?:soon|here|today|this (?:morning|afternoon|evening)|on (?:our|this) ride)\b)/u,
   /(?:现在|今天|这里|附近|当地|外面|待会儿?|一会儿?).{0,12}(?:天气|气温|温度).{0,8}(?:怎样|怎么样|如何|多少|好吗|呢|[?？]|$)|(?:天气|气温)(?:怎么样|如何|多少度|好吗)|(?:现在|今天|这里|附近|外面|等下|待会儿?).{0,10}(?:会下雨|在下雨|下雨了|下雨|下雪|刮风)(?:吗|没|了没|[?？])|现在多少度/u,
@@ -286,7 +301,7 @@ function answerRideFact(payload,{weather,places=[],now=Date.now()}={}){
  if(isFictionalRideRequest(text)||general.test(text)||quoting.test(text))return null;
  if(rememberedConversation.test(text)&&otherCompanion(text,payload.soul))return memoryReply(payload,c,text);
  const follow=followUpFact(payload.messages,text);
- const kind=follow?.kind||directKind(text)||clarifiedPlaceKind(payload.messages,text,places);
+ const kind=cameraFrameProblem(text)?'sight':follow?.kind||directKind(text)||clarifiedPlaceKind(payload.messages,text,places);
  if(!kind)return null;
  const subject=follow?.subject||text;
  if(kind==='memory')return memoryReply(payload,c,subject);
@@ -295,6 +310,7 @@ function answerRideFact(payload,{weather,places=[],now=Date.now()}={}){
    (/^(?:我|我们)(?:刚才|刚刚|现在)?(?:看到|听到|闻到).{1,60}(?:都|就|所以).{1,60}[。！!.]?$/u.test(text)||
     /(?:들려서|보여서).{0,26}(?:멈췄어|했어|같아|좋아)[.! ]*$/u.test(text)))return null;
  if(payload.image&&(kind==='sight'||kind==='menu'&&/in (?:this|the) (?:photo|image|picture)|menu board|照片上|图中|사진\s*속|메뉴판에/u.test(text)))return null;
+ if(kind==='sight')return cameraFrameReason(payload)||c.sight;
  if(kind==='weather'||kind==='forecast'||kind==='wind'){
   const detail=['forecast','wind'].find(key=>requests[key].some(pattern=>pattern.test(text)));
   return weatherReply(detail||kind,text,payload.language,weather,now,c);
@@ -358,7 +374,33 @@ const missingFollowups={
  }
 };
 
+const nightOrIndoors=[
+ /^(?:(?:no|actually|but|wait|hang on)[, ]+)*(?:(?:it(?:'s| is)|it's already) (?:already |actually |still |currently )?(?:night(?:time)?|night[- ]time|the middle of the night)|(?:i'm|i am|we're|we are) (?:actually |still |currently )?(?:indoors|inside))(?: (?:now|right now|here|already|though|outside))*$/u,
+ /^(?:(?:不对|不是吧|可是|但是|可|但|其实|明明)[, ]*)*(?:(?:(?:我这边|我们这里|这里|外面|现在|这会儿|都|已经|明明|才|就是|是)*)(?:晚上|夜里|夜晚|半夜|深夜)|(?:我(?:们)?|咱们)(?:这会儿|现在|明明|其实|还)?(?:是|就)?在(?:室内|屋里|屋内|房间里|房里))(?:了|呢|呀|啊|吧|的|嘛|诶)*$/u,
+ /^(?:(?:아니|아니야|근데|그런데|하지만|사실)[, ]*)*(?:(?:우리|난|나|저|저희|여기|밖)(?:는|은|가|이|도)?\s*)?(?:(?:지금[은도]?|벌써|이미|분명)\s*)*(?:밤(?:이야|이에요|입니다|이거든요?|이잖아요?|인데요?|이라니까요?|이네요?)|(?:실내|방\s*안|집\s*안)(?:야|예요|에요|입니다|인데요?|잖아요?|에\s*있(?:어요?|는데요?)))$/u
+];
+const sunlightChallenge=/(?:[,，。.!！;；—\s]*(?:where (?:did|do|can) you see (?:the |any )?(?:sun|sunlight)|how (?:can|could) (?:you see (?:the |any )?(?:sun|sunlight)|(?:that|it) be sunlight)|(?:你)?(?:从?哪(?:里|儿)?|怎么(?:可能)?|怎会|怎么会)(?:来|能)?(?:的|看到|看见|有)(?:的|了)?(?:太阳光?|阳光)|哪(?:儿|里)?来(?:的)?(?:太阳光?|阳光)|(?:무슨|어디에?서?)\s*(?:해|햇빛|햇살|태양)(?:이야|이에요|을?\s*봤어|이?\s*보여)?))[?？!！。.,，\s]*$/iu;
+const sunlightRetraction={
+ en:{lumi:"I jumped to a conclusion about the sun. I can’t tell what the light source was.",mori:"I shouldn’t have called it sunlight. I can’t tell what lit the scene.",bori:"I take back what I said about the sun. That was a guess on my part."},
+ ko:{lumi:'해를 봤다고 너무 빨리 단정했어. 어디서 나는 빛인지는 모르겠어.',mori:'햇빛이라고 한 건 내 착각이야. 어떤 빛인지는 알 수 없어.',bori:'아까 해 얘기는 취소할게. 내가 지레짐작했어.'},
+ zh:{lumi:'我刚才太快就认定是太阳了。光到底从哪儿来，我说不准。',mori:'刚才我不该说那是阳光。我没法确认光源。',bori:'我收回刚才关于太阳的判断。那是我猜的。'}
+};
+function correctedSunlight(payload){
+ const messages=payload.messages||[];
+ const rider=messages.at(-1),companion=messages.at(-2);
+ if(payload.event||rider?.role!=='user'||companion?.role!=='assistant')return null;
+ const text=normalized(rider.content),withoutChallenge=text.replace(sunlightChallenge,'');
+ if(withoutChallenge===text&&/[?？]/u.test(text))return null;
+ const report=withoutChallenge.replace(/[\s.!。！,，]+$/u,'');
+ if(!nightOrIndoors.some(rule=>rule.test(report))||!assertsCurrentSunlight(companion.content))return null;
+ const previous=messages.at(-3);
+ if(previous?.role==='user'&&(isFictionalRideRequest(previous.content)||quoting.test(normalized(previous.content))))return null;
+ return sunlightRetraction[payload.language]?.[payload.soul]||null;
+}
+
 export function groundedRideFactReply(payload,context){
+ const correction=correctedSunlight(payload);
+ if(correction)return correction;
  const reply=answerRideFact(payload,context);
  if(!reply)return null;
  const history=payload.messages.slice(0,-1).filter(m=>m.role==='assistant').map(m=>m.content);

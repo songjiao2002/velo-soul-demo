@@ -44,6 +44,27 @@ export function captureVisionFrame(video,{withSignature=false}={}){
  return withSignature?{image,signature:frameSignature(pixels,canvas.width,canvas.height)}:image;
 }
 
+export function questionCameraContext({state,code,paused,video,withImage,capture=captureVisionFrame}){
+ const cameraConnected=state==='live'&&!paused;
+ if(!withImage)return {cameraConnected};
+ let status;
+ if(paused)status='paused';
+ else if(state==='error')status=['NotAllowedError','PermissionDeniedError','SecurityError'].includes(code)?'blocked':'unavailable';
+ else if(state==='requesting')status='starting';
+ else if(!cameraConnected)status='off';
+ else if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)status='starting';
+ else{
+  const track=video.srcObject?.getVideoTracks?.()[0];
+  if(track?.readyState==='ended'||track?.muted)status='unavailable';
+  else try{
+   const image=capture(video);
+   if(image)return {cameraConnected:true,image};
+   status='unclear';
+  }catch{status='unavailable';}
+ }
+ return {cameraConnected,context:{cameraFrameStatus:status}};
+}
+
 function hasVisualContrast(pixels){
  // Sample per-channel contrast so even an isoluminant coloured sign survives.
  // Near-uniform frames cannot support a scene description.

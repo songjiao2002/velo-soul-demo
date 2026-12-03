@@ -1,5 +1,6 @@
 import {appFetch,speechSocketURL,getDeviceMedia,isNative} from './app-network.mjs';
 import {ConversationAudioSession} from './audio-session.mjs';
+import {cloneResearchMicrophone} from './research-audio.mjs';
 import {BUILD} from './build-version.mjs';
 import {rideIntent} from './ride-quick-replies.mjs';
 import {prepareStandby,StreamingTranscriber} from './asr-stream.mjs';
@@ -88,7 +89,8 @@ export class MicrophoneInput {
       // Start resume and permission capture in the original user gesture. Both
       // waits must settle when stopped, even if the browser never resolves them.
       const resume=Promise.resolve(context.resume());resume.catch(()=>{});
-      const request=getDeviceMedia(this.constraints(),this.mediaDevices,{isCurrent:()=>serial===this.serial}).then(stream=>{
+      const shared=cloneResearchMicrophone(this.audioSession,this.audioSession.inputDeviceId);
+      const request=(shared?Promise.resolve(shared):getDeviceMedia(this.constraints(),this.mediaDevices,{isCurrent:()=>serial===this.serial})).then(stream=>{
         if(serial!==this.serial){stream.getTracks().forEach(t=>t.stop());return;}
         this.stream=stream;this.audioSession.captureReady(this);return stream;
       });
@@ -150,7 +152,8 @@ export class MicrophoneInput {
       if(!force&&this.stream?.getTracks().every(t=>t.readyState!=='ended'&&!t.muted))return;
       this.dropGraph();this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;
       let discard=false;
-      const request=getDeviceMedia(this.constraints(),this.mediaDevices,{isCurrent:()=>!discard&&valid()}).then(stream=>{
+      const shared=cloneResearchMicrophone(this.audioSession,this.audioSession.inputDeviceId);
+      const request=(shared?Promise.resolve(shared):getDeviceMedia(this.constraints(),this.mediaDevices,{isCurrent:()=>!discard&&valid()})).then(stream=>{
         if(discard||!valid()){stream.getTracks().forEach(t=>t.stop());throw Error('cancelled');}return stream;
       });
       try{

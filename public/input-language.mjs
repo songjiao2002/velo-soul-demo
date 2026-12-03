@@ -36,4 +36,18 @@ export function frameReadingRequest(text){
  if(!reading.test(text)||/\b(?:translate|translation|story|as a metaphor)\b|翻译|故事|번역|이야기를 지어/iu.test(text))return null;
  return /\b(?:single word|one word)\b|(?:一个|那个|一个个).{0,5}单词|단어\s*(?:하나|한 개)/iu.test(text)?'word':'text';
 }
-export function needsCamera(text){return Boolean(frameReadingRequest(text))||/看|画面|镜头|摄像|眼前|颜色|这是什么|那是什么|\b(see|look|camera|colour|color|in front|what(?:'s| is) (?:this|that|it))\b|보여|보이|보여줘|보이는|보니|봐|봤|카메라|색|이거|저거|무엇|풍경/iu.test(text);}
+// The phone and the no-frame reply must recognize the same spoken questions.
+export const currentViewQuestions=[
+ /\b(?:describe (?:what you see|the (?:live |current )?(?:view|scene|surroundings)(?: around (?:us|you))?)|what are (?:you|we) seeing|what(?:'s| is) (?:visible|in view)(?: right now)?|what (?:did|have) (?:you|we) (?:just )?(?:spot|spotted|pass|passed))\b/iu,
+ /\b(?:what (?:can|do|did) you see|(?:can|do|did) you see (?:this|that|the|anything|any |a |my )|what(?:'s| is) (?:in front of (?:us|me)|in (?:the|this) (?:camera|frame|picture|photo))|what (?:colou?r|shape) is (?:this|that|the|my) |what does (?:this|that|the) (?:sign|menu board|notice|label) say|what are we (?:riding past|looking at))\b/iu,
+ /\bwhat(?:'s| is) (?:around (?:you|us|me)|on (?:the|your) screen|in front of you)\b|\bis (?:this|that)(?: bright (?:light|spot))? (?:the sun|sunlight|sunshine|sunset|sunrise)\b/iu,
+ /(?:描述|说说|讲讲)(?:一下)?(?:你(?:眼前|面前|现在|刚才)|当前画面|眼前的景色)|(?:你.{0,5})?(?:看见|看到|瞧见|看得见|看得到).{0,18}(?:什么|啥|吗|了吗|没有)|(?:镜头|相机|画面|照片|屏幕)里.{0,12}(?:有什么|是什么|有啥|看到了啥)|(?:前面|眼前|那边|那辆|这辆|那台|这台|这块牌子).{0,12}(?:是什么|有什么|有啥|什么色|什么颜色|写了什么)/u,
+ /(?:这|那)(?:个|团|道)?(?:亮点|光点|亮光|光)?(?:是|是不是)(?:太阳|阳光|日出|日落)(?:吗|么|嘛|啊|吧|[?？]|$)/u,
+ /(?:눈앞에|주변에|지금)\s*.{0,15}(?:뭐가 있니|뭐가 있어|풍경을 (?:말해|설명해))|(?:지금|방금)\s*뭘?\s*봤/u,
+ /(?:지금|화면에|카메라에|앞에|저기|뭐가|뭐|무엇이|어떤\s*게).{0,12}(?:보여|보이니|보이나|보이지)|(?:저|이|그)\s*(?:차|자동차|간판|표지판).{0,12}(?:무슨\s*색|어떤\s*색|뭐라고\s*쓰)/u,
+ /(?:저게|이게|저거|이거|저\s*빛이)\s*(?:해|햇빛|햇살|태양)(?:야|이야|인가|니|예요|이에요|맞아|[?？]|$)/u
+];
+export function needsCamera(text){
+ return Boolean(frameReadingRequest(text))||currentViewQuestions.some(pattern=>pattern.test(String(text).replace(/’/g,"'")))||
+  /看|画面|镜头|摄像|眼前|颜色|这是什么|那是什么|\b(see|look|camera|colour|color|in front|what(?:'s| is) (?:this|that|it))\b|보여|보이|보여줘|보이는|보니|봐|봤|카메라|색|이거|저거|무엇|풍경/iu.test(text);
+}

@@ -1,10 +1,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createSpeechLanguagePreferences} from './public/input-language.mjs';
+import {createSpeechLanguagePreferences,needsCamera} from './public/input-language.mjs';
+import {groundedRideFactReply} from './ride-facts.mjs';
 import {VISION_COPY} from './public/soul-vision.mjs';
 import {translate} from './public/i18n.mjs';
 import {chooseEnglishVoice,phrasePlan,EnglishVoicePlayer} from './public/voice-engine.mjs';
+test('a casual question about the current view requests a still or receives a no-frame answer',()=>{
+ const examples={
+  zh:['你看到啥了？','看见啥了？','我在咖啡馆，现在是晚上，你看到啥了？','那个亮点是太阳吗？'],
+  en:['What’s around us?','What is in view right now?','Is that the sun?','Is that bright spot the sun?'],
+  ko:['지금 뭐가 있어?','눈앞에 뭐가 있어?','저게 태양이야?']
+ };
+ for(const [language,lines] of Object.entries(examples))for(const line of lines){
+  assert.equal(needsCamera(line),true,line);
+  const turn={soul:'mori',language,messages:[{role:'user',content:line}]};
+  assert.match(groundedRideFactReply(turn),/camera frame|카메라 화면|摄像头画面/u,line);
+  assert.equal(groundedRideFactReply({...turn,image:'frame'}),null,line);
+ }
+ for(const question of ['Why does the sun shine?','太阳为什么会发光？','태양은 왜 빛나?']){
+  assert.equal(needsCamera(question),false,question);
+  assert.equal(groundedRideFactReply({soul:'mori',language:'en',messages:[{role:'user',content:question}]}),null,question);
+ }
+});
 test('speech input follows the interface until a rider chooses a language, then survives interface and companion changes',()=>{
  const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)};
  let prefs=createSpeechLanguagePreferences(()=>storage);

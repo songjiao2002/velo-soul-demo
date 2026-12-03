@@ -1,11 +1,59 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {groundedRideFactReply as respond,isFictionalRideRequest} from './ride-facts.mjs';
-import {reviewCreativeVoteReply} from './ride-observations.mjs';
+import {assertsCurrentSunlight,claimsUnframedSight,reviewCreativeVoteReply} from './ride-observations.mjs';
 import {createChatService} from './chat-service.mjs';
 
 const ask=(content,language='en',soul='lumi',extra={})=>({soul,language,messages:[{role:'user',content}],...extra});
 const places=[{id:'c1',name:'Moon Cafe',names:{ko:'달카페',zh:'月亮咖啡馆'},distance:184,kind:'cafe'}];
+const afterSunlight=(language,soul,claim,correction,opening='What do you see?')=>({
+ language,soul,voice:true,messages:[{role:'user',content:opening},{role:'assistant',content:claim},{role:'user',content:correction}]
+});
+test('each companion retracts its own immediate sunlight identification on a rider correction, before any model or speech delta',async()=>{
+ const cases=[
+  ['en','I can see the sun.','But it’s night here.',/sun/i],
+  ['en','Look, sunlight is streaming in.','We’re indoors right now.',/sun/i],
+  ['ko','저기 햇빛이 보여.','지금 밤이야.',/해|햇빛/],
+  ['ko','화면에 햇살이 비치네.','저는 실내에 있어요.',/해|햇빛/],
+  ['zh','我刚刚看到了太阳。','现在是晚上。',/太阳|阳光/],
+  ['zh','看，阳光透过窗户。','现在都晚上了，你哪里看到的太阳？',/太阳|阳光/],
+  ['zh','画面里有一缕阳光。','我们现在在室内。',/太阳|阳光/]
+ ];
+ let providerCalls=0;
+ const api=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>{providerCalls++;throw Error('unexpected provider call');}});
+ for(const soul of ['lumi','mori','bori'])for(const [language,claim,correction,expected] of cases){
+  const payload=afterSunlight(language,soul,claim,correction);
+  const answer=respond(payload);
+  assert.match(answer||'',expected,claim+' / '+correction);
+  assert.doesNotMatch(answer,/lamp|ceiling|streetlight|indoors|전등|실내|가로등|灯|室内/i);
+  const parts=[];
+  const result=await api.reply(payload,{onDelta:part=>parts.push(part)});
+  assert.equal(result.reply,answer);
+  assert.equal(parts.join(''),answer);
+ }
+ assert.equal(providerCalls,0);
+});
+test('a night or indoor report needs an adjacent affirmative visual claim and a literal conversational context',()=>{
+ for(const [claim,correction,opening] of [
+  ['The sun is a star.','It’s night.'],['Did you see the sun?','It’s night.'],
+  ['I cannot see the sun.','It’s night.'],['You said you saw the sun.','We are indoors.'],
+  ['If I could see the sun I would wave.','It’s night.'],['I can see the sun.','What if it’s night?'],
+  ['I can see the sun.','It’s night on Mars.'],['I can see the sun.','It’s night.','Tell me a story.'],
+  ['I can see the sun.','It’s night.','Translate this sentence.'],['Evening suits me.','It’s night.'],
+  ['햇빛이 식물의 성장에 필요해.','지금 밤이야.'],['해가 보여?','지금 밤이야.'],
+  ['我没看见太阳。','现在是晚上。'],['他说“我看到太阳了”。','现在是晚上。'],
+  ['我看见阳光。','假如现在是晚上呢？']
+ ]){
+  assert.equal(respond(afterSunlight('en','lumi',claim,correction,opening)),null,claim+' / '+correction);
+ }
+ const payload=afterSunlight('en','bori','I can see the sun.','It’s night.');
+ assert.equal(respond({...payload,messages:[...payload.messages.slice(0,-1),{role:'user',content:'I can see the sun.'},payload.messages.at(-1)]}),null);
+ assert.equal(respond({...payload,event:'scene'}),null);
+});
+test('ordinary unframed speech also filters implied sunlight sightings without suppressing astronomy or hypothetical daylight',()=>{
+ for(const claim of ['Look, the sun is shining.','햇살이 비치네.','看，太阳出来了。'])assert.equal(claimsUnframedSight(claim),true,claim);
+ for(const line of ['The sun is a star.','The sun is shining on Mars.','If the sun is shining, bring a hat.','햇빛이 식물의 성장에 필요해.','太阳每天都会升起。'])assert.equal(assertsCurrentSunlight(line),false,line);
+});
 test('ordinary answers check each provider fragment before any character speaks about an unseen scene',async()=>{
  const nearbyId='00000000-0000-0000-0000-000000000002';
  const cases=[

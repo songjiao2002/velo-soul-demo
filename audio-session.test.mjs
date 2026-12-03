@@ -3,7 +3,33 @@ import assert from 'node:assert/strict';
 import {ConversationAudioSession} from './public/audio-session.mjs';
 import {MicrophoneInput,createMicrophoneRecognition} from './public/microphone-asr.mjs';
 import {CloudSpeechPlayer} from './public/cloud-speech.mjs';
+import {cloneResearchMicrophone,createResearchAudio,releaseResearchAudio} from './public/research-audio.mjs';
 const flush=()=>new Promise(r=>setImmediate(r));
+test('local ride recording branches the live playback bus and owns only its own microphone track',async()=>{
+ class Track extends EventTarget{
+  readyState='live';clone(){return new Track();}stop(){this.readyState='ended';}
+ }
+ class Stream{
+  constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}getAudioTracks(){return this.tracks;}
+ }
+ const node=()=>({outputs:new Set(),connect(to){this.outputs.add(to);},disconnect(to){if(to)this.outputs.delete(to);else this.outputs.clear();}});
+ const micNode=node(),bus=node(),speaker=node(),mix={...node(),threshold:{},ratio:{}},dest={stream:new Stream([new Track()])};
+ const context={state:'running',destination:speaker,createDynamicsCompressor:()=>mix,createMediaStreamSource:()=>micNode,createMediaStreamDestination:()=>dest};
+ const live=new Track(),inputs=new Map([['asr',{getInput:()=>live}]]);
+ const session={inputs,mediaPlayers:new Set(),acquire(owner,callbacks){inputs.set(owner,callbacks);return context;},
+  getOutput:()=>bus,captureReady(){},release(owner){inputs.delete(owner);}};
+ bus.connect(speaker);
+ const audio=await createResearchAudio({session,mediaElement:null,Stream,getMic:()=>assert.fail('reuse the active hardware input')});
+ assert.equal(audio,dest.stream);assert.deepEqual(bus.outputs,new Set([speaker,mix]));
+ assert.deepEqual(micNode.outputs,new Set([mix]));assert.deepEqual(mix.outputs,new Set([dest]));
+ const recordingTrack=[...inputs.values()].at(-1).getInput();
+ assert.notEqual(recordingTrack,live);assert.notEqual(cloneResearchMicrophone(session,null,Stream).getAudioTracks()[0],recordingTrack);
+ let ended=0;audio.getAudioTracks()[0].addEventListener('ended',()=>ended++);
+ recordingTrack.dispatchEvent(new Event('ended'));assert.equal(ended,1);
+ releaseResearchAudio(audio);releaseResearchAudio(audio);
+ assert.deepEqual(bus.outputs,new Set([speaker]));assert.equal(micNode.outputs.size,0);assert.equal(inputs.size,1);
+ assert.equal(recordingTrack.readyState,'ended');assert.equal(live.readyState,'live');assert.equal(cloneResearchMicrophone(session,null,Stream),null);
+});
 function setup(){
  const contexts=[],tracks=[],timers=new Map(),types=[],requests=[];let id=0,type='auto',grant;
  const setTimer=(fn,ms)=>{timers.set(++id,{fn,ms});return id;},clearTimer=id=>timers.delete(id);

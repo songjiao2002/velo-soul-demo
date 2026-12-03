@@ -2,7 +2,43 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBFactory,IDBKeyRange} from 'fake-indexeddb';
 import {JourneyStore,JourneyPager} from './public/journey-store.mjs';
-import {rideDiary,DiaryAutosave} from './public/journey-diary.mjs';
+import {rideDiary,usesBriefDiary,fragmentAfterword,DiaryAutosave} from './public/journey-diary.mjs';
+import {briefDiary} from './public/diary-evidence.mjs';
+import {generateRideDiary} from './public/diary-generation.mjs';
+
+test('the diary list, detail, translation and export use a grounded replacement for an old fragment story',()=>{
+ const generated={title:'Three little words',body:"The rider said just three short phrases: 'So.', 'That would.', and 'Yeah.' I found myself quietly charmed by how little they needed to say.",language:'en',source:'qwen'};
+ const record={id:'old-saved-ride',soul:'bori',diaryVersion:2,createdAt:1700000000000,generatedDiary:generated,
+  conversation:['So.','That would.','Yeah.'].map(user=>({user,reply:'You liked the quiet.'})),photos:[],note:'Keep my handwritten note.'};
+ const snapshot=structuredClone(record);
+ assert.equal(usesBriefDiary(record),true);
+ assert.equal(fragmentAfterword(generated),true);
+ for(const language of ['en','ko','zh']){
+  const actual=rideDiary(record,language),expected=briefDiary('bori',language);
+  assert.equal(actual.title,'Popo · '+expected.title);assert.equal(actual.body,expected.body);
+  assert.equal(actual.language,language);assert.ok(actual.text.endsWith(record.note));
+ }
+ assert.deepEqual(record,snapshot);
+ assert.ok(usesBriefDiary({...record,conversation:undefined}));
+ const healthy={title:'A blue door',body:'The rider told me about a blue door.',language:'en'};
+ for(const conversation of [undefined,[],[{user:'I liked the blue door.',reply:'Me too.'}]])assert.equal(rideDiary({...record,conversation,generatedDiary:healthy}).body,healthy.body);
+ assert.equal(usesBriefDiary({...record,sample:true}),false);
+});
+
+test('the new client accepts only the authored brief afterword as a short service response',async()=>{
+ const record={id:'empty-ride',soul:'mori',diaryVersion:2,conversation:[]};
+ for(const language of ['en','ko','zh']){
+  const short=briefDiary(record.soul,language);
+  const result={rideId:record.id,soul:record.soul,language,model:'brief-afterword',provider:'Local',...short};
+  const fetchImpl=async(_,options)=>{
+   assert.equal(JSON.parse(options.body).briefAfterword,true);
+   return Response.json(result);
+  };
+  const saved=await generateRideDiary(record,language,{fetchImpl});assert.equal(saved.kind,'brief');
+  assert.equal(rideDiary({...record,generatedDiary:saved},'zh').body,briefDiary(record.soul,'zh').body);
+  await assert.rejects(generateRideDiary(record,language,{fetchImpl:async()=>Response.json({...result,body:'A made-up ride.'})}),/invalid_diary/);
+ }
+});
 
 test('offline diaries use a personal tone without GPS reports or invented experiences',()=>{
  const r={id:'diary',createdAt:1700000000000,soul:'bori',seconds:125,route:[{lat:37.5,lon:127},{lat:37.51,lon:127}],photos:['photo1','photo2'],note:'A peaceful afternoon <script>'};

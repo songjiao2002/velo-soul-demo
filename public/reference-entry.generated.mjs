@@ -1,6 +1,6 @@
 import {appFetch as liveFetch,getDeviceMedia as liveDeviceMedia} from './app-network.mjs';
 import {generateRideDiary as liveDiary,DIARY_GENERATION_COPY as liveDiaryCopy} from './diary-generation.mjs';
-import {rideDiary as liveRideDiary,DIARY_COPY as liveDiaryLabels} from './journey-diary.mjs';
+import {rideDiary as liveRideDiary,usesBriefDiary,fragmentAfterword,DIARY_COPY as liveDiaryLabels} from './journey-diary.mjs';
 import {CloudSpeechPlayer as LiveSpeech} from './cloud-speech.mjs';
 import {setMediaTempo as liveSetMediaTempo} from './speech-tempo.mjs';
 import {HandsFreeConversation as LiveConversation} from './hands-free.mjs';
@@ -22,9 +22,11 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
-import {captureVisionFrame as liveCameraFrame,createVisionProbe,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
+import {captureVisionFrame as liveCameraFrame,questionCameraContext,createVisionProbe,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
 import {rideIntent as liveRideIntent} from './ride-quick-replies.mjs';
 import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';
+import {installResearchRecording} from './research-controls.mjs';
+import {deleteResearchRecording} from './research-recorder.mjs';
 (() => {
   var ir = Object.defineProperty;
   var yt = (i, e) => () => (i && (e = i(i = 0)), e);
@@ -1595,7 +1597,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile125";
+  var se = "20261203-mobile126";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1608,7 +1610,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile125").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile126").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4699,6 +4701,8 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
 let liveNearby;
 nt=liveVisionCopy;
 let observationOffRide=null,quietSceneRide=null,backgroundCameraRide=null;
+let currentCameraError;
+let researchRecording;
 function recordRideInput(text){
  liveNearby?.riderTurn(text);
  if(!y)return;
@@ -4745,6 +4749,8 @@ Ft=liveDeviceMedia;
 Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
+const referenceDiaryUpdate=bn;
+bn=function(record){referenceDiaryUpdate(record);if(D==='diary')void researchRecording?.refreshDiary();};
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
 Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:recordRideInput,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
@@ -4893,8 +4899,8 @@ translateDiary=async function(language){
  buttons.forEach(button=>button.disabled=true);
  try{
   let diary;
-  if(record.sample||language===originalDiaryLanguage(record))diary=kt(record,language);
-  else if(record.diaryTranslations?.[language])diary=record.diaryTranslations[language];
+  if(record.sample||usesBriefDiary(record)||language===originalDiaryLanguage(record))diary=kt(record,language);
+  else if(record.diaryTranslations?.[language]&&!fragmentAfterword(record.diaryTranslations[language]))diary=record.diaryTranslations[language];
   else{
    const original=record.generatedDiary?.baseDiary||record.generatedDiary||kt(record,originalDiaryLanguage(record));
    diary=original.language===language?original:await liveDiary(record,language,{sourceDiary:{title:original.title.slice(0,80),body:original.body},signal:controller.signal});
@@ -4953,6 +4959,7 @@ const referenceStop=Ce;
 Ce=function(){liveIdlePurr?.activity();referenceStop();};
 let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
+ researchRecording=installResearchRecording({getRide:()=>y,getLanguage:S,getAudioSession:()=>He,notify:he});
  const settings=p('appSettingsDialog');
  const forestGuide=document.createElement('a');
  forestGuide.href='/landmark-sources.html#seoul-forest';
@@ -5260,7 +5267,7 @@ window.addEventListener('velo:ready',()=>{
     return Zn({ id: i, language: S(), puppet: Mt(i, "idle"), returning: dt.welcome(i, S()) });
   }
   function Oo() {
-    D === "welcome" && (Xa(), ka.innerHTML = Io(P), ji(), ut.render(), Xt(document, xe.snapshot(), S()));
+    D === "welcome" && (Xa(), ka.innerHTML = Io(P), researchRecording?.welcome(), ji(), ut.render(), Xt(document, xe.snapshot(), S()));
   }
   function di(i) {
     dt.newEncounter(i), mi.delete(i), Eo(i), pt("welcome", Io(i)), mt("bike=" + i), xe.enter(i);
@@ -5347,7 +5354,7 @@ window.addEventListener('velo:ready',()=>{
   }
   function Aa(i = false) {
     ve = new Jt({ video: p("cameraVideo"), onState: (e, t, a) => {
-      ys({ state: e, code: a, language: S(), selected: P, scanning: i }), ee = e, Ue.cameraStatus();
+      currentCameraError=a, ys({ state: e, code: a, language: S(), selected: P, scanning: i }), ee = e, Ue.cameraStatus();
       let n = p("cameraView");
       if (!n) return;
       e !== "live" && ae?.stop(), p("visionToggle") && (p("visionToggle").disabled = e !== "live"), n.classList.toggle("live", e === "live"), p("cameraLabel").textContent = e === "live" ? "● LIVE CAMERA" : n.classList.contains("awakened") ? "CAMERA-FREE PREVIEW" : "CAMERA OFF", p("cameraStatus").textContent = t;
@@ -5526,6 +5533,7 @@ window.addEventListener('velo:ready',()=>{
   async function ul() {
     if (finishingRide || !y && !j) return;
     finishingRide = true;
+    void researchRecording?.finish();
     const controls = [...document.querySelectorAll(".camera-fullscreen button")];
     const enabledControls = controls.filter((button) => !button.disabled);
     for (const button of enabledControls) button.disabled = true;
@@ -5695,6 +5703,7 @@ window.addEventListener('velo:ready',()=>{
     button.disabled = cancel.disabled = true;
     try {
       lt.get(id)?.abort();
+      await deleteResearchRecording(id);
       await Rn("readwrite", (store) => store.delete(id));
       dialog.close();
       await gi();
@@ -6215,12 +6224,8 @@ window.addEventListener('velo:ready',()=>{
     a && (e.location = a);
     let n = me.reference();
     n && (e.weatherId = n);
-    let s = ee === "live" && !!ae?.active && !document.hidden && !cameraPaused && Z && quietSceneRide !== y?.id, o = { context: e, cameraConnected: s };
-    if (i && s) try {
-      o.image = liveCameraFrame(p("cameraVideo"));
-    } catch {
-    }
-    return o;
+    const snapshot=questionCameraContext({state:ee,code:currentCameraError,paused:document.hidden||cameraPaused||Boolean(y&&observationOffRide===y.id),video:p("cameraVideo"),withImage:i});
+    return {...snapshot,context:{...e,...snapshot.context}};
   }
   function vl(i) {
     return `<section class="camera-fullscreen" data-scene-mode="camera">${Jo(i)}</section>`;

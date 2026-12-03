@@ -2,6 +2,8 @@
 let liveNearby;
 nt=liveVisionCopy;
 let observationOffRide=null,quietSceneRide=null,backgroundCameraRide=null;
+let currentCameraError;
+let researchRecording;
 function recordRideInput(text){
  liveNearby?.riderTurn(text);
  if(!y)return;
@@ -48,6 +50,8 @@ Ft=liveDeviceMedia;
 Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
+const referenceDiaryUpdate=bn;
+bn=function(record){referenceDiaryUpdate(record);if(D==='diary')void researchRecording?.refreshDiary();};
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
 Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:recordRideInput,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
@@ -196,8 +200,8 @@ translateDiary=async function(language){
  buttons.forEach(button=>button.disabled=true);
  try{
   let diary;
-  if(record.sample||language===originalDiaryLanguage(record))diary=kt(record,language);
-  else if(record.diaryTranslations?.[language])diary=record.diaryTranslations[language];
+  if(record.sample||usesBriefDiary(record)||language===originalDiaryLanguage(record))diary=kt(record,language);
+  else if(record.diaryTranslations?.[language]&&!fragmentAfterword(record.diaryTranslations[language]))diary=record.diaryTranslations[language];
   else{
    const original=record.generatedDiary?.baseDiary||record.generatedDiary||kt(record,originalDiaryLanguage(record));
    diary=original.language===language?original:await liveDiary(record,language,{sourceDiary:{title:original.title.slice(0,80),body:original.body},signal:controller.signal});
@@ -256,6 +260,7 @@ const referenceStop=Ce;
 Ce=function(){liveIdlePurr?.activity();referenceStop();};
 let liveIdlePurr;
 window.addEventListener('velo:ready',()=>{
+ researchRecording=installResearchRecording({getRide:()=>y,getLanguage:S,getAudioSession:()=>He,notify:he});
  const settings=p('appSettingsDialog');
  const forestGuide=document.createElement('a');
  forestGuide.href='/landmark-sources.html#seoul-forest';

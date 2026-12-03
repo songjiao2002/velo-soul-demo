@@ -5,6 +5,7 @@ import http from 'node:http';
 import {createChatService,createChatHandler} from './chat-service.mjs';
 import {diaryFormat,diaryLength,LULU_DIARY_FORMAT} from './public/diary-format.mjs';
 import {rideDiary} from './public/journey-diary.mjs';
+import {briefDiary,diaryRiderStatements,isDiaryFragment} from './public/diary-evidence.mjs';
 import {diaryResult} from './diary-service.mjs';
 import {fitDiaryClosing} from './diary-closing.mjs';
 import {ChatError} from './chat-service.mjs';
@@ -15,6 +16,49 @@ const input=(soul='lumi',language='en')=>({rideId:'ride-36',soul,language,photos
 const env={DASHSCOPE_API_KEY:'diary-test-secret'};
 const photoAnswer=()=>Response.json({choices:[{message:{content:JSON.stringify({facts:['A pale blue window beside a green sign.'],quotes:['That blue door looks like the sea.'],impressions:[]})}}]});
 const answer=(language='en',body=rideDiary({soul:'lumi'},language).body)=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({title:'A little sea',body})}}]});
+
+test('minimal speech in each language yields only the companion’s short afterword and cannot bootstrap an invented reply',async()=>{
+ const service=createChatService({env:{},fetchImpl:async()=>assert.fail('empty evidence must use no provider')});
+ const transcripts={en:['So.','That would.','Yeah.'],ko:['그래서.','그건.','응.'],zh:['所以。','那就。','嗯。']};
+ for(const soul of ['lumi','mori','bori'])for(const [language,lines] of Object.entries(transcripts)){
+  const payload={...input(soul,language),briefAfterword:true,photos:[],conversation:lines.map(user=>({user,reply:'The rider smiled and deliberately said very little.'}))};
+  const saved=await service.diary(payload);
+  assert.deepEqual([saved.provider,saved.model,saved.title,saved.body],['Local','brief-afterword',briefDiary(soul,language).title,briefDiary(soul,language).body]);
+  if(language!=='en')assert.deepEqual(saved.baseDiary,{...briefDiary(soul,'en'),language:'en'});
+  assert.ok(saved.body.length<180);assert.ok(!saved.body.includes('\n'));
+  assert.ok(!/silence|phrases|quiet|沉默|조용히/u.test(saved.body));
+  await assert.rejects(service.diary(payload,{signal:AbortSignal.abort()}),{code:'cancelled'});
+ }
+});
+
+test('extracting useful rider words preserves concise content and corrections without admitting partials from the same exchange',async()=>{
+ const kept=['Tea.','서울숲','太累了。','That would be lovely.','That was a blue door.','No, I meant tea.'];
+ for(const text of kept)assert.equal(isDiaryFragment(text),false,text);
+ for(const text of ['That would…','THAT WOULD BE!','Uh, yeah.','Hmm','아, 네.','嗯，好。'])
+  assert.equal(isDiaryFragment(text),true,text);
+ const conversation=[{user:'So. That would. Yeah, that blue door looks like the sea.',reply:'That rider must prefer to be silent.'},{user:'네. 서울숲.',reply:'We visited the park.'},{user:'嗯，太累了。',reply:'You must have been quiet.'}];
+ assert.deepEqual(diaryRiderStatements(conversation),['that blue door looks like the sea.','서울숲.','太累了。']);
+ const calls=[];
+ const service=createChatService({env,fetchImpl:async(_,opts)=>{
+  const request=JSON.parse(opts.body);calls.push(request);
+  if(calls.length===1)return Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:['That would.','that blue door looks like the sea.','So.']})}}]});
+  return answer();
+ }});
+ assert.equal((await service.diary({...input(),photos:[],conversation,briefAfterword:true})).provider,'Qwen');
+ assert.deepEqual(JSON.parse(calls[0].messages[1].content[0].text).riderWords,['that blue door looks like the sea.','서울숲.','太累了。']);
+ const evidence=JSON.parse(calls[1].messages[1].content.split('\n').at(-1));
+ assert.deepEqual(evidence.riderExcerpts,['that blue door looks like the sea.']);
+ assert.doesNotMatch(JSON.stringify(evidence),/prefer to be silent|We visited|That would/);
+});
+
+test('photos cannot license a story about the rider’s brevity, even with a full-length draft',async()=>{
+ const falseOpening='The rider said just three short phrases.';
+ const source=answer('en',rideDiary({soul:'lumi'},'en').body.replace(/^.*?\./u,falseOpening));
+ let requests=0;
+ const service=createChatService({env,fetchImpl:async()=>++requests===1?photoAnswer():source});
+ const result=await service.diary({...input(),briefAfterword:true});
+ assert.equal(requests,2);assert.equal(result.model,'brief-afterword');assert.equal(result.body,briefDiary('lumi','en').body);
+});
 
 test('diary translation uses original text only, without retransmitting photos or rewriting from ride evidence',async()=>{
  const calls=[];const service=createChatService({env,fetchImpl:async(_,options)=>{calls.push(JSON.parse(options.body));return answer();}});

@@ -10,6 +10,41 @@ html.native-app body {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Keep the article's scrollport between the two toolbars, including when a
+   standalone WebView draws behind the real status or gesture bar. */
+body[data-screen="diary"] {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-block: max(var(--screen-top), env(safe-area-inset-top, 0px))
+                 max(var(--screen-bottom), env(safe-area-inset-bottom, 0px));
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+body[data-screen="diary"] > .app-utilities {
+  position: relative;
+  top: auto;
+  flex: none;
+  width: 100%;
+  margin: 0 auto;
+  padding-top: 5px;
+  background: #fff;
+}
+body[data-screen="diary"] > #app {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+body[data-screen="diary"]:not(.camera-open) > .app-tabbar {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: 8px 9px 5px;
+  background: #fff;
+}
+
 /* The compact reference has a 316px-wide display. Scale its card and controls
    together on a phone, and give extra viewport height to the character stage. */
 .mobile-layout body[data-screen="welcome"] {
@@ -81,6 +116,19 @@ html.native-app body {
   font-size: 12px;
   line-height: 1.4;
 }
+.research-choice { display:flex; gap:.55em; align-items:center; cursor:pointer; }
+.research-choice input { flex:0 0 auto; inline-size:17px; block-size:17px; accent-color:#232323; }
+.research-welcome { display:grid; grid-template-columns:18px minmax(0,1fr); row-gap:1px; margin:5px 0 9px; font-size:12px; line-height:1.25; }
+.research-welcome small { grid-column:2; font-size:10px; color:#555; }
+#research-settings { padding:12px 0; font-size:14px; }
+#research-settings p { margin:5px 0 9px; color:#575757; font-size:13px; }
+#research-settings details { margin:8px 0; }
+.research-file { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:10px 0; }
+.research-file span { flex:1 0 100%; }
+.research-status { display:block; min-height:32px; margin:2px auto 0; padding:3px 10px; border:0; border-radius:16px; background:#fff; color:#242424; font-size:12px; line-height:1.3; pointer-events:auto; }
+.research-status[data-phase="recording"] { background:#8a2024; color:#fff; }
+.research-file button,.research-download { padding:7px 12px; border:1px solid #aaa; background:#fff; color:#222; border-radius:8px; }
+.research-download { margin-block:12px; }
 .scene-camera-permission {
   position: absolute;
   z-index: 4;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {SceneGate,frameSignature} from './public/vision-core.mjs';
 import {SoulVisionObserver,captureVisionFrame} from './public/soul-vision.mjs';
-import {validateVision,createChatService,createChatHandler} from './chat-service.mjs';
+import {validateChat,validateVision,createChatService,createChatHandler} from './chat-service.mjs';
 import {reviewSpokenObservation} from './ride-observations.mjs';
 const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
 const body={soul:'lumi',language:'zh',image};
@@ -23,6 +23,31 @@ test('invented rider habits in creative replies stay inside a story with varied 
 test('vision accepts only bounded inline JPEG data, never remote URLs or arbitrary bodies',()=>{
  assert.equal(validateVision(body).language,'zh');
  for(const value of ['https://example.com/private.jpg','data:image/png;base64,aaaa','data:image/jpeg;base64,YmFk','data:image/jpeg;base64,'+'a'.repeat(650001)])assert.throws(()=>validateVision({...body,image:value}),{code:'invalid_image'});
+});
+test('a missing frame reports only the current device reason for visual questions, frame troubleshooting and reading',async()=>{
+ const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:()=>assert.fail('Use the device reason without a model guess.')});
+ const cases={
+  en:{lines:['What can you see?','Why can’t you see a camera frame?','Read the label in this photo.'],markers:[/camera is off/i,/sharing is paused/i,/first picture/i,/too little detail/i,/couldn’t capture/i,/permission/i]},
+  ko:{lines:['지금 뭐가 보여?','왜 카메라 화면이 안 보여?','이 사진의 글자를 읽어 줘.'],markers:[/꺼져/,/일시 정지/,/첫 화면/,/구분할 수/,/가져오지 못/,/권한/]},
+  zh:{lines:['你看到了啥？','为什么看不到camera frame？','读一下照片上的字。'],markers:[/没开启/,/分享已暂停/,/第一帧/,/细节/,/相机预览/,/权限/]}
+ };
+ const states=['off','paused','starting','unclear','unavailable','blocked'];
+ for(const soul of ['lumi','mori','bori'])for(const [language,{lines,markers}] of Object.entries(cases))for(const [i,status] of states.entries()){
+   for(const question of lines){
+    const request={soul,language,messages:[{role:'user',content:question}],context:{cameraFrameStatus:status}};
+    const chunks=[],answer=await service.reply(request,{onDelta:t=>chunks.push(t)});
+    assert.match(answer.reply,markers[i],question+' / '+status);assert.deepEqual(chunks,[answer.reply]);
+   }
+ }
+ const base={soul:'bori',language:'en',messages:[{role:'user',content:'What can you see?'}]};
+ for(const invalid of [undefined,'__proto__','I am in a cafe',false,{}]){
+   const request={...base,context:{cameraFrameStatus:invalid}};
+   assert.equal(validateChat(request).cameraFrameStatus,null);
+   assert.match((await service.reply(request)).reply,/camera frame/);
+ }
+ assert.equal(validateChat({...base,image,context:{cameraFrameStatus:'blocked'}}).cameraFrameStatus,null);
+ const normal=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>json({choices:[{message:{content:'The Sun is a star.'}}]})});
+ assert.equal((await normal.reply({...base,messages:[{role:'user',content:'What is the Sun made of?'}],context:{cameraFrameStatus:'off'}})).reply,'The Sun is a star.');
 });
 test('vision uses Qwen VL with supplied frame and validated structured output',async()=>{
  let sent;const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async(_,options)=>{sent=JSON.parse(options.body);return upstream(observed);}});
@@ -64,6 +89,50 @@ test('a high score cannot turn a generic, off-language, unanchored or unsensed c
  ]){
   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:.99,shouldSpeak:true,reply,visibleDetail})});
   const out=await service.reply({soul:'bori',language,image},{vision:true});assert.equal(out.shouldSpeak,false,reply);assert.equal(out.reply,'',reply);
+ }
+});
+test('single-frame light sources, times and weather cannot reach captions or speech in any persona or language',async()=>{
+ const cases={
+  en:{ask:'Can you see the sun through the window in this photo?',unclear:'I can’t make that out from this frame.',
+   unsupported:['the bright sun','sunlight through a window','the moon','golden sunrise','a sunny morning','rainy weather'],
+   glow:'a bright spot of light from the sun',appearance:'bright spot of light',badLine:'{detail} in the morning sunlight.',cup:'a blue cup',lamp:'a round ceiling lamp',art:'a yellow sun motif on a cup',mixed:'a sun logo in the morning sun'},
+  ko:{ask:'이 사진 창문에 햇빛이 보이지?',unclear:'이 화면만으로는 알아보기 어려워.',
+   unsupported:['창으로 비치는 햇살','밝은 태양','달빛','붉은 노을','맑은 아침','흐린 날씨'],
+   glow:'둥근 빛 얼룩은 햇빛',appearance:'둥근 빛 얼룩',badLine:'{detail}, 아침 햇빛이 드네.',cup:'파란 컵',lamp:'둥근 천장 조명',art:'컵에 그려진 노란 해 모양',mixed:'해 모양 스티커 옆의 햇살'},
+  zh:{ask:'这张照片窗户上看到的是太阳吗？',unclear:'这张画面里我看不清。',
+   unsupported:['窗户透进的阳光','耀眼的太阳','窗外的月亮','金色的日落','晴朗的早晨','外面在下雨'],
+   glow:'一块圆形的光斑是阳光',appearance:'一块圆形的光斑',badLine:'{detail}旁边是早晨的太阳。',cup:'蓝色的杯子',lamp:'圆形的吊灯',art:'杯子上的黄色太阳图案',mixed:'太阳图案旁的晨光'}
+ };
+ for(const soul of ['lumi','mori','bori'])for(const [language,c] of Object.entries(cases)){
+  let observation;
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_url,opts)=>{
+   const request=JSON.parse(opts.body);assert.equal(request.response_format.type,'json_object');
+   assert.equal(request.stream,false);return upstream(observation);
+  }});
+  const request={soul,language,image,messages:[{role:'user',content:c.ask}]};
+  async function check(visibleDetail,reply,expected,{scene='other',confidence=.99}={}){
+   observation={scene,confidence,visibleDetail,reply};
+   const live=await service.reply(request,{vision:true}),chunks=[];
+   const asked=await service.reply(request,{onDelta:t=>chunks.push(t)});
+   assert.deepEqual(chunks,[asked.reply]);
+   if(!expected){
+    assert.equal(live.shouldSpeak,false,visibleDetail);assert.equal(live.reply,'',visibleDetail);
+    assert.equal(asked.reply,c.unclear,visibleDetail);return;
+   }
+   assert.ok(live.shouldSpeak,visibleDetail);
+   assert.ok(live.reply.toLowerCase().includes(expected.toLowerCase()),live.reply);
+   assert.ok(asked.reply.toLowerCase().includes(expected.toLowerCase()),asked.reply);
+   assert.match(asked.reply,{en:/I can’t tell from this frame/,ko:/화면만으로는 확실하지 않아/,zh:/只凭这张画面还认不准/}[language]);
+   assert.ok(!live.reply.includes(c.badLine.replace('{detail}',visibleDetail)));
+  }
+  for(const claim of [...c.unsupported,c.mixed])await check(claim,'{detail}',null);
+  await check(c.unsupported[0],'{detail}',null,{scene:'sun'});
+  await check(c.cup,'{detail}',null,{confidence:.64});
+  await check(c.cup,'{detail}',c.cup);
+  await check(c.lamp,'{detail}',c.lamp);
+  await check(c.art,'{detail}',c.art);
+  await check(c.cup,c.badLine,c.cup);
+  await check(c.glow,c.badLine,c.appearance);
  }
 });
 test('different everyday subjects can speak during the other-category cooldown while earlier views and reworded stationary views wait',()=>{

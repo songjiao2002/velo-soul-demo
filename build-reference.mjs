@@ -10,9 +10,14 @@ const read=name=>readFile(new URL(name,source),'utf8');
 const normalize=text=>text.replaceAll('\r\n','\n').replaceAll('/ride/','/').replace(/\?v=(?:left-front|mono13|close-save-diary-20261126|model-ready-shift12-20261126|companion-pause-20261126)/g,'?v='+BUILD).replace(/2026\d{4}-[a-z]+\d+[a-z]*/g,BUILD);
 let js=await read('app.pretty.js');
 function replace(before,after){if(js.split(before).length!==2)throw Error('Reference anchor changed: '+before.slice(0,100));js=js.replace(before,after);}
+replace('ka.innerHTML = Io(P), ji(), ut.render()','ka.innerHTML = Io(P), researchRecording?.welcome(), ji(), ut.render()');
+replace('    finishingRide = true;','    finishingRide = true;\n    void researchRecording?.finish();');
+replace('      await Rn("readwrite", (store) => store.delete(id));','      await deleteResearchRecording(id);\n      await Rn("readwrite", (store) => store.delete(id));');
 replace('  var Ao = ',(await read('live-adapter.js'))+'\n  var Ao = ');
 replace('new ya({ capture: () => gn(p("cameraVideo"))','new LiveVisionObserver({ probe: createVisionProbe(() => p("cameraVideo")), capture: () => liveCameraFrame(p("cameraVideo"))');
-replace('o.image = gn(p("cameraVideo"));','o.image = liveCameraFrame(p("cameraVideo"));');
+replace('ys({ state: e, code: a, language: S(), selected: P, scanning: i })','currentCameraError=a, ys({ state: e, code: a, language: S(), selected: P, scanning: i })');
+replace('    let s = ee === "live" && !!ae?.active && !document.hidden && !cameraPaused && Z && quietSceneRide !== y?.id, o = { context: e, cameraConnected: s };\n    if (i && s) try {\n      o.image = gn(p("cameraVideo"));\n    } catch {\n    }\n    return o;',
+ '    const snapshot=questionCameraContext({state:ee,code:currentCameraError,paused:document.hidden||cameraPaused||Boolean(y&&observationOffRide===y.id),video:p("cameraVideo"),withImage:i});\n    return {...snapshot,context:{...e,...snapshot.context}};');
 replace('  function Js(i, e, t = 42) {','  Vi=liveLandmarks; et=liveMapRegions; Ks=liveMapKinds; Ys=liveMapIcons;\n  function Js(i, e, t = 42) {');
 replace('Vi.filter((n) => e === "all" || n.region === e)','Vi.filter((n) => inMapRegion(n,e))');
 replace('Vi.filter((e) => this.region === "all" || e.region === this.region)','Vi.filter((e) => inMapRegion(e,this.region))');

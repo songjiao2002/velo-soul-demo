@@ -204,3 +204,19 @@ test('ride microphone status, retry and text fallback follow the live session in
   assert.equal(toggle['aria-pressed'],'false');assert.equal(replay.hidden,true);assert.equal(caption.textContent,'');
  }
 });
+import {questionCameraContext} from './public/soul-vision.mjs';
+test('a rider asking to look can use a live preview independently of background commentary',()=>{
+ const video={readyState:4,videoWidth:640,videoHeight:480};
+ let count=0;
+ const request=extra=>questionCameraContext({state:'live',video,withImage:true,capture:()=>{count++;return 'current-jpeg';},...extra});
+ assert.deepEqual(request({}),{cameraConnected:true,image:'current-jpeg'});
+ const cases=[
+  [{state:'off'},'off'],[{state:'requesting'},'starting'],[{state:'error',code:'NotAllowedError'},'blocked'],
+  [{paused:true},'paused'],[{state:'error',code:'NotReadableError'},'unavailable'],
+  [{video:{...video,readyState:0}},'starting'],[{capture:()=>undefined},'unclear'],
+  [{video:{...video,srcObject:{getVideoTracks:()=>[{readyState:'ended'}]}}},'unavailable']
+ ];
+ for(const [extra,reason] of cases)assert.equal(request(extra).context.cameraFrameStatus,reason);
+ assert.deepEqual(request({withImage:false}),{cameraConnected:true});
+ assert.equal(count,1);
+});
