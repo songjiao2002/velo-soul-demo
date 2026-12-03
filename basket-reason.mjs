@@ -27,6 +27,13 @@ export function basketReason(plan){
   const lines=links[plan.language],last=plan.precedingAnswer;
   const previousLink=lines.indexOf(last);
   if(previousLink>=0)return lines[previousLink+1]||null;
+  // A nickname can also be about *addressing* the basket. If that was the
+  // last reason, unpack the greeting instead of jumping back to snacks.
+  const greeting=/打招呼|say(?:ing)? hello|말을 걸|인사/iu;
+  if(plan.followupOfReason&&greeting.test(last)){
+    const companionship={zh:'喊它一声，我就会留意到它也跟我一起出门。哪怕篮子今天空着，我也愿意带上这个小伙伴。',en:'Calling its name makes me notice its company. I’d want it along even on a day when the basket was empty.',ko:'이름을 부르면 빈 바구니도 같이 나가는 친구처럼 느껴져. 담을 게 없는 날에도 데리고 가고 싶거든.'}[plan.language];
+    if(!plan.history?.some(turn=>turn.role==='assistant'&&turn.content===companionship))return companionship;
+  }
   if(plan.followupOfReason||!food.test(last)||!carry.test(last)||interpretation.test(last))return null;
   return lines[0];
 }

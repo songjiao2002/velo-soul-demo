@@ -31,3 +31,9 @@ test('an unrelated name, a different stated reason or a change of subject keeps 
   assert.equal(basketReason({...plan,question:'为什么不喜欢这个名字？',precedingAnswer:'因为能装着零食带着走。'}),null);
   assert.equal(basketReason(null),null);
 });
+test('addressing the basket by name gives a reason about company without converting an imagined snack into history',()=>{
+ const messages=[user('给车篮起个小名。'),assistant('“小饭盒”！要是真装过春卷，我连篮底都想舔。'),user('为什么喜欢这个名字？'),assistant('去掉“小”，就只是在说“饭盒”这件东西。留着这个字，我才觉得是在跟它打招呼。'),user('那这一点为什么对你重要？')];
+ const line=basketReason(planReasonFollowup({soul:'bori',language:'zh',messages}));
+ assert.match(line,/哪怕篮子今天空着/);
+ assert.doesNotMatch(line,/装过|等过|买过|春卷|糖葫芦/);
+});

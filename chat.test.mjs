@@ -108,7 +108,15 @@ test('real follow-up turns load the active character’s reason guidance in the 
    let firstPrompt;
    const service=createChatService({env,fetchImpl:async(_,opts)=>{
     const request=JSON.parse(opts.body);
-    if(request.response_format)return success(JSON.stringify({verdict:'adds_reason',replacement:''}));
+    if(request.response_format){
+     const task=JSON.parse(request.messages[1].content);
+     if(task.precedingAnswer){
+      firstPrompt=request.messages[0].content;
+      const consequence={en:'I can keep it in mind while riding.',ko:'타면서도 마음에 담을 수 있어.',zh:'骑车时也能记得住。'}[language];
+      return success(JSON.stringify({premise:choice,consequence,reply:consequence}));
+     }
+     return success(JSON.stringify({verdict:'adds_reason',replacement:''}));
+    }
     firstPrompt=request.messages[0].content;return success(choice);
    }});
    await service.reply({soul,language,voice:true,messages:[{role:'user',content:opening},{role:'assistant',content:choice},{role:'user',content:why}]});

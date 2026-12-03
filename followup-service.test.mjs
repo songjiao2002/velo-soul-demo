@@ -29,6 +29,21 @@ const chat=t=>({soul:t.soul,language:t.language,voice:true,messages:[
  user(t.question),assistant(t.choice),user(t.why)
 ]});
 const audit=request=>request.response_format?.type==='json_object';
+test('an ordinary second why reaches the new consequence, with a single spoken answer when the editor is unavailable',async()=>{
+ const messages=[user('Do you prefer a bookmark or a folded corner?'),assistant('A bookmark.'),user('Why?'),assistant('I can move it to another book.'),user('Why?')];
+ const fresh='I like being able to carry one small familiar thing into a new story.';
+ const {service,requests}=mockService(request=>{
+  const evidence=JSON.parse(request.messages[1].content);
+  if(evidence.precedingAnswer){
+   assert.equal(evidence.precedingAnswer,messages.at(-2).content);
+   return completion(JSON.stringify({premise:'move it to another book',consequence:'one small familiar thing',reply:fresh}));
+  }
+  return new Response('',{status:503});
+ });
+ const chunks=[];
+ const result=await service.reply({soul:'lumi',language:'en',voice:true,messages},{onDelta:line=>chunks.push(line)});
+ assert.equal(requests.length,2);assert.equal(result.reply,fresh);assert.deepEqual(chunks,[fresh]);
+});
 for(const t of conversations)test(t.soul+' sends only the reviewed explanation for the actual preceding choice',async()=>{
  const {service,requests}=mockService(request=>audit(request)?verdict('repeats',t.revision):completion(t.draft));
  const chunks=[];
@@ -69,7 +84,7 @@ for(const [failure,reply] of [
  const {service,requests}=mockService(request=>audit(request)?reply():completion(t.draft));
  const chunks=[];
  const {reply:answer}=await service.reply(body,{onDelta:text=>chunks.push(text)});
- assert.equal(requests.length,2);
+ assert.equal(requests.length,failure==='unavailable'?2:3);
  assert.equal(answer,reasonFallback(planReasonFollowup(body)));
  assert.notEqual(answer,t.draft);
  assert.deepEqual(chunks,[answer]);

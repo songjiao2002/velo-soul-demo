@@ -132,3 +132,47 @@ test('validate verdict and replacement together before speaking the correction',
  assert.deepEqual(readReasonVerdict({verdict:'adds_reason',reason:'new link',replacement:''}),{verdict:'adds_reason',replacement:''});
  for(const raw of [null,'not JSON',{}, {verdict:'maybe',replacement:'No'},{verdict:'repeats',replacement:''},{verdict:'adds_reason',replacement:'say this instead'}])assert.equal(readReasonVerdict(raw),null);
 });
+test('a metaphor or an imaginary premise cannot turn a bicycle part into a witness to rider history',()=>{
+ const cases=[
+  ['zh','给篮子起个名字吧。','要是真装过春卷，我会喊它“小饭盒”。','为什么喜欢这个名字？',[
+   '因为打招呼，车篮才会记得自己是装过春卷、也等过你下一站买糖葫芦的——不是个冷冰冰的配件，是咱们路上一起馋过的伙计。',
+   '车篮以前装过春卷，就像想象中的老朋友。','它是等过你买糖葫芦的伙伴。','咱们路上一起馋过。'
+  ],'要是真装过春卷，我会把这个名字当成一个玩笑。','我的车篮以前装过春卷。','车篮以前装过春卷。'],
+  ['en','Name the basket.','Suppose the basket once carried spring rolls.','Why do you like that name?',[
+   'The basket remembers carrying spring rolls, like a friend in an imaginary story.','It waited while you bought candied fruit.','We once craved cinnamon together.'
+  ],'If the basket had carried spring rolls, the name might have made me laugh.','My basket carried spring rolls.','The basket once carried spring rolls.'],
+  ['ko','바구니에 별명을 지어 줘.','만약 바구니에 춘권을 담았다면 좋았겠다.','왜 그 이름이야?',[
+   '춘권을 담았던 바구니는 그 일을 기억해.','네가 탕후루를 사는 동안 기다렸던 친구야.','우리가 함께 먹었던 추억이지, 상상 속 이야기처럼.'
+  ],'만약 춘권을 담았던 바구니라면 그 이름을 좋아할 거야.','그 바구니에 춘권을 담았어.','춘권을 담았던 바구니야.']
+ ];
+ for(const [lang,first,hypothesis,why,bad,fiction,report,grounded] of cases){
+  const seed=[user(first),assistant(hypothesis),user(why)];
+  const plan=make(lang,seed);
+  for(const draft of bad)assert.ok(requiresReasonEdit(draft,plan),draft);
+  assert.equal(requiresReasonEdit(fiction,plan),false,fiction);
+  const genuine=make(lang,[user(report),assistant('…'),...seed]);
+  assert.equal(requiresReasonEdit(grounded,genuine),false,grounded);
+  assert.deepEqual(JSON.parse(reasonAuditMessages(genuine,grounded)[1].content).corroboratingRiderStatements,[report]);
+  const mereStory=make(lang,[user(hypothesis),assistant('…'),...seed]);
+  assert.equal(requiresReasonEdit(grounded,mereStory),true,grounded);
+ }
+});
+test('an uninformative stock fallback needs a concrete reason when it is a generated candidate',()=>{
+ const cases=[
+  ['zh','那是我的第一感觉。你更想知道哪一点吸引了我，还是换掉哪一点我就会改主意？'],
+  ['zh','说到刚才那一步，我能确定的就是自己的偏好。再往下，我还真说不出一个靠得住的理由。'],
+  ['en','That was my first impression. Would it help more to hear what drew me to it?'],
+  ['ko','그 대목은 내 취향에서 나온 거야. 그보다 더 깊은 이유까지 있다고 말하긴 어려워.']
+ ];
+ for(const [lang,line] of cases)assert.ok(requiresReasonEdit(line,lang),line);
+ assert.equal(requiresReasonEdit('对我来说，更轻的节奏让我有余力听到下一声。','zh'),false);
+});
+test('audit parser accepts a grounded verdict without a replacement and strictly unwraps JSON fences',()=>{
+ const base={verdict:'adds_reason',reason:'Explains why sharing the last word matters.'};
+ for(const raw of [base,{...base,replacement:null},'```json\n'+JSON.stringify(base)+'\n```','```\r\n'+JSON.stringify(base)+'\r\n```']){
+  assert.deepEqual(readReasonVerdict(raw),{verdict:'adds_reason',replacement:''});
+ }
+ const revision='我想把最后的决定留给你。';
+ assert.deepEqual(readReasonVerdict({...base,replacement:revision}),{verdict:'adds_reason',replacement:revision});
+ for(const raw of [{verdict:'adds_reason'},{verdict:'adds_reason',reason:'ok',replacement:null},{...base,replacement:false},{...base,replacement:'-'},{...base,replacement:'N/A'},'```json\n{}\n``` trailing','before '+JSON.stringify(base)])assert.equal(readReasonVerdict(raw),null);
+});
