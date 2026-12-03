@@ -62,7 +62,7 @@ export function qwenFailure(failure={},status=0,retryHeader=null,now=Date.now())
 // Model Studio will retire these aliases on 2027-03-01, including existing
 // Railway variables that still name an older model explicitly.
 const retiredTextModels=new Map([
-  ...['qwen-plus','qwen-plus-latest','qwen-plus-2025-01-25','qwen-plus-2025-04-28','qwen-plus-2025-07-14','qwen-plus-2025-12-01'].map(id=>[id,'qwen3.7-plus']),
+  ...['qwen-plus','qwen-plus-latest','qwen-plus-2025-01-25','qwen-plus-2025-04-28','qwen-plus-2025-07-14','qwen-plus-2025-12-01'].map(id=>[id,'qwen4-max']),
   ['qwen-flash','qwen3.8-flash'],['qwen-flash-2025-07-28','qwen3.8-flash']
 ]);
 function textModel(configured,fallback){
@@ -70,6 +70,11 @@ function textModel(configured,fallback){
   return retiredTextModels.get(id)??id;
 }
 const audioAsrModel='qwen-audio-3.1-asr-flash',audioTtsModel='qwen-audio-3.1-tts-flash';
+export const rideVocabulary={
+  en:{Mori:2,Popo:2,Lulu:2,'Seoul Forest':5},
+  ko:{모리:2,포포:2,루루:2,서울숲:5},
+  zh:{莫里:2,波波:2,露露:2,首尔林:5,首尔森林:5}
+};
 function migratedAudioModel(value,old,current){
   const id=value?.trim();
   return !id||id===old||id===old+'-latest'||(id.startsWith(old+'-')&&/^\d{4}-\d{2}-\d{2}$/.test(id.slice(old.length+1)))?current:id;
@@ -77,7 +82,7 @@ function migratedAudioModel(value,old,current){
 export function chatConfig(env=process.env){
   const apiKey=(env.DASHSCOPE_API_KEY||env.QWEN_API_KEY||'').trim();
   const baseURL=(env.QWEN_BASE_URL||'https://dashscope-intl.aliyuncs.com/compatible-mode/v1').replace(/\/+$/,'');
-  const model=textModel(env.QWEN_MODEL,'qwen3.7-plus');
+  const model=textModel(env.QWEN_MODEL,'qwen4-max');
   const voiceModel=textModel(env.QWEN_VOICE_MODEL,'qwen3.8-flash');
   let valid=false;
   try {
@@ -770,7 +775,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
       const messages=[{role:'user',content:[{type:'input_audio',input_audio:{data:audio}}]}];
       const language=input.language&&input.language!=='auto'?input.language:null;
       const asr=config.asrModel===audioAsrModel;
-      const request=asr?{model:config.asrModel,input:{messages},parameters:{format:'wav',sample_rate:'16000',...(language?{language_hints:[language]}:{})}}:
+      const request=asr?{model:config.asrModel,input:{messages},parameters:{format:'wav',sample_rate:'16000',...(language?{language_hints:[language],vocabulary:rideVocabulary[language]}:{})}}:
         {model:config.asrModel,messages,stream:false,asr_options:{enable_itn:false,...(language?{language}:{})}};
       const data=await complete(request,config,signal,{asr});
       const text=asr?data?.output?.text:data?.choices?.[0]?.message?.content;

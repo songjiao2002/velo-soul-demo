@@ -239,6 +239,7 @@ test('English Flash Message emits revised text while the microphone is open and 
  assert.equal(request.parameters.sample_rate,16000);
  assert.deepEqual(request.parameters.language_hints,['en']);
  assert.ok(request.parameters.vocabulary.Mori>0);
+ assert.equal(request.parameters.vocabulary['Seoul Forest'],5);
  assert.equal(request.parameters.vad_model,'near_meeting_16k');
  assert.equal(request.parameters.intermediate_result_enabled,true);
  assert.equal(request.parameters.disfluency_removal_enabled,false);

@@ -116,6 +116,7 @@ test('binary and legacy microphone uploads deliver the same samples and language
  assert.equal((await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:legacy,language:'ko'})})).status,200);
  assert.deepEqual(requests[0],requests[1]);
  assert.deepEqual(requests[0].parameters.language_hints,['ko']);
+ assert.equal(requests[0].parameters.vocabulary.서울숲,5);
  assert.equal(requests[0].input.messages[0].content[0].input_audio.data,legacy);
  assert.equal((await sendWave(wav,'invalid')).status,400);
  assert.equal((await sendWave(wav.subarray(0,100))).status,400);

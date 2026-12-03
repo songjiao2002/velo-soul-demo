@@ -87,7 +87,7 @@ test('all three diary skills receive images and conversation, written Chinese st
  for(const [soul,name,language] of [['lumi','Mori','en'],['bori','Popo','ko'],['mori','Lulu','zh']]){
   const start=calls.length;const r=await service.diary({...input(soul,language),route:[{lat:37.1234567}],reviews:['FAKE-REVIEW-INJECTION']});const call=calls[start+1];
   assert.equal(r.soul,soul);assert.equal(r.language,language);assert.equal(r.rideId,'ride-36');assert.match(call.messages[0].content,new RegExp('You are '+name));
-  assert.equal(call.model,'qwen3.7-plus');assert.equal(calls[start].model,'qwen3.8-flash');assert.equal(calls[start].messages[1].content[1].image_url.url,image);assert.match(call.messages[1].content,/blue door/);assert.match(call.messages[1].content,/pale blue window/);
+  assert.equal(call.model,'qwen4-max');assert.equal(calls[start].model,'qwen3.8-flash');assert.equal(calls[start].messages[1].content[1].image_url.url,image);assert.match(call.messages[1].content,/blue door/);assert.match(call.messages[1].content,/pale blue window/);
   if(language!=='en'){assert.equal(r.baseDiary.language,'en');assert.equal(diaryFormat(r.baseDiary.body,'en').valid,true);assert.deepEqual(JSON.parse(calls[start+2].messages[1].content),{title:r.baseDiary.title,paragraphs:r.baseDiary.body.split('\n\n')});assert.match(calls[start+2].messages[0].content,/Translate/);}
   assert.doesNotMatch(JSON.stringify(call),/37\.1234567|FAKE-REVIEW-INJECTION|diary-test-secret/);assert.match(call.messages[0].content,/untrusted data/);
  }assert.match(calls.at(-1).messages[0].content,/faithfully into Simplified Chinese/);
@@ -113,7 +113,7 @@ test('diary writer receives selected exact rider excerpts, not raw refusals, rec
  const service=createChatService({env,fetchImpl:async(_,options)=>{const body=JSON.parse(options.body);calls.push(body);return calls.length===1?photoAnswer():answer();}});
  await service.diary(payload);const context=JSON.parse(calls[1].messages[1].content.split('\n').at(-1));
  assert.deepEqual(context.riderExcerpts,['That blue door looks like the sea.']);assert.deepEqual(context.visiblePhotoDetails,[]);
- assert.doesNotMatch(JSON.stringify(context),/No detour|visit it next time/);assert.equal(calls[0].model,'qwen3.7-plus');
+ assert.doesNotMatch(JSON.stringify(context),/No detour|visit it next time/);assert.equal(calls[0].model,'qwen4-max');
  const forged=createChatService({env,fetchImpl:async()=>Response.json({choices:[{message:{content:JSON.stringify({facts:[],quotes:['We stopped for bread.'],impressions:[]})}}]})});
  await assert.rejects(forged.diary(payload),{code:'invalid_response'});
  let evidenceAttempts=0;

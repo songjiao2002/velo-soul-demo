@@ -1,7 +1,7 @@
 import {allowedRequestOrigin} from './native-origin.mjs';
 import WebSocket,{WebSocketServer} from 'ws';
 import {randomUUID} from 'node:crypto';
-import {chatConfig,ChatError,qwenFailure} from './chat-service.mjs';
+import {chatConfig,ChatError,qwenFailure,rideVocabulary} from './chat-service.mjs';
 import {relayScribeRealtime} from './scribe-realtime.mjs';
 import {createScribeStandby} from './scribe-transport.mjs';
 import {interimTranscript} from './asr-preview.mjs';
@@ -135,7 +135,7 @@ export function attachRealtimeAsr(server,{env=process.env,reserve,createDraft,co
   const segments=new Map();
   const {model,messageModel,duplex,endpoint}=route;
   let taskId=randomUUID(),previousTaskId=null,retryPrepared=false;
-  const vocabulary={en:{Mori:2,Popo:2,Lulu:2},ko:{모리:2,포포:2,루루:2},zh:{莫里:2,波波:2,露露:2}}[language];
+  const vocabulary=rideVocabulary[language];
   const send=event=>{if(client.readyState!==WebSocket.OPEN)return;if(client.bufferedAmount>131072){client.terminate();return;}if(draft){
     if(event.type==='ready')event.prepareReply=true;
     else if(total>=5120&&(event.type==='partial'||event.type==='final'))event.draftId=draft.transcript(event.text,event.type==='final');

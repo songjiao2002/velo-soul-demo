@@ -10,7 +10,7 @@ const env={DASHSCOPE_API_KEY:'test-secret-only'};
 test('existing text and spoken-reply settings migrate retired aliases and preserve other model selections',()=>{
  for(const alias of ['qwen-plus','qwen-plus-latest','qwen-plus-2025-12-01']){
   const config=chatConfig({QWEN_MODEL:alias,QWEN_VOICE_MODEL:'qwen-flash-2025-07-28'});
-  assert.equal(config.model,'qwen3.7-plus');
+  assert.equal(config.model,'qwen4-max');
   assert.equal(config.voiceModel,'qwen3.8-flash');
  }
  const custom=chatConfig({QWEN_MODEL:'private-text-deployment',QWEN_VOICE_MODEL:'private-voice-deployment'});
@@ -578,7 +578,7 @@ test('missing key, provider errors and invalid replies return sanitized errors',
  await assert.rejects(createChatService({env,fetchImpl:async()=>new Response('{}')}).reply(input()),{code:'invalid_response'});
  const full='안'.repeat(16000);
  const service=createChatService({env,fetchImpl:async()=>success(full)});
- assert.deepEqual(await service.reply(input()),{reply:full,provider:'Qwen',model:'qwen3.7-plus',soul:'lumi',truncated:false});
+ assert.deepEqual(await service.reply(input()),{reply:full,provider:'Qwen',model:'qwen4-max',soul:'lumi',truncated:false});
  const partial=createChatService({env,fetchImpl:async()=>Response.json({choices:[{message:{content:'…'},finish_reason:'length'}]})});
  assert.equal((await partial.reply(input())).truncated,true);
 });
@@ -679,7 +679,7 @@ test('HTTP chat routes enforce method, body, origin and safe status behavior',as
 
 test('voice conversation uses a fast configurable model while text and vision retain their models',async()=>{
  const calls=[],service=createChatService({env:{DASHSCOPE_API_KEY:'test-secret-only'},fetchImpl:async(url,o)=>{calls.push(JSON.parse(o.body));return Response.json({choices:[{message:{content:'곁에 있을게.'}}]});}});
- await service.reply({soul:'mori',language:'ko',voice:true,messages:[{role:'user',content:'피곤해'}]});await service.reply({soul:'mori',language:'ko',messages:[{role:'user',content:'피곤해'}]});assert.equal(calls[0].model,'qwen3.8-flash');assert.equal(calls[0].enable_thinking,false);assert.equal(calls[1].model,'qwen3.7-plus');assert.match(calls[0].messages[0].content,/Do not introduce yourself again/);
+ await service.reply({soul:'mori',language:'ko',voice:true,messages:[{role:'user',content:'피곤해'}]});await service.reply({soul:'mori',language:'ko',messages:[{role:'user',content:'피곤해'}]});assert.equal(calls[0].model,'qwen3.8-flash');assert.equal(calls[0].enable_thinking,false);assert.equal(calls[1].model,'qwen4-max');assert.match(calls[0].messages[0].content,/Do not introduce yourself again/);
 });
 
 
