@@ -7,7 +7,7 @@ import {validateVision,createChatService,createChatHandler} from './chat-service
 import {reviewSpokenObservation} from './ride-observations.mjs';
 const image='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
 const body={soul:'lumi',language:'zh',image};
-const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,reply:'That purple car looks like a little grape on wheels!'};
+const observed={soul:'lumi',scene:'purple_vehicle',confidence:.92,shouldSpeak:true,visibleDetail:'purple car',reply:'That purple car looks like a little grape on wheels!'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status});
 const upstream=v=>json({choices:[{message:{content:JSON.stringify(v)},finish_reason:'stop'}]});
 test('invented rider habits in creative replies stay inside a story with varied framing',()=>{
@@ -26,13 +26,54 @@ test('vision accepts only bounded inline JPEG data, never remote URLs or arbitra
 });
 test('vision uses Qwen VL with supplied frame and validated structured output',async()=>{
  let sent;const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async(_,options)=>{sent=JSON.parse(options.body);return upstream(observed);}});
- const result=await service.reply(body,{vision:true});assert.equal(result.reply,observed.reply);assert.equal(result.scene,'purple_vehicle');assert.equal(sent.model,'qwen3-vl-plus');assert.equal(sent.response_format.type,'json_object');assert.equal(sent.messages[1].content[0].image_url.url,image);assert.match(sent.messages[0].content,/You are Mori/);assert.match(sent.messages[0].content,/English/);assert.doesNotMatch(JSON.stringify(result),/base64|test-only/);
+ const result=await service.reply({...body,language:'en'},{vision:true});assert.equal(result.reply,observed.reply);assert.equal(result.scene,'purple_vehicle');assert.equal(sent.model,'qwen3-vl-plus');assert.equal(sent.response_format.type,'json_object');assert.equal(sent.messages[1].content[0].image_url.url,image);assert.match(sent.messages[0].content,/You are Mori/);assert.match(sent.messages[0].content,/English/);assert.doesNotMatch(JSON.stringify(result),/base64|test-only|visibleDetail/);
 });
 test('unclear or low-confidence observations stay quiet and malformed output is rejected',async()=>{
  for(const result of [{...observed,confidence:.3},{...observed,scene:'unclear'},{...observed,shouldSpeak:false}]){
   const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async()=>upstream(result)});const response=await service.reply(body,{vision:true});assert.equal(response.shouldSpeak,false);assert.equal(response.reply,'');
  }
  const service=createChatService({env:{DASHSCOPE_API_KEY:'test-only'},fetchImpl:async()=>upstream({...observed,scene:'invented-category'})});await assert.rejects(service.reply(body,{vision:true}),{code:'invalid_response'});
+});
+test('all three companions can voice an ordinary visual detail in the selected language through the existing scene contract',async()=>{
+ const cases={
+  en:['blue squares',['Why does that row of blue squares skip one?','The gap between the blue squares feels just right.','Of those blue squares, I’d pick the wonky one.']],
+  ko:['파란 네모',['저 파란 네모 사이가 왜 한 칸 비었을까?','파란 네모 사이의 여백이 좋네.','파란 네모 중엔 저 삐딱한 게 내 취향이야.']],
+  zh:['蓝方块',['那排蓝方块怎么偏偏空了一格？','我喜欢蓝方块间的那点空白。','蓝方块里，我偏心那个歪的。']]
+ };
+ for(const [language,[detail,lines]] of Object.entries(cases)){
+  for(const [i,soul] of ['lumi','mori','bori'].entries()){
+   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_,opts)=>{
+    const sent=JSON.parse(opts.body),guide=sent.messages[0].content;
+    assert.match(guide,new RegExp(['You are Mori','You are Lulu','You are Popo'][i]));
+    assert.match(guide,/ordinary, clearly visible detail/);assert.match(guide,new RegExp('Speak in '+{en:'English',ko:'Korean',zh:'Simplified Chinese'}[language]));
+    assert.equal(sent.messages[1].content[0].image_url.url,image);
+    return upstream({scene:'other',confidence:.94,shouldSpeak:true,visibleDetail:detail,reply:lines[i]});
+   }});
+   const out=await service.reply({soul,language,image},{vision:true});
+   assert.equal(out.reply,lines[i]);assert.equal(out.shouldSpeak,true);assert.equal(out.scene,'other');
+   assert.deepEqual(Object.keys(out).sort(),['confidence','model','provider','reply','scene','shouldSpeak','soul']);
+  }
+ }
+});
+test('a high score cannot turn a generic, off-language, unanchored or unsensed claim into a camera remark',async()=>{
+ for(const [language,visibleDetail,reply] of [
+  ['en',undefined,'What a lovely scene!'],['en','beautiful view','Such a beautiful view!'],
+  ['en','blue triangles','Those yellow circles make me curious.'],['zh','blue stripe','I like that blue stripe.'],
+  ['en','striped awning','That striped awning means we are on Water Street.'],
+  ['ko','빨간 천막','빨간 천막에서 빵 냄새가 나네.'],['zh','白色斑马线','白色斑马线很亮，可以放心过。']
+ ]){
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:.99,shouldSpeak:true,reply,visibleDetail})});
+  const out=await service.reply({soul:'bori',language,image},{vision:true});assert.equal(out.shouldSpeak,false,reply);assert.equal(out.reply,'',reply);
+ }
+});
+test('different everyday subjects can speak during the other-category cooldown while earlier views and reworded stationary views wait',()=>{
+ const gate=new SceneGate(),sig=n=>new Uint8Array(48).fill(n);
+ const scene=reply=>({...observed,scene:'other',reply});
+ assert.equal(gate.accept(scene('I like the paper stripes.'),0,sig(20)),true);
+ assert.equal(gate.accept(scene('One stripe is a little bent.'),30000,sig(26)),false);
+ assert.equal(gate.accept(scene('That loop makes me curious.'),32000,sig(125)),true);
+ assert.equal(gate.accept(scene('The stripes make quite a row.'),65000,sig(19)),false);
+ assert.equal(gate.accept({...scene('Is that a diamond shape?'),confidence:.73},71000,sig(225)),false);
 });
 test('scene gate avoids repetition and rapid interruptions',()=>{
  const gate=new SceneGate(),trees={...observed,scene:'trees',reply:'I like that fork in the branches.'};
@@ -63,7 +104,7 @@ test('a confident camera label cannot substantiate noises, shop hours or a safe 
   ['bori','zh','cafe_sign','我闻到面包香了。'],
   ['mori','ko','trees','이 도로는 안전해.']
  ]){
-  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene,reply,confidence:.99,shouldSpeak:true})});
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene,reply,visibleDetail:reply,confidence:.99,shouldSpeak:true})});
   const result=await service.reply({soul,language,image},{vision:true});
   assert.equal(result.shouldSpeak,false);
   assert.equal(result.reply,'');

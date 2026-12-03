@@ -75,6 +75,29 @@ html.native-app body {
   margin-bottom: calc(6 * var(--welcome-unit));
   font-size: calc(11 * var(--welcome-unit));
 }
+.scene-permission-note {
+  margin: 8px 0;
+  color: #555;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.scene-camera-permission {
+  position: absolute;
+  z-index: 4;
+  top: 18%;
+  inset-inline: 10%;
+  margin: 0 auto;
+  max-width: 32em;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #333;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+.camera-view.live + .scene-camera-permission { display: none; }
 .mobile-layout .encounter-player .encounter-start {
   width: calc(100% + 12 * var(--welcome-unit));
   min-height: calc(44 * var(--welcome-unit));

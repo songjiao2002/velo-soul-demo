@@ -97,3 +97,32 @@ test('only an expressly requested creative line is unwrapped, with identifiable 
     assert.equal(singleCreativeAnswer('It says: “Wait.” Or ... go.',history(request)),'It says: “Wait.” Or ... go.');
   }
 });
+
+test('the mobile117 performance cues and the explicitly delivered glove excuse are separated from speech',()=>{
+  const first='临时队长的副手？好啊，反正我这小身板也够格当个“黄帽参谋”。  \n（轻轻晃了晃头盔）不过你得保证——下次带吃的，得给我留一口。';
+  const second='手套说它被风拐跑了，正躲在某个便利店的角落偷吃关东煮——  \n（小爪子一摊）我替它请个假：手冷，心更冷，所以没敢来。';
+  assert.equal(singleCreativeAnswer(first,history(captain)),first.replace('（轻轻晃了晃头盔）',''));
+  assert.equal(singleCreativeAnswer(second,history(captain,first,excuse)),'手冷，心更冷，所以没敢来。');
+  assert.equal(singleCreativeAnswer(second),second);
+  assert.equal(singleCreativeAnswer(second,history('为什么要这么写？')),second);
+  assert.equal(singleCreativeAnswer(second,history('给漫画写一句台词，逐字使用我的原文。')),second);
+});
+
+test('multilingual spoken lines preserve parenthetical speech, quoted actions and requested performance cues',()=>{
+  const en=history('Write one spoken line for the mascot.');
+  const ko=history('만화 대사를 한 줄 써 줘.');
+  assert.equal(singleCreativeAnswer('I know! (shrugs) Here’s the line: I swallowed the bell (just the tiny one).',en),'I swallowed the bell (just the tiny one).');
+  assert.equal(singleCreativeAnswer('그럴까? (고개를 끄덕임) 내 대사는 이거야: 내 종은 오늘 휴가야!',ko),'내 종은 오늘 휴가야!');
+  assert.equal(singleCreativeAnswer('I’ll take (gently nods) the wobbly one.',history(flag)),'I’ll take the wobbly one.');
+  for(const [line,request] of [
+    ['He calls it “a very quiet (shrugs)”.',en],
+    ['I vote for the blue (not the purple) bird.',en],
+    ['(고개가 아니라 헬멧이야) 내 종이야!',ko],
+    ['“今天不干活（明天也不干）！”',history(captain)],
+    ['I’m on board. (shrugs)',history('Write one line for the mascot, including its stage directions.')],
+    ['好啊。（小爪子一摊）',history('给漫画写一句台词，带括号动作。')],
+    ['He said “Hey. Here’s the line: share!” and grinned.',en],
+    ['We had a thought. My line: go',en],
+    ['I like that. Here’s my line: Whoops! My whole joke needs a second sentence.',en]
+  ])assert.equal(singleCreativeAnswer(line,request),line);
+});

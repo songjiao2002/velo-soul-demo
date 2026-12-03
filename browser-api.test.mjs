@@ -40,3 +40,43 @@ test('browser timer and fetch defaults retain the Window receiver during startup
  assert.equal((await observer.request('/api/chat/status',{},observer.epoch)).configured,true);
  assert.ok(calls.includes('setTimeout'));assert.ok(calls.includes('clearTimeout'));assert.equal(calls.filter(x=>x==='fetch').length,2);
 });
+
+test('a silent stationary scene is analyzed once and a late reply from a departed scene is never spoken',async()=>{
+ let time=0,view=20,late=false;
+ const uploaded=[],spoken=[];
+ const observer=new SoulVisionObserver({
+  now:()=>time,setTimer:()=>1,clearTimer:()=>{},
+  capture:()=>({image:'jpeg-'+view,signature:new Uint8Array(48).fill(view)}),
+  onReply:result=>spoken.push(result.reply),
+  fetchImpl:async(url,request)=>{
+   if(url.endsWith('/status'))return Response.json({configured:true});
+   const {image}=JSON.parse(request.body);uploaded.push(image);
+   if(image==='jpeg-20')return Response.json({soul:'lumi',scene:'unclear',shouldSpeak:false,confidence:.2,reply:''});
+   if(late){time+=5000;view=190;late=false;}
+   return Response.json({soul:'lumi',scene:'building',shouldSpeak:true,confidence:.95,reply:'The frame was '+image});
+  }
+ });
+ await observer.start('lumi','en');
+ await observer.tick();assert.deepEqual(uploaded,['jpeg-20']);
+ view=80;late=true;await observer.tick();assert.deepEqual(spoken,[]);
+ await observer.tick();assert.deepEqual(spoken,['The frame was jpeg-190']);
+ await observer.tick();assert.deepEqual(uploaded,['jpeg-20','jpeg-80','jpeg-190']);
+ observer.stop();
+});
+
+test('a transient frame request recovers on the next scheduled sample and a stop cancels pending work',async()=>{
+ let fail=true,timer;
+ const spoken=[];
+ const observer=new SoulVisionObserver({
+  capture:()=>({image:'jpeg',signature:new Uint8Array(48).fill(25)}),
+  setTimer:(callback,ms)=>(timer={callback,ms}),clearTimer:id=>{if(id===timer)timer=null;},
+  onReply:result=>spoken.push(result.reply),fetchImpl:async url=>{
+   if(url.endsWith('/status'))return Response.json({configured:true});
+   if(fail){fail=false;return new Response('temporarily unavailable',{status:502});}
+   return Response.json({soul:'mori',scene:'trees',confidence:.94,shouldSpeak:true,reply:'I like that fork in the branches.'});
+  }
+ });
+ await observer.start('mori','en');assert.equal(observer.active,true);assert.equal(timer.ms,20000);
+ await timer.callback();assert.deepEqual(spoken,['I like that fork in the branches.']);
+ observer.stop();assert.equal(timer,null);
+});

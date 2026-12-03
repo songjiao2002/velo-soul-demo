@@ -1,5 +1,18 @@
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
+nt=liveVisionCopy;
+let observationOffRide=null,quietSceneRide=null,backgroundCameraRide=null;
+function recordRideInput(text){
+ liveNearby?.riderTurn(text);
+ if(!y)return;
+ if(liveRideIntent(text)==='quiet')quietSceneRide=y.id;
+ else if(/^(?:(?:you can|let['’]s) (?:speak|talk|chat) again|可以(?:再)?(?:说话|聊天)了|다시\s*(?:말해도 돼|얘기하자))[.!?。！？\s]*$/iu.test(text.trim()))quietSceneRide=null;
+}
+function canDescribeRideScene(){
+ return !!y&&['camera','ride'].includes(D)&&ee==='live'&&Z&&!cameraPaused&&quietSceneRide!==y.id&&
+  !document.hidden&&!V.isOpen()&&!p('rideSettings')?.open&&!Pe&&!document.body.classList.contains('voice-playing')&&
+  (!M?.active||!me.openingPending()&&!M.isBusy()&&['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000);
+}
 const rideHistories={lumi:[],mori:[],bori:[]};
 const ridePlaybackByMessage=new WeakMap();
 const referenceRideContext=qn;
@@ -35,7 +48,7 @@ Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
-Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:text=>liveNearby?.riderTurn(text),getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
+Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:recordRideInput,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
 Ga=rideVoiceControlsMarkup;
 fs=paintRideVoiceControls;
@@ -130,7 +143,7 @@ wt=class extends LiveConversation {
     V.showRideTurn(turn,liveReplyLanguage(turn.user,this.language,turn.soul),ridePlaybackByMessage.get(answer));
     options.onTurn?.(turn);
    },
-   onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},
+   onTranscript:(text,final)=>{if(final)recordRideInput(text);options.onTranscript?.(text,final);},
    primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),
    prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),
    stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}

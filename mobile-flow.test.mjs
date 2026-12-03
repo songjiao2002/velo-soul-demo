@@ -7,6 +7,40 @@ import {rideTalkPanel,paintRideTalk,rideVoiceStatus,rideTextChatLabel,showCamera
 import {HANDS_FREE_COPY} from './public/hands-free.mjs';
 import {COMMUNICATION_LIMIT_COPY} from './public/conversation-limits.mjs';
 import {HandsFreeConversation} from './public/hands-free.mjs';
+import {VISION_COPY} from './public/soul-vision.mjs';
+import {rideIntent} from './public/ride-quick-replies.mjs';
+
+test('ride camera grant starts one observer on the existing video; QR-only, manual off and quiet stay private',async()=>{
+ const source=await readFile(new URL('./ui-reference/app.pretty.js',import.meta.url),'utf8');
+ const adapter=await readFile(new URL('./ui-reference/live-adapter.js',import.meta.url),'utf8');
+ const fn=(text,start,end)=>text.slice(text.indexOf(start),text.indexOf(end,text.indexOf(start)));
+ const states=[],spoken=[],caption=[],video={readyState:4},node={dataset:{},classList:{toggle(){},contains(){return false;}}};
+ let observer,total=0,videoRequests=0;
+ const ctx={D:'scan',ee:'off',P:'mori',W:'en',Z:true,y:{id:'ride-1'},observationOffRide:null,quietSceneRide:null,
+  cameraPaused:false,document:{hidden:false,body:node},S:()=>'en',nt:VISION_COPY,V:{isOpen:()=>false},M:null,Pe:null,me:{openingPending:()=>false},
+  ue:{},ve:null,ae:null,ye:false,liveNearby:null,liveRideIntent:rideIntent,
+  p:id=>id==='cameraVideo'?video:['cameraView','cameraLabel','cameraStatus','cameraCaption'].includes(id)?node:null,
+  Jt:class {constructor({video:input,onState}){assert.equal(input,video);videoRequests++;this.onState=onState;}},
+  ya:class {constructor(args){total++;observer=this;Object.assign(this,args);}start(){this.active=true;}stop(){this.active=false;}},
+  ys(){},Ue:{cameraStatus(){}},No:()=>states.push('scan'),rl(){},Tn(){},qn:()=>({context:{}}),gn:value=>value,
+  showCameraReply:(_,s)=>caption.push(s),ze:(s,lang)=>spoken.push([s,lang]),he(){}
+ };
+ runInNewContext(fn(adapter,'function recordRideInput(', 'const rideHistories=')+
+   fn(source,'  function Aa(i = false)', '  function rl()')+
+   fn(source,'  function On(automatic', '  function qn('),ctx);
+ ctx.Aa(true);ctx.ve.onState('live','ready');assert.deepEqual(states,['scan']);assert.equal(total,0);
+ for(const soul of ['lumi','mori','bori']){
+  ctx.P=soul;ctx.y={id:soul};ctx.ae=null;ctx.D='camera';ctx.Aa();ctx.ve.onState('live','ready');
+  assert.equal(observer.capture(),video);assert.equal(observer.canObserve(),true);const before=total;ctx.On(true);assert.equal(total,before);
+  ctx.recordRideInput('Let’s ride in silence');assert.equal(observer.canObserve(),false);ctx.recordRideInput('You can speak again');assert.equal(observer.canObserve(),true);
+  ctx.document.hidden=true;assert.equal(observer.canObserve(),false);ctx.document.hidden=false;
+  observer.onReply({scene:'trees',reply:soul},'en');assert.deepEqual(spoken.at(-1),[soul,'en']);assert.equal(caption.at(-1),soul);assert.equal(ctx.y.visionEvents[0].reply,soul);
+  ctx.On();ctx.On(true);assert.equal(observer.active,false);
+  ctx.On();assert.equal(observer.active,true);
+ }
+ assert.equal(videoRequests,4);assert.equal(total,3);
+ for(const lang of ['en','ko','zh'])assert.match(VISION_COPY[lang].notice,/10/);
+});
 test('switching between the ride mic and text chat keeps one history per character and the original replay metadata',async()=>{
  const published=await readFile(new URL('./public/reference-entry.generated.mjs',import.meta.url),'utf8');
  const start=published.indexOf('wt=class extends LiveConversation'),end=published.indexOf('Ds=liveIntroduction;',start);
@@ -117,11 +151,11 @@ test('all companions open the stock encounter settings and share the four ride l
  assert.match(entry,/if\(M\?\.active\)M\.setLanguage\(language\)/);
  for(const id of ['lumi','mori','bori']){
   const companion={en:id,name:id,greeting:{en:'Hello'},story:{en:'A ride'}};
-  const html=runInNewContext(encounter+'\nZn({id,puppet:""});',{id,ne:{[id]:companion}});
+  const html=runInNewContext(encounter+'\nZn({id,puppet:""});',{id,ne:{[id]:companion},liveVisionCopy:VISION_COPY});
   assert.match(html,/<div class="encounter-toolbar">[\s\S]*?data-action="settings"/);
  }
  for(const language of values){
-  const html=runInNewContext(table+settings+'\nbl();',{S:()=>'en',Ao:{en:{}},yi:()=>language});
+  const html=runInNewContext(table+settings+'\nbl();',{S:()=>'en',Ao:{en:{}},yi:()=>language,liveVisionCopy:VISION_COPY});
   const options=[...html.matchAll(/name="ride-language" value="([^"]+)"\s*(checked)?/g)];
   assert.deepEqual(options.map(match=>match[1]),values);
   assert.deepEqual(options.filter(match=>match[2]).map(match=>match[1]),[language]);

@@ -22,7 +22,8 @@ import {weatherLine as liveWeatherLine,weatherGreeting as liveWeatherGreeting} f
 import {memoryLine as liveBikeMemoryLine} from './bike-memory-core.mjs';
 import {COMMUNICATION_LIMIT_COPY as liveLimitCopy,retryAfterLabel as liveRetryAfter} from './conversation-limits.mjs';
 import {NearbyCompanion as LiveNearby} from './nearby-ui.mjs';
-import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver} from './soul-vision.mjs';
+import {captureVisionFrame as liveCameraFrame,SoulVisionObserver as LiveVisionObserver,VISION_COPY as liveVisionCopy} from './soul-vision.mjs';
+import {rideIntent as liveRideIntent} from './ride-quick-replies.mjs';
 import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS as liveMapKinds,MAP_ICONS as liveMapIcons,inMapRegion} from './korea-landmarks.mjs';
 (() => {
   var ir = Object.defineProperty;
@@ -852,6 +853,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       </div>
       <p class="encounter-greeting">${dr(returning || companion.greeting[locale])}</p>
       <p class="meeting-description">${companion.story[locale]}</p>
+      <p class="scene-permission-note">${liveVisionCopy[locale].notice}</p>
       <button class="encounter-start" type="button" data-action="encounter">${copy.start}</button>
     </div>
   </section>`;
@@ -1593,7 +1595,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile117";
+  var se = "20261203-mobile118";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1606,7 +1608,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile117").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile118").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4695,6 +4697,19 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
   };
 // These bindings reconnect the published UI to the maintained production services.
 let liveNearby;
+nt=liveVisionCopy;
+let observationOffRide=null,quietSceneRide=null,backgroundCameraRide=null;
+function recordRideInput(text){
+ liveNearby?.riderTurn(text);
+ if(!y)return;
+ if(liveRideIntent(text)==='quiet')quietSceneRide=y.id;
+ else if(/^(?:(?:you can|let['’]s) (?:speak|talk|chat) again|可以(?:再)?(?:说话|聊天)了|다시\s*(?:말해도 돼|얘기하자))[.!?。！？\s]*$/iu.test(text.trim()))quietSceneRide=null;
+}
+function canDescribeRideScene(){
+ return !!y&&['camera','ride'].includes(D)&&ee==='live'&&Z&&!cameraPaused&&quietSceneRide!==y.id&&
+  !document.hidden&&!V.isOpen()&&!p('rideSettings')?.open&&!Pe&&!document.body.classList.contains('voice-playing')&&
+  (!M?.active||!me.openingPending()&&!M.isBusy()&&['listening','quiet'].includes(M.state)&&Date.now()-M.stateSince>2000);
+}
 const rideHistories={lumi:[],mori:[],bori:[]};
 const ridePlaybackByMessage=new WeakMap();
 const referenceRideContext=qn;
@@ -4730,7 +4745,7 @@ Qt=liveOutputLanguage;ds=livePlaceFallback;on=liveBikeMemoryLine;
 la=liveWeatherLine;mn=liveWeatherGreeting;
 const referenceRideDiary=kt;
 kt=(record,language)=>record.sample?referenceRideDiary(record,language):liveRideDiary(record,language);
-Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:text=>liveNearby?.riderTurn(text),getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
+Q=liveFetch;hs=liveDiary;cs=liveDiaryCopy;Re=liveDiaryLabels;So=options=>liveSoulChat({...options,histories:rideHistories,playbackByMessage:ridePlaybackByMessage,onRiderInput:recordRideInput,getUILanguage:S,prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>!M?.active&&Z&&ue.canPrepareFirstSpeech()});
 Tt=LiveSpeech;at=LiveMicrophone;ua=options=>liveRecognition({...options,standby:true});Et=LiveAudioSession;xi=LiveMemory;
 Ga=rideVoiceControlsMarkup;
 fs=paintRideVoiceControls;
@@ -4825,7 +4840,7 @@ wt=class extends LiveConversation {
     V.showRideTurn(turn,liveReplyLanguage(turn.user,this.language,turn.soul),ridePlaybackByMessage.get(answer));
     options.onTurn?.(turn);
    },
-   onTranscript:(text,final)=>{if(final)liveNearby?.riderTurn(text);options.onTranscript?.(text,final);},
+   onTranscript:(text,final)=>{if(final)recordRideInput(text);options.onTranscript?.(text,final);},
    primeReplies:(id,lang)=>ue.primeRideReplies(id,lang),canPrepareFirstSpeech:()=>Z&&ue.canPrepareFirstSpeech(),
    prefetchSpeech:(text,language,soul,playback)=>ue.preloadContinuation(text,{language,soul,...playback}),
    stopSpeech:()=>{ue.cancelPrefetches();options.stopSpeech?.();}
@@ -5061,6 +5076,7 @@ window.addEventListener('velo:ready',()=>{
       if (G.dynamicLanguage) ze(G.line, G.dynamicLanguage);
       else Ca(G.line, G.key, G.id || P);
     }
+    if (!cameraPaused) { quietSceneRide = null; On(true); }
     syncCameraControls();
   }
   async function toggleCameraMicrophone() {
@@ -5073,6 +5089,8 @@ window.addEventListener('velo:ready',()=>{
     resumeCameraListening = false;
     Z = true;
     qt();
+    quietSceneRide = null;
+    On(true);
     syncCameraControls();
   }
   var al = (i) => `${Math.floor(i / 60).toString().padStart(2, "0")}:${Math.floor(i % 60).toString().padStart(2, "0")}`, nl = '<span class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span></span>';
@@ -5326,7 +5344,7 @@ window.addEventListener('velo:ready',()=>{
       if (!n) return;
       e !== "live" && ae?.stop(), p("visionToggle") && (p("visionToggle").disabled = e !== "live"), n.classList.toggle("live", e === "live"), p("cameraLabel").textContent = e === "live" ? "● LIVE CAMERA" : n.classList.contains("awakened") ? "CAMERA-FREE PREVIEW" : "CAMERA OFF", p("cameraStatus").textContent = t;
       let s = p("cameraStart");
-      s && (s.disabled = e === "requesting", s.textContent = e === "requesting" ? "권한 요청 중…" : e === "live" ? "카메라 끄기" : "카메라 켜기"), p("wakeButton") && (p("wakeButton").textContent = "✦"), p("capturePhoto") && (p("capturePhoto").dataset.cameraLive = String(e === "live")), i && e === "live" ? No() : e === "live" && (rl(), D === "camera" && Tn(), ye && (ye = false, On()));
+      s && (s.disabled = e === "requesting", s.textContent = e === "requesting" ? "권한 요청 중…" : e === "live" ? "카메라 끄기" : "카메라 켜기"), p("wakeButton") && (p("wakeButton").textContent = "✦"), p("capturePhoto") && (p("capturePhoto").dataset.cameraLive = String(e === "live")), i && e === "live" ? No() : e === "live" && (rl(), D === "camera" && Tn(), ye = false, On(true));
     } });
   }
   function rl() {
@@ -6047,10 +6065,15 @@ window.addEventListener('velo:ready',()=>{
     }
   });
   function Wo() {
+    if (y && ee === "live" && ["camera","ride"].includes(D)) backgroundCameraRide = y.id;
     ct = !!y && D === "ride" && (!!M?.active || ct), M?.stop(), Nn(), ye = false, ae?.stop(), p("visionToggle") && (p("visionToggle").disabled = true), We(), Ce(), ve && (ve.stop(), ee = "off", clearTimeout(ci), p("cameraView")?.classList.remove("live"), p("cameraLabel") && (p("cameraLabel").textContent = "CAMERA PAUSED"), p("cameraStatus") && (p("cameraStatus").textContent = "화면을 떠나 카메라를 껐어요. 다시 켜려면 버튼을 눌러주세요."), p("cameraStart") && (p("cameraStart").disabled = false, p("cameraStart").textContent = "카메라 다시 켜기"), p("capturePhoto") && (p("capturePhoto").dataset.cameraLive = "false")), de !== null && (Rt(), y && (y.speed = null), pe = "paused", je = "화면을 떠나 위치 기록을 멈췄어요. 다시 켜서 이어갈 수 있어요.", Se());
   }
   function Bo() {
-    document.hidden || !ct || !y || D !== "ride" || (ct = false, qt(), de === null && It(), p("rideCameraModal") && ee !== "live" && (ye = true, ve?.start()));
+    if (document.hidden) return;
+    if (ct && y && D === "ride") { ct = false; qt(); if (de === null) It(); }
+    const restore = y && backgroundCameraRide === y.id && (D === "camera" || p("rideCameraModal"));
+    backgroundCameraRide = null;
+    if (restore && ee === "off") ve?.start();
   }
   document.addEventListener("visibilitychange", () => {
     document.hidden ? Wo() : Bo();
@@ -6154,21 +6177,28 @@ window.addEventListener('velo:ready',()=>{
     let i = nt[S()];
     return `<section class="vision-panel" id="visionPanel" data-no-translate><p class="vision-notice">${i.notice}</p><button class="secondary" id="visionToggle" data-action="vision-toggle" aria-pressed="false" disabled>${i.start}</button><p id="visionStatus" class="small" role="status">${i.off}</p><p id="visionReply" class="vision-reply" aria-live="polite" hidden></p><button class="text-button" id="visionReplay" data-action="vision-replay" hidden>${i.listen}</button></section>`;
   }
-  function On() {
+  function On(automatic = false) {
+    if (!y || !["camera","ride"].includes(D)) return;
+    if (automatic && (cameraPaused || !Z || observationOffRide === y.id || ee !== "live" || document.hidden)) return;
     if (ae?.active) {
-      ae.stop(), M?.active || Ce();
+      if (automatic) return;
+      observationOffRide = y.id;
+      ae.stop();
       return;
     }
     if (ee !== "live") {
       he(nt[S()].camera);
       return;
     }
-    We(), M?.active || Ce(), ae?.stop(), ae = new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"),{withSignature:true}), getContext: () => qn(false).context, canObserve: () => !me.openingPending() && !document.hidden && ee === "live" && !V.isOpen() && !Pe && !M?.isBusy() && !document.body.classList.contains("voice-playing"), onState: (i) => {
+    if (!automatic) observationOffRide = null;
+    ae ??= new LiveVisionObserver({ capture: () => liveCameraFrame(p("cameraVideo"),{withSignature:true}), getContext: () => qn(false).context, canObserve: canDescribeRideScene, onState: (i) => {
       let e = nt[S()];
       p("visionToggle") && (p("visionToggle").textContent = ae?.active ? e.stop : e.start, p("visionToggle").setAttribute("aria-pressed", String(!!ae?.active))), p("visionStatus") && (p("visionStatus").textContent = e[i] || e.failed);
     }, onReply: (i, e) => {
+      showCameraReply(p("cameraCaption"), i.reply);
       p("visionReply") && (p("visionReply").hidden = false, p("visionReply").textContent = i.reply, p("visionReplay").hidden = false), y && ((y.visionEvents ?? (y.visionEvents = [])).push({ scene: i.scene, reply: i.reply, at: Date.now() }), p("rideQuote") && (p("rideQuote").dataset.noTranslate = "", p("rideQuote").textContent = "“" + i.reply + "”", p("quoteTitle").textContent = "CAMERA · Qwen")), ze(i.reply, e);
-    } }), ae.start(P, W);
+    } });
+    ae.start(P, W);
   }
   function qn(i = true) {
     let e = {}, t = dt.context(P);
@@ -6177,7 +6207,7 @@ window.addEventListener('velo:ready',()=>{
     a && (e.location = a);
     let n = me.reference();
     n && (e.weatherId = n);
-    let s = ee === "live" && !!ae?.active, o = { context: e, cameraConnected: s };
+    let s = ee === "live" && !!ae?.active && !document.hidden && !cameraPaused && Z && quietSceneRide !== y?.id, o = { context: e, cameraConnected: s };
     if (i && s) try {
       o.image = liveCameraFrame(p("cameraVideo"));
     } catch {
@@ -6193,7 +6223,10 @@ window.addEventListener('velo:ready',()=>{
     const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
     return `<dialog class="ride-settings-panel" id="rideSettings" aria-labelledby="rideSettingsTitle">
       <header data-no-translate><h2 id="rideSettingsTitle">${copy.more}</h2><button type="button" class="camera-round" data-action="ride-settings-close" aria-label="${copy.close}">${closeIcon}</button></header>
+      <p class="scene-permission-note" data-no-translate>${liveVisionCopy[S()].notice}</p>
       <button id="cameraStart" data-action="camera-start">카메라 켜기</button>
+      <button id="visionToggle" data-action="vision-toggle" aria-pressed="false" data-no-translate disabled>${liveVisionCopy[S()].start}</button>
+      <span class="small" id="visionStatus" aria-live="polite" data-no-translate></span>
       <span class="sr-only" id="cameraStatus" role="status"></span>
       <button data-action="gps" data-gps-toggle data-no-translate>GPS</button>
       <span class="sr-only" data-gps-status data-no-translate role="status"></span>
@@ -6212,6 +6245,7 @@ window.addEventListener('velo:ready',()=>{
     const holdHint = { en: "Tap to take a photo. Hold to finish the ride.", ko: "누르면 촬영, 길게 누르면 여정을 마쳐요.", zh: "轻按拍照，长按结束骑行。" }[language];
     const photoLabel = { en: "Download latest photo", ko: "최근 사진 저장", zh: "下载最近的照片" }[language];
     return ol(riding ? "ride" : "encounter") + `
+    <p class="scene-camera-permission" data-no-translate>${liveVisionCopy[language].notice}</p>
     <div class="camera-top">
       <button class="camera-round" data-action="camera-exit" aria-label="${copy.close}" data-no-translate><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
       <div class="camera-name" data-no-translate><b>${B[P].en}</b></div>

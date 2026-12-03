@@ -4,7 +4,7 @@ const protectedTopic=/\b(?:route|directions|navigate|destination|traffic|brak(?:
 const explanation=/\b(?:why|how come|explain|compare|pros and cons|advantages|repeat (?:that|it)|say (?:that|it) again|translate|quote verbatim)\b|为什么|为何|解释|比较|优缺点|再说一遍|照原话|翻译|왜|설명|비교|장단점|다시 말|번역/iu;
 const several=/\b(?:(?:two|three|four|five|six|seven|eight|nine|ten|\d+|several|multiple|both|some|a few|more than one|a couple of) (?:different )?(?:ideas|names|options|lines|choices|endings|alternatives|designs|versions|suggestions|reasons|sentences)|(?:give|list|suggest|offer|brainstorm) (?:me |us )?(?:options|alternatives|ideas|a list)|(?:and|plus|then|also) (?:a second|another)|one or two (?:lines|sentences))\b|(?:[两二三四五六七八九十几多]|\d+|不同|备选)\s*(?:种|个|条|句|套|版)(?:不同的)?(?:想法|名字|点子|结尾|方案|理由|说法|台词|答案)|再(?:给|加|来|写)(?:一|个)|另(?:加|附|给)|列出|都说说|(?:두|세|네|다섯|여러|몇|\d+)\s*(?:가지|개|문장|줄|결말|이름|후보)|하나\s*더|각각|전부|모두.{0,6}들려/iu;
 const artistic=/\b(?:design|drawing|comic|cartoon|paper flag|flag design|banner|logo|poster|badge|nameplate|fictional|imaginary|pretend|make[- ]believe|in (?:our|my|the) story|poem|poetry|nickname|ending|caption|punchline|costume|mascot)\b|设计|画(?:的|画|了|幅|一幅)|漫画|纸旗|名牌|徽章|贴纸|海报|虚构|假装|想象|扮演|故事|诗句|外号|小名|结尾|台词|디자인|그림|만화|종이\s*깃발|이름표|배지|스티커|포스터|가상|상상|연극|역할극|시구|별명|결말|대사/iu;
-const composeOne=/\b(?:write|give|make up|invent|pick|suggest|choose|draw|think of)\b.{0,50}\b(?:a|an|one|one[- ]line|one[- ]sentence|single)\s+(?:(?:short|funny|single|silly|new|food-related)\s+){0,2}(?:line|sentence|excuse|nickname|caption|title|ending|punchline|name|verse)\b|(?:写|编|想|给|取|起|挑|选).{0,24}(?:一句|一行|一个|个|一条).{0,12}(?:理由|假条|诗|外号|小名|昵称|名字|台词|结尾|题目|标题|标语)|(?:한\s*(?:줄|문장)|하나(?:만)?|한\s*가지).{0,22}(?:써|지어|붙여|골라|그려|정해)|(?:별명|대사|제목|결말)\s*(?:을|를)?\s*하나/iu;
+const composeOne=/\b(?:write|give|make up|invent|pick|suggest|choose|draw|think of)\b.{0,50}\b(?:a|an|one|one[- ]line|one[- ]sentence|single)\s+(?:(?:short|spoken|funny|single|silly|new|food-related)\s+){0,2}(?:line|sentence|excuse|nickname|caption|title|ending|punchline|name|verse)\b|(?:写|编|想|给|取|起|挑|选).{0,24}(?:一句|一行|一个|个|一条).{0,12}(?:理由|假条|诗|外号|小名|昵称|名字|台词|结尾|题目|标题|标语)|(?:한\s*(?:줄|문장)|하나(?:만)?|한\s*가지).{0,22}(?:써|지어|붙여|골라|그려|정해)|(?:별명|대사|제목|결말)\s*(?:을|를)?\s*하나/iu;
 const chooseDesign=/\b(?:would you (?:put|draw|pick|prefer|use|choose)|which (?:one|would you|should)|should (?:it|we|i) (?:be|use|use a|draw|pick)|vote for)\b.{0,110}\bor\b|\b(?:choose|pick|vote for) (?:just )?one\b|二选一|选一个|[？?]?[^。！？]{0,50}还是.{1,50}|둘\s*중|어느\s*쪽|뭐가\s*(?:나아|좋아)|(?:고를래|선택할래)/iu;
 const continueWork=/\b(?:how would you (?:finish|end|complete) (?:it|that|this|the \w+)|what (?:comes|goes) (?:next|after that)|what would you call it)\b|(?:你会|帮我|你想|怎么).{0,8}(?:收尾|结尾|接下去|接下一句)|(?:다음\s*칸|마지막\s*줄|마무리).{0,12}(?:어떻게|뭐라고|그릴|쓸)/iu;
 const roleInvite=/\b(?:want to|would you|will you) (?:be|play|like to be) (?:its|the|my|our) (?:deputy|sidekick|assistant|copilot|co-pilot)\b|(?:你(?:愿意|想不想|要不要)|能不能).{0,7}(?:当|演).{0,8}(?:副手|助手|搭档|副队长)|(?:조수|짝꿍|부대장).{0,7}(?:할래|될래|맡을래)/iu;
@@ -59,11 +59,35 @@ function quotedSpokenLine(text){
   return line;
 }
 
+// Only a standalone performance cue from this speaker is inaudible. Literal
+// parentheses, quoted dialogue and directions the rider asked for stay intact.
+const performanceRequested=/\b(?:stage directions?|acting cues?|parenthes[ei]s)\b|舞台(?:动作|提示)|括号|지문|괄호/iu;
+const selfGesture=/^(?:(?:轻轻|悄悄)?(?:晃了晃|摇了摇)(?:头盔|脑袋)|(?:小爪子|两只爪子)一摊|(?:gently )?(?:nods|tilts (?:my |its )?helmet|shrugs|spreads (?:my |its )?paws)|(?:살짝\s*)?(?:고개를\s*끄덕(?:임|이며)|앞발을\s*펼(?:침|치며)))[.!。！]?$/iu;
+function withoutSelfGestures(text){
+  const groups=/[ \t]*(?:\(([^()（）\n]+)\)|（([^()（）\n]+)）)[ \t]*/gu;
+  return text.replace(groups,(match,latin,fullWidth,at)=>{
+    if(!selfGesture.test((latin??fullWidth).trim())||quotesOpen(text.slice(0,at)))return match;
+    // Keep the space between two spoken words when a cue sits between them.
+    return /\S/u.test(text[at-1]??'')&&/^[\p{L}\p{N}]/u.test(text.slice(at+match.length))&&/[ \t]/u.test(match)?' ':'';
+  }).trim();
+}
+const deliveryLabel=/(?:^|[\n。！？.!?—–])\s*(?:我(?:替|帮)(?:它|他|她)(?:请(?:个)?假|写(?:的)?(?:一句)?台词(?:是)?)|我的(?:台词|那句话)(?:是)?|(?:here['’]s|here is|this is|my) (?:the |my )?(?:one[- ]liner|line|excuse)|내가\s*쓴\s*(?:대사|한\s*줄)(?:는|은)?(?:\s*이거야)?|내\s*대사는(?:\s*이거야)?)\s*[:：]\s*/giu;
+function markedSpokenLine(text){
+  const labels=[...text.matchAll(deliveryLabel)];
+  if(labels.length!==1||quotesOpen(text.slice(0,labels[0].index)))return text;
+  const tail=quotedSpokenLine(text.slice(labels[0].index+labels[0][0].length).trim());
+  // Only accept the entire remaining sentence. Ambiguous framing or further
+  // dialogue needs context and must not be cut at the first punctuation mark.
+  return /^[^.!?。！？\n]+[.!?。！？]+$/u.test(tail)?tail:text;
+}
+
 export function singleCreativeAnswer(text,payload){
   if(typeof text!=='string'||!text.trim()||protectedTopic.test(text))return text;
   if(payload!==undefined&&!requestsSingleCreativeAnswer(payload))return text;
   let spoken=text.replace(/\*\*([^*\n]+)\*\*|(?<!\S)\*([^*\n]+)\*(?=[\s,.;:!?—]|$)/gu,(_,strong,em)=>strong??em)
     .replace(emoji,'').trim();
+  const request=payload?.messages.at(-1).content;
+  if(request&&!performanceRequested.test(request))spoken=withoutSelfGestures(spoken);
   for(const end of spoken.matchAll(endOfSentence)){
     const at=end.index+end[0].length;
     if(!newOffer.test(spoken.slice(at)))continue;
@@ -73,6 +97,6 @@ export function singleCreativeAnswer(text,payload){
       break;
     }
   }
-  if(payload&&oneLine.test(payload.messages.at(-1).content))spoken=quotedSpokenLine(spoken);
+  if(request&&oneLine.test(request)&&!performanceRequested.test(request))spoken=quotedSpokenLine(markedSpokenLine(spoken));
   return spoken||text;
 }
