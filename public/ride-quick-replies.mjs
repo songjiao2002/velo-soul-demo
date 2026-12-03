@@ -38,7 +38,10 @@ const english={
   quiet:[
     /^(?:(?:can|could|would) you )?(?:be quiet|stay quiet|stop talking)(?: for (?:now|a (?:bit|while|minute)))?$/u,
     /^(?:(?:can|could) we|let's) ride (?:in silence|quietly)(?: for a (?:bit|while))?$/u,
-    /^don't (?:talk|speak) (?:for (?:now|a (?:bit|while|minute))|to me right now)$/u
+    /^don't (?:talk|speak) (?:for (?:now|a (?:bit|while|minute))|to me right now)$/u,
+    /^(?:(?:let's )?(?:go|ride|head) (?:straight|directly) to (?:our|the) (?:original )?destination|no (?:more )?detours|(?:let's )?skip the detour)(?:,? and |, )(?:let's )?(?:ride (?:quietly|in silence)|stay quiet)$/u,
+    /^(?:let's )?ride (?:quietly|in silence) (?:straight )?to (?:our|the) (?:original )?destination$/u,
+    /^(?:let's )?(?:go|ride|head) (?:straight|directly) to (?:our|the) (?:original )?destination (?:quietly|in silence)$/u
   ]
 };
 const chinese={
@@ -53,7 +56,9 @@ const chinese={
   ],
   quiet:[
     /^(?:请|麻烦你)?(?:先|暂时)?(?:别说话|不要说话|不要讲话|别讲话|不用说话了)(?:了|好吗|好不好)?$/u,
-    /^(?:我们|咱们)(?:先)?安静地骑(?:一会儿|一会|会儿|会)(?:吧|好吗)?$/u
+    /^(?:我们|咱们)(?:先)?安静地骑(?:一会儿|一会|会儿|会)(?:吧|好吗)?$/u,
+    /^(?:这次)?(?:(?:别|不要|不再|不)绕路(?:了)?|直接(?:去|骑到)(?:原|(?:原来|原定|原本)的?)?目的地),?(?:我们|咱们)?(?:就)?安静(?:地)?骑(?:过去)?(?:吧)?$/u,
+    /^(?:(?:这次)?(?:别|不要|不再|不)绕路(?:了)?,?)?(?:我们|咱们)?(?:就)?安静(?:地)?骑到(?:原|(?:原来|原定|原本)的?)目的地(?:吧)?$/u
   ]
 };
 // Korean ASR may join or separate the words in the same ending. Spaces are
@@ -68,7 +73,8 @@ const korean={
   ],
   quiet:[
     /^(?:잠깐|잠시|지금은|이제)?(?:조용히해줘|조용히해줄래|조용히해줄래요|말하지마|말하지말아줘|말걸지마|말걸지말아줘)(?:요)?$/u,
-    /^(?:우리)?(?:잠깐|잠시)?조용히(?:타자|달리자|탈까|달릴까)$/u
+    /^(?:우리)?(?:잠깐|잠시)?조용히(?:타자|달리자|탈까|달릴까)$/u,
+    /^(?:우리)?(?:이번엔|이번에는)?(?:(?:다른(?:데|곳)에?)?들르지말고,?(?:(?:원래)?목적지까지)?|(?:원래)?목적지까지)(?:그냥)?조용히(?:같이)?(?:가자|가요|타자|달리자)$/u
   ]
 };
 export function rideIntent(transcript){

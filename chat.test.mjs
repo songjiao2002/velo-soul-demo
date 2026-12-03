@@ -126,6 +126,27 @@ test('real follow-up turns load the active character’s reason guidance in the 
   }
  }
 });
+test('a request for one creative line exposes only the chosen answer to both the speaker and the transcript',async()=>{
+ const first='手套请假一天，理由是它想赖床。';
+ const service=createChatService({env,fetchImpl:async()=>success(first+'\n不过我猜它其实是怕冷。')});
+ const deltas=[];
+ const result=await service.reply({...input('bori','zh'),voice:true,messages:[
+  {role:'user',content:'我给车篮做了块纸名牌，上面写着“临时队长”。你愿意当它的副手吗？'},
+  {role:'assistant',content:'我当副手。'},
+  {role:'user',content:'副手今天只有一个任务：替我忘带的那双手套写一句请假理由。'}
+ ]},{onDelta:text=>deltas.push(text)});
+ assert.equal(result.reply,first);
+ assert.equal(deltas.join(''),first);
+});
+test('quiet direct riding ends a conversation with just the short acknowledgment',async()=>{
+ const service=createChatService({env,fetchImpl:async()=>assert.fail('A quiet acknowledgment can be returned locally')});
+ const deltas=[];
+ const result=await service.reply({...input('mori','ko'),voice:true,messages:[
+  {role:'user',content:'이번엔 들르지 말고 원래 목적지까지 조용히 같이 가자.'}
+ ]},{onDelta:text=>deltas.push(text)});
+ assert.equal(result.reply,'응.');
+ assert.equal(deltas.join(''),result.reply);
+});
 test('ordinary chat and short spoken jokes use only the chosen localized exchange guidance; a letdown keeps its own prompt',async()=>{
  const skills=await loadSoulSkills();
  const probes={

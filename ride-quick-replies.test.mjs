@@ -69,3 +69,25 @@ test('ambiguous speech, extra context, unsafe situations and device commands sta
   assert.equal(getRideQuickReply('Can we take a break?',{soul:'unknown',language:'en'}),undefined);
   assert.equal(getRideQuickReply('Can we take a break?',{soul:'mori',language:'invalid'}),undefined);
 });
+
+test('quiet rides to the original destination use the existing quiet clip only for the whole request',()=>{
+  const history=[{role:'assistant',content:'What would you pick?'}];
+  const requests={
+    en:["Let's go straight to our original destination and ride quietly.","No more detours, let's ride in silence.",
+      "Let's ride quietly to our original destination.","Let's go straight to our original destination in silence."],
+    ko:['이번엔 들르지 말고 원래 목적지까지 조용히 같이 가자.','다른 데 들르지 말고 조용히 가자.','원래 목적지까지 조용히 가자.'],
+    zh:['直接去原来的目的地，安静骑吧。','这次别绕路，我们安静地骑到原来的目的地吧。','我们安静骑到原目的地吧。']
+  };
+  for(const soul of souls)for(const [language,phrases] of Object.entries(requests)){
+    const options={soul,language},expected=getRideQuickReply('Please stop talking.',options);
+    for(const phrase of phrases)assert.equal(contextualRideQuickReply(phrase,options,history),expected,phrase);
+  }
+  for(const phrase of [
+    'No more detours.','No more detours, keep talking.','No more detours, let’s ride in silence. How far is it?',
+    'Let’s ride quietly to our original destination. My brakes failed!',
+    '이번엔 들르지 말고 원래 목적지까지 가자.','원래 목적지까지 조용히 같이 가자. 얼마나 남았어?',
+    '원래 목적지까지 조용히 가지 말고 말 걸어 줘.','다른 데 들르지 말고 조용히 가자. 브레이크가 안 들어!',
+    '直接去原来的目的地。','别绕路，继续跟我说话。','不绕路，安静骑。还要多久？',
+    '直接去原来的目的地，安静骑吧，帮我拍张照。','直接去原来的目的地，安静骑吧，刹车坏了！'
+  ])assert.equal(getRideQuickReply(phrase,{soul:'bori',language:'en'}),undefined,phrase);
+});

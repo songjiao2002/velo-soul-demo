@@ -1,5 +1,5 @@
 import {createRecognitionDrafts} from './recognition-drafts.mjs';
-import {repeatedPracticalReply} from './public/ride-quick-replies.mjs';
+import {getRideQuickReply,repeatedPracticalReply} from './public/ride-quick-replies.mjs';
 import {createVoiceSentenceReader,readProviderChat} from './public/chat-stream.mjs';
 import {getFastOpeningSource} from './public/fast-openings.mjs';
 import {CHAT_REQUEST_BYTES} from './public/conversation-limits.mjs';
@@ -20,6 +20,7 @@ import {describeNearby} from './nearby-service.mjs';
 import {groundedPlaceReply,asksForNearbyPlace,unmappedRideIdea,anotherVerifiedStop} from './grounded-place.mjs';
 import {groundedRideFactReply,isFictionalRideRequest} from './ride-facts.mjs';
 import {reviewRideObservation,reviewSpokenObservation,visibleInscription,riderSoundReportReply} from './ride-observations.mjs';
+import {requestsSingleCreativeAnswer,singleCreativeAnswer} from './single-creative-answer.mjs';
 import {frameReadingRequest} from './public/input-language.mjs';
 import {SEOUL_FOREST_RESULT_LIMIT,verifiedInvitationQuote,MAX_INVITATION_QUOTE_LENGTH} from './public/nearby-core.mjs';
 import {planReasonFollowup,reasonGenerationCue,reasonAuditMessages,readReasonVerdict,reasonFallback,requiresReasonEdit} from './followup-reason.mjs';
@@ -771,7 +772,8 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         const nearbyQuestion=!fictional&&needsMap&&asksForNearbyPlace(currentQuestion);
         let factReply;
         if(!vision&&!payload.event){
-          factReply=groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
+          const quick=!payload.image&&getRideQuickReply(lastLine,payload);
+          factReply=quick?.intent==='quiet'?quick.text:groundedRideFactReply(payload,{weather,places:availableStops?.places,now:now()});
           if(!factReply&&!fictional)factReply=riderSoundReportReply(payload);
           if(!factReply&&!fictional)factReply=anotherVerifiedStop(payload,nearbyPlaces?.places,currentQuestion);
           if(!factReply&&reading&&!payload.image){
@@ -817,7 +819,10 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
             if(invitationForWhy.line)requestBody.messages[0].content+='\nThe rider just heard this verified invitation. Explain it and name the place once: '+JSON.stringify(invitationForWhy.line);
           }
         }
-        const reviewBeforeSpeech=reasonPlan||checkPlaceReply||creative||(!vision&&reviewRideObservation(payload));
+        // A requested vote or one-line creation must reach the screen and
+        // speech together, after resolving any extra alternatives in the draft.
+        const singleAnswer=!reasonPlan&&!vision&&!reading&&!needsMap&&!payload.image&&!payload.event&&requestsSingleCreativeAnswer(payload);
+        const reviewBeforeSpeech=reasonPlan||checkPlaceReply||creative||singleAnswer||(!vision&&reviewRideObservation(payload));
         if(onDelta&&!vision&&!reviewBeforeSpeech)requestBody.stream=true;
         const forward=turnId&&onDelta?delta=>{if(delta.trim())remember();return onDelta(delta);}:onDelta;
         const previous=!reasonPlan&&!vision&&!reading&&!checkPlaceReply&&!payload.image&&!payload.event&&!replayRequest.test(lastLine)
@@ -867,6 +872,7 @@ export function createChatService({env=process.env,fetchImpl=fetch,now=Date.now,
         }else if(reading&&payload.image)spoken=visibleInscription(reply,reading,payload.language);
         else if(checkPlaceReply)spoken=groundedPlaceReply(reply,payload,availableStops.places,currentQuestion);
         else if(reviewBeforeSpeech||!onDelta||repeated)spoken=reviewSpokenObservation(reply,payload,{creative});
+        if(singleAnswer)spoken=singleCreativeAnswer(spoken);
         if((reviewBeforeSpeech||repeated)&&forward)await forward(spoken);
         remember();
         return {reply:spoken.trim(),soul:payload.soul,provider:'Qwen',model:structured?config.model:model,truncated:choice?.finish_reason==='length'};

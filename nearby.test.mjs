@@ -226,8 +226,9 @@ test('small confirmed movement unlocks a nearby approaching stop from the same s
  fix(305,.00180);fix(310,.00190);assert.equal(spoken.length,3);
  a.c.riderTurn('Where should we go?');fix(311,.00191);assert.match(spoken.at(-1),/Dining Three/);
  assert.equal(a.c.context().riderDestination,'想去首尔森林');assert.equal(a.c.route,null);
-  for(const quiet of ['Please be quiet.','请安静一会儿。','조용히 가자.']){
+  for(const quiet of ['Please be quiet.','请安静一会儿。','조용히 가자.','이번엔 들르지 말고 원래 목적지까지 조용히 같이 가자.']){
    a.c.riderTurn(quiet);assert.equal(a.c.context().directRide,true);
+   assert.equal(a.c.context().riderDestination,'想去首尔森林');
    a.c.riderTurn('Where should we go?');assert.equal(a.c.directRide,false);
   }
 });
