@@ -769,6 +769,48 @@ test('a slow sealed stream shares one complete WAV fallback and retains priority
  }
 });
 
+test('a short English turn with a silent relay can use the complete file final, before or after ready',async()=>{
+ for(const mode of ['not ready','ready','fast final','fast partial','revised','file quota','stream quota','abort','long','mid-speech stop','split']){
+  let clock=0,id=0,resolveFile;const timers=new Map(),sockets=[],uploads=[],finals=[],errors=[];
+  const setTimer=(fn,ms)=>{timers.set(++id,{fn,at:clock+ms});return id;};
+  const advance=ms=>{const end=clock+ms;for(;;){const t=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+   if(!t||t[1].at>end)break;timers.delete(t[0]);clock=t[1].at;t[1].fn();}clock=end;};
+  class Socket{
+   readyState=1;bufferedAmount=0;constructor(){sockets.push(this);}send(){}close(){this.readyState=3;}
+   event(type,text){this.onmessage?.({data:JSON.stringify({type,text,error:'provider_quota'})});}
+  }
+  const input={onLevel(){},async attach(){},detach(){}};
+  const R=createMicrophoneRecognition({input,Socket,location:new URL('https://ride.test'),now:()=>clock,setTimer,clearTimer:id=>timers.delete(id),
+   fetchImpl:(url,options)=>{uploads.push({url,...options});return new Promise(resolve=>resolveFile=resolve);}});
+  const r=new R();r.inputLanguage='en';r.onresult=e=>{if(e.results[0].isFinal)finals.push(e.results[0][0].transcript);};
+  r.onerror=e=>errors.push(e.error);r.start();await flush();
+  const wave=Float32Array.from({length:320},(_,i)=>.08*Math.sin(2*Math.PI*185*i/16000)),quiet=new Float32Array(320);
+  const feed=(ms,frame)=>{for(let i=0;i<ms;i+=20)r.samples(frame,16000);};
+  const full='What should we call my bell?',changed='What should we call my bag?';
+  feed(mode==='long'?3600:480,wave);const first=sockets[0];if(mode!=='not ready')first.event('ready');
+  if(mode==='split'){r.rotatePart();feed(480,wave);sockets[1].event('ready');}
+  advance(1000);assert.equal(uploads.length,0,'the microphone is still open');
+  if(mode==='mid-speech stop')r.stop();else feed(620,quiet);
+  assert.ok(r.finalizing,mode);advance(550);assert.equal(uploads.length,0);
+  if(mode==='fast final')first.event('final',full);
+  if(mode==='fast partial'){first.event('partial',full);first.event('partial','...');}
+  if(mode==='ready')first.event('partial','...');
+  advance(50);
+  if(['fast final','fast partial','long','mid-speech stop','split'].includes(mode)){
+   assert.equal(uploads.length,0,mode);r.abort();continue;
+  }
+  assert.equal(uploads.length,1,mode);assert.match(uploads[0].url,/language=en$/);
+  assert.ok(uploads[0].body.byteLength>=16000*.9*2,'PCM includes speech and its full trailing pause');
+  if(mode==='revised')first.event('partial',changed);
+  if(mode==='abort')r.abort();
+  if(mode==='stream quota')first.event('error');
+  resolveFile(mode==='file quota'?Response.json({error:'daily_limit'},{status:429}):Response.json({text:full}));await flush();
+  if(mode==='file quota'||mode==='revised'){assert.deepEqual(finals,[]);assert.deepEqual(errors,[]);first.event('final',changed);assert.deepEqual(finals,[changed]);}
+  else if(mode==='abort'||mode==='stream quota'){assert.ok(uploads[0].signal.aborted);assert.deepEqual(finals,[]);assert.deepEqual(errors,mode==='stream quota'?['provider_quota']:[]);}
+  else{assert.equal(first.readyState,3);first.event('final',changed);assert.deepEqual(finals,[full]);}
+  advance(12000);assert.equal(uploads.length,1,mode);r.abort();
+ }
+});
 test('batch ASR can finish clean, strong speech sooner while keeping a 400 ms pause and weak Korean tail',()=>{
  const rate=16000;
  function capture(){

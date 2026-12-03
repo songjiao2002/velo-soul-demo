@@ -374,6 +374,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
           onPartial:(text,id)=>{
             if(!this.active||part.discarded||!text.trim())return;
             const live=text.trim().normalize('NFC');
+            if(/[\p{L}\p{N}]/u.test(live))part.hasLiveWords=true;
             // A sealed first segment may receive a better cloud partial after the caption closes.
             if(firstTurn&&!this.confirmedText&&(part===this.part||(part===this.earlyPart&&!this.part?.hasFreshSpeech)))this.oncloudpartial?.(live);
             if(part.lastLive!==live){part.lastLive=live;part.liveSince=now();}
@@ -407,7 +408,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
             part.stream=null;
             edge(text,id);
             if(!this.active||!part.sealed||part.discarded)return;
-            if(text.trim()){
+            if(text.trim()&&(this.inputLanguage!=='en'||/[\p{L}\p{N}]/u.test(text))){
               this.completePart(part,text);part.controller?.abort();
             }
             else {if(this.endpointWatch===part)this.stop();this.transcribe(part);}
@@ -654,7 +655,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     completePart(part,text){
       if(!this.active||part.discarded||part.done)return;
-      clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
+      clearTimer(part.backupTimer);clearTimer(part.silentTimer);clearTimer(part.agreementTimer);
       part.chunks=[];part.done=true;part.text=text.trim();
       if(part===this.earlyPart&&!this.part.hasFreshSpeech&&part.text)this.preparePreview(part,part.text);
       while(this.parts[0]?.done){
@@ -699,9 +700,19 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       // a single complete utterance after the mic has actually detached.
       if(pending.length===1&&pending[0].startsTurn){
         const part=pending[0];
-        if(part.sealed&&part.stream&&!part.done)part.backupTimer=setTimer(()=>{
-          if(this.active&&!part.discarded&&!part.done&&part.stream?.ready&&part.lastLive)this.transcribe(part);
-        },2800);
+        if(part.sealed&&part.stream&&!part.done){
+          // An English relay may connect yet send no words for several seconds.
+          // Give it a head start, then submit this one complete recording once.
+          if(this.inputLanguage==='en'&&this.clearVoiceMs>=180&&this.voiced<=3000&&this.backgroundPause>=180&&!part.hasLiveWords){
+            part.silentTimer=setTimer(()=>{
+              if(!this.active||part.discarded||part.done||!part.stream||part.hasLiveWords||part.controller)return;
+              part.silentBackup=true;this.transcribe(part);
+            },600);
+          }
+          part.backupTimer=setTimer(()=>{
+            if(this.active&&!part.discarded&&!part.done&&part.stream?.ready&&part.hasLiveWords)this.transcribe(part);
+          },2800);
+        }
       }
       return sealed;
     }
@@ -740,15 +751,20 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     }
     useFileResult(part){
       if(!part.fileResult||!this.active||part.discarded||part.done)return;
-      const {text,error,retryAfter}=part.fileResult;
+      const {error,retryAfter}=part.fileResult;
+      const raw=part.fileResult.text;
+      const text=part.silentBackup&&raw&&!/[\p{L}\p{N}]/u.test(raw)?'':raw;
       if(part.stream&&!part.stream.closed){
-        // While the original stream is healthy, accept only exact agreement
-        // with an unchanged caption, including its words and punctuation.
-        if(!text?.trim()||text.trim().normalize('NFC')!==part.lastLive)return;
-        const remaining=500-(now()-part.liveSince);
-        if(remaining>0){
-          clearTimer(part.agreementTimer);part.agreementTimer=setTimer(()=>this.useFileResult(part),remaining);
-          return;
+        if(!text?.trim())return;
+        // With reported live words a file final still needs exact agreement.
+        // An entirely silent stream has no competing words to reconcile.
+        if(!part.silentBackup||part.hasLiveWords){
+          if(text.trim().normalize('NFC')!==part.lastLive)return;
+          const remaining=500-(now()-part.liveSince);
+          if(remaining>0){
+            clearTimer(part.agreementTimer);part.agreementTimer=setTimer(()=>this.useFileResult(part),remaining);
+            return;
+          }
         }
         part.stream.close();part.stream=null;
       }
@@ -758,7 +774,7 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
     discardParts(){
       this.discardLocal();
       for(const part of this.parts){
-        clearTimer(part.backupTimer);clearTimer(part.agreementTimer);
+        clearTimer(part.backupTimer);clearTimer(part.silentTimer);clearTimer(part.agreementTimer);
         part.discarded=true;part.stream?.close();part.controller?.abort();clearTimer(part.timer);part.chunks=[];
       }
       this.parts=[];this.part=null;this.earlyPart=null;this.confirmedText='';
