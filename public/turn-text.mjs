@@ -2,6 +2,9 @@ export function bareWhy(text){
  return /^(?:why|为什么|왜|왜요)[.!?。！？]*$/iu.test(text.trim());
 }
 
+export const spokenLetterY=/^y[.!?]*$/iu;
+export const clarifySpokenY='Did you mean the letter Y, or were you asking why?';
+
 // Used at both ends of a single recognition turn. This is only a cache
 // identity; the final transcript is always displayed and saved verbatim.
 export function confirmedWords(text){

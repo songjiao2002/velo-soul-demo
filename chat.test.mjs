@@ -178,6 +178,11 @@ test('quiet direct riding ends a conversation with just the short acknowledgment
  ]},{onDelta:text=>deltas.push(text)});
  assert.equal(result.reply,'응.');
  assert.equal(deltas.join(''),result.reply);
+ const next=await service.reply({...input('mori','ko'),voice:true,messages:[
+  {role:'user',content:'이번엔 들르지 말고 원래 목적지까지 조용히 같이 가자.'},
+  {role:'assistant',content:result.reply},{role:'user',content:'잠깐 조용히 해줘.'}
+ ]});
+ assert.equal(next.reply,'조용히 갈게.');
 });
 test('a spoken club-name vote cannot introduce a past ride the rider never mentioned',async()=>{
  const service=createChatService({env,fetchImpl:async()=>success('Plot Twist—because you almost missed your turn at the café.')});
@@ -280,6 +285,36 @@ test('a repeated model reply is replaced before old tokens reach the rider, for 
   const result=await service.reply({soul,language:'en',voice:true,messages},streaming?{onDelta:line=>chunks.push(line)}:{});
   assert.equal(calls.length,2);assert.deepEqual(calls[1].messages.slice(1),messages);
   assert.equal(result.reply,replacement);assert.deepEqual(chunks,streaming?[replacement]:[]);
+ }
+});
+test('Lulu skips a repeated sentence at the beginning, middle or end before speaking and keeps the new thought',async()=>{
+ for(const [language,old,newLine,question] of [
+  ['en','I like taking my time.','I could listen to that whole album.','Which song do you like?'],
+  ['ko','천천히 가는 게 좋아.','난 그 앨범을 끝까지 듣고 싶어.','어떤 노래가 좋아?'],
+  ['zh','我喜欢慢慢来。','我想把那张专辑听完。','你喜欢哪首歌？']
+ ])for(const streaming of [false,true]){
+  const messages=[{role:'user',content:'♪'},{role:'assistant',content:old},{role:'user',content:question}];
+  const join=language==='zh'?'':' ';
+  const chunks=[old.slice(0,3),old.slice(3)+join,newLine,join+old,join+newLine];
+  const emitted=[];let requests=0;
+  const service=createChatService({env,fetchImpl:async(_,options)=>{
+   requests++;
+   if(!JSON.parse(options.body).stream)return success(chunks.join(''));
+   return new Response(chunks.map(content=>'data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+  }});
+  const result=await service.reply({soul:'mori',language,messages,voice:streaming},streaming?{onDelta:value=>emitted.push(value)}:{});
+  assert.equal(requests,1);
+  assert.equal(result.reply,newLine);
+  assert.equal(emitted.join(''),streaming?newLine:'');
+ }
+});
+test('Lulu keeps a partly matching new sentence, and repairs an all-repeated ordinary answer',async()=>{
+ const old='I like the quiet.',messages=[{role:'user',content:'How about this album?'},{role:'assistant',content:old},{role:'user',content:'Do you have a favorite track?'}];
+ for(const [draft,expected,requests] of [['I like the quieter ending.', 'I like the quieter ending.',1],[old+' '+old,'The last track is my pick.',2]]){
+  let calls=0;
+  const service=createChatService({env,fetchImpl:async()=>success(++calls===1?draft:expected)});
+  const result=await service.reply({soul:'mori',language:'en',messages});
+  assert.equal(result.reply,expected);assert.equal(calls,requests);
  }
 });
 test('repeated fatigue has a practical fallback, while a requested replay needs no regeneration',async()=>{

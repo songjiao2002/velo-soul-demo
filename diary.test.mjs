@@ -97,7 +97,7 @@ test('a destination, a refused offer and an old camera comment never establish a
  }
 });
 test('a full-length invented arrival or sensory scene never survives as a completed diary',async()=>{
- for(const [soul,claim] of [['lumi','We arrived at Seoul Forest, but I wish we had stayed longer.'],['bori','I smelled fresh coffee at Bean Cafe.'],['mori','The rider visited Bean Cafe.']]){
+ for(const [soul,claim] of [['lumi','We arrived at Seoul Forest, but I wish we had stayed longer.'],['bori','I smelled fresh coffee at Bean Cafe.'],['mori','The rider visited Bean Cafe.'],['mori','I saw a deer by the gate in our photo.'],['lumi','The breeze felt lighter when the rider left.']]){
   const good=rideDiary({soul:'lumi'},'en').body;
   const bad=good.replace(/^.*?\./,claim);
   assert.ok(diaryFormat(bad,'en').valid);
@@ -105,6 +105,28 @@ test('a full-length invented arrival or sensory scene never survives as a comple
   const result=await service.diary(input(soul));
   assert.equal(result.provider,'Local');assert.ok(diaryFormat(result.body,'en').valid);
   assert.ok(!result.body.includes(claim));
+ }
+});
+test('a route and avatar cannot witness a scene; selected photos and rider reports keep their source',async()=>{
+ const record={id:'ride-72',soul:'lumi',route:[{lat:37.55,lon:127.04}],avatar:image,photos:[]};
+ const routeOnly=diaryPayload(record,'en');assert.deepEqual(routeOnly.photos,[]);
+ const noNetwork=createChatService({env,fetchImpl:()=>assert.fail('route and avatar are not writing evidence')});
+ assert.equal((await noNetwork.diary(routeOnly)).provider,'Local');
+ const cases=[
+  [[],['I like my bike.'],'I saw a red bus outside the station.','Local'],
+  [[],['I saw a red bus.'],'The rider said they saw a red bus.','Qwen'],
+  [[],['I saw a red bus.'],'I saw a red bus.','Local'],
+  [['A blue door.'],[],'The photo shows a blue door.','Qwen'],
+  [['A blue door.'],[],'In the photo I saw a blue door and a deer.','Local'],
+  [['A blue door.'],[],'The photo shows a yellow door.','Local'],
+  [['A blue door.'],[],'I heard a bell.','Local']
+ ];
+ for(const [facts,quotes,line,provider] of cases){
+  const body=rideDiary({soul:'lumi'},'en').body.replace(/^.*?\./,line);
+  const service=createChatService({env,fetchImpl:async(_,options)=>JSON.parse(options.body).messages[0].content.startsWith('PHOTO_EVIDENCE')?
+   Response.json({choices:[{message:{content:JSON.stringify({facts,quotes})}}]}):answer('en',body)});
+  const result=await service.diary({...routeOnly,photos:facts.length?[image]:[],conversation:quotes.map(user=>({user,reply:'Got it.'}))});
+  assert.equal(result.provider,provider,line);assert.equal(result.body.includes(line),provider==='Qwen',line);
  }
 });
 test('a mixed source keeps its real observation without upgrading a denied visit, a photo or generated camera text',async()=>{

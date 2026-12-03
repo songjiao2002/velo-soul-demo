@@ -5,6 +5,7 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {MicrophoneInput,createMicrophoneRecognition,encodeWav} from './public/microphone-asr.mjs';
+import {createSpeechDetectorFactory} from './public/speech-detector.mjs';
 import {HandsFreeConversation} from './public/hands-free.mjs';
 import {LocalEnglish,sameEnglishQuestion,localEnglishEnabled,setLocalEnglishEnabled} from './public/local-english.mjs';
 import {IdlePurr} from './public/idle-purr.mjs';
@@ -376,6 +377,104 @@ test('a lagging English question can finish upstream during a breath without los
  feed(400,voice);feed(640,quiet);sockets[1].event('final','Actually my basket.');
  assert.deepEqual(finals,['What should we call my bell? Actually my basket.']);
 });
+test('a short turn after a reply commits clean audio early but waits for the full utterance',()=>{
+ function capture(language,context){
+  const sockets=[],finals=[],candidates=[];
+  let continued=0;
+  class Socket{
+   readyState=1;bufferedAmount=0;
+   constructor(){sockets.push(this);}
+   send(frame){if(typeof frame==='string'&&JSON.parse(frame).type==='finish')this.committed=true;}
+   close(){this.readyState=3;}
+   event(type,fields){this.onmessage?.({data:JSON.stringify({type,...fields})});}
+  }
+  const input={onLevel(){},attach:async()=>{},detach(){}};
+  const createDetector=()=>({observe(frame){const voice=frame.some(v=>Math.abs(v)>.01);return {onset:voice,continuing:voice};},destroy(){}});
+  const R=createMicrophoneRecognition({input,Socket,createDetector,location:new URL('https://ride.test'),setTimer:()=>1,clearTimer(){}});
+  const r=new R();r.inputLanguage=language;r.getReplyContext=()=>context;
+  r.onturncandidate=text=>{candidates.push(text);return true;};
+  r.onturncontinued=()=>continued++;
+  r.onresult=e=>{if(e.results[0].isFinal)finals.push(e.results[0][0].transcript);};
+  r.start();
+  const feed=(ms,volume=0)=>{
+   const block=Float32Array.from({length:320},(_,i)=>volume*Math.sin(2*Math.PI*185*i/16000));
+   for(let n=0;n<ms;n+=20)r.samples(block,16000);
+  };
+  feed(180,.08);sockets[0].event('ready',{prepareReply:true});feed(240,.08);
+  return {r,feed,sockets,finals,candidates,get continued(){return continued;}};
+ }
+ const history={history:[{role:'user',content:'How about a break?'},{role:'assistant',content:'I could use a minute.'}]};
+ const offer={history:[],context:{playedInvitation:{line:'Should we try the café?'}}};
+ for(const [setup,corrected] of [[history,false],[offer,true]]){
+  const run=capture('en',setup);
+  const {r,feed,sockets,finals,candidates}=run;
+  feed(220);assert.equal(sockets[0].committed,true);
+  sockets[0].event('final',{text:'Why?'});
+  assert.deepEqual(candidates,['Why?']);feed(240);
+  assert.equal(r.finalizing,undefined);assert.deepEqual(finals,[]);assert.equal(sockets.length,1);
+  if(corrected){
+   feed(400,.08);assert.equal(sockets.length,2);assert.ok(run.continued);
+   feed(600);assert.deepEqual(finals,[],'the final for the new audio is still required');
+   sockets[1].event('final',{text:'Actually, let’s ride on.'});
+  }else feed(140);
+  assert.deepEqual(finals,[corrected?'Why? Actually, let’s ride on.':'Why?']);r.abort();
+ }
+ for(const [lang,context,ambient,preview] of [
+  ['en',{history:[]},0,''],['en',{context:{invitedPlaceId:'unheard'}},0,''],
+  ['en',history,.0035,''],['en',history,0,'because'],['ko',offer,0,''],['zh',offer,0,'']
+ ]){
+  const {r,feed,sockets}=capture(lang,context);
+  if(preview)sockets[0].event('partial',{text:preview});
+  feed(240,ambient);assert.ok(!sockets[0].committed,lang+' '+preview+' '+ambient);r.abort();
+ }
+});
+test('a real short reply protects a quiet second word and rejects engine and wind as continuations at phone sample rates',async()=>{
+ async function recording(path){
+  const wav=await readFile(new URL(path,import.meta.url)),offset=wav.indexOf('data',36)+8;
+  const pcm=Float32Array.from({length:wav.readUInt32LE(offset-4)/2},(_,i)=>wav.readInt16LE(offset+i*2)/32768);
+  return {pcm,rate:wav.readUInt32LE(24)};
+ }
+ const [voice,engine,wind,model]=await Promise.all([recording('./public/audio/fast-openings/bori-en-thanks.wav'),
+  recording('./qa/ride-voice/fixtures/engine.wav'),recording('./qa/ride-voice/fixtures/wind.wav'),
+  readFile(new URL('./public/vendor/rnnoise/rnnoise.wasm',import.meta.url)).then(createSpeechDetectorFactory)]);
+ const spokenEnd=(voice.pcm.findLastIndex(v=>Math.abs(v)>.006)+1)/voice.rate,voiceGain=.025/Math.max(...voice.pcm);
+ for(const rate of [16000,44100,48000])for(const detector of [model,undefined])for(const next of [engine,wind,voice]){
+  let time=0;const sockets=[],finals=[],block=Math.ceil(rate*.01/128)*128;
+  class Socket{
+   readyState=1;bufferedAmount=0;
+   constructor(){sockets.push(this);}
+   send(frame){if(typeof frame==='string'&&JSON.parse(frame).type==='finish')this.commitAt=time;}
+   close(){this.readyState=3;}
+   event(type,fields){this.onmessage?.({data:JSON.stringify({type,...fields})});}
+  }
+  const R=createMicrophoneRecognition({input:{onLevel(){},async attach(){},detach(){}},Socket,createDetector:detector,
+   location:new URL('https://ride.test'),setTimer:()=>1,clearTimer(){},fetchImpl:()=>assert.fail('unexpected batch retry')});
+  const r=new R();r.inputLanguage='en';r.getReplyContext=()=>({history:[{role:'assistant',content:'Ready?'}]});
+  r.onturncandidate=()=>true;r.onresult=e=>{if(e.results[0].isFinal)finals.push(e.results[0][0].transcript);};r.start();
+  const correction=next===voice;
+  for(let pos=0;pos<rate*2.7;pos+=block){
+   const frame=Float32Array.from({length:block},(_,i)=>{
+    const t=(pos+i)/rate-.3,second=t-spokenEnd-.26;
+    const sample=second>=0&&second<.65?next.pcm[Math.floor((second+(correction?0:.25))*next.rate)]||0:0;
+    return (voice.pcm[Math.floor(t*voice.rate)]||0)+sample*(correction?voiceGain:1);
+   });
+   time=(pos+block)/rate-.3-spokenEnd;r.samples(frame,rate);
+   for(const [i,socket] of sockets.entries()){
+    if(!socket.ready){socket.ready=true;socket.event('ready',{prepareReply:true});}
+    if(socket.commitAt!==undefined&&!socket.done&&time-socket.commitAt>.07){
+     socket.done=true;
+     socket.event('final',{text:i?'Again.':(!detector&&correction?'Thanks. Again.':'Thanks.')});
+    }
+   }
+  }
+  const tag=[rate,detector?'RNNoise':'fallback',correction?'speech':next===wind?'wind':'engine'].join(' ');
+  assert.equal(sockets.length,detector&&correction?2:1,tag);
+  assert.deepEqual(finals,[correction?'Thanks. Again.':'Thanks.'],tag);
+  if(detector)assert.ok(sockets[0].commitAt<.25,tag+' first audio is submitted early');
+  else if(correction)assert.ok(sockets[0].commitAt>1,tag+' both words reached the sole cloud turn');
+  r.abort();
+ }
+});
 test('cloud recognition completes the hands-free loop without browser SpeechRecognition',async()=>{
  const a=recorder(),states=[],spoken=[],timers=new Map();let id=0;
  const session=new HandsFreeConversation({Recognition:a.Recognition,releaseInput:()=>a.input.release(),getContext:()=>({}),fetchImpl:async(_,options)=>{
@@ -581,6 +680,26 @@ test('finishing playback hands only an untouched standby to the next listener wi
 
 test('end of speech submits in about half a second while shorter pauses remain in the same turn',async()=>{
  const a=recorder(),r=new a.Recognition();r.start();await flush();a.feed(.08,700);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(.08,300);a.feed(0,300);assert.equal(a.calls.length,0);a.feed(0,300);assert.equal(a.calls.length,1);r.abort();
+});
+
+test('a first-turn cloud partial after the microphone closes preserves evidence independently of the final spelling',async()=>{
+ let socket,closed=false;const cloud=[],interims=[],finals=[];
+ class Socket{
+  readyState=1;bufferedAmount=0;
+  constructor(){socket=this;}
+  close(){}send(data){if(typeof data==='string'&&JSON.parse(data).type==='finish')closed=true;}
+ }
+ const input={onLevel(){},attach:async()=>{},detach(){}};
+ const R=createMicrophoneRecognition({input,Socket,location:new URL('https://ride.test'),setTimer:()=>1,clearTimer(){}});
+ const r=new R();r.inputLanguage='en';r.oncloudpartial=text=>cloud.push(text);
+ r.onresult=e=>{const result=e.results[0];(result.isFinal?finals:interims).push(result[0].transcript);};
+ r.start();await flush();
+ const voice=Float32Array.from({length:320},(_,i)=>.08*Math.sin(2*Math.PI*185*i/16000));
+ for(let n=0;n<20;n++)r.samples(voice,16000);
+ const event=(type,text)=>socket.onmessage({data:JSON.stringify({type,text})});
+ event('ready');r.stop();assert.equal(closed,true);
+ event('partial','Why?');assert.deepEqual(cloud,['Why?']);assert.deepEqual(interims,[]);
+ event('final','Y.');assert.deepEqual(finals,['Y.']);assert.deepEqual(cloud,['Why?']);
 });
 
 test('a slow sealed stream shares one complete WAV fallback and retains priority for conflicting words',async()=>{

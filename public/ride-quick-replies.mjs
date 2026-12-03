@@ -100,12 +100,28 @@ export function getRideQuickReply(transcript,{soul,language}={}){
   if(intent)return RIDE_QUICK_REPLIES.find(reply=>reply.intent===intent&&reply.soul===soul&&reply.language===language);
 }
 
+const luluQuietReplies={
+  en:["I'll be quiet.",'Understood.',"I'll leave the talking to you.",'All right.'],
+  ko:['조용히 갈게.','알겠어.','먼저 말 걸어 줘.','그럴게.'],
+  zh:['我安静陪你。','知道了。','等你开口。','好，安静骑。']
+};
+
 // Once the rider has shared something personal, let the next answer reflect
 // that exchange. Purely practical turns and requests for quiet can stay local.
 export function contextualRideQuickReply(transcript,options,history=[]){
   const clip=getRideQuickReply(transcript,options);
-  if(!clip||clip.intent==='quiet')return clip;
+  if(!clip)return;
   const recent=Array.isArray(history)?history:[history];
+  if(clip.intent==='quiet'){
+    if(clip.soul!=='mori')return clip;
+    const choices=[clip.text,...luluQuietReplies[clip.language]];
+    const said=recent.filter(turn=>turn?.role==='assistant').map(turn=>turn.content);
+    const text=choices.sort((a,b)=>said.lastIndexOf(a)-said.lastIndexOf(b))[0];
+    const previousRequest=recent.at(-2);
+    const silent=previousRequest?.role==='user'&&rideIntent(previousRequest.content)==='quiet'&&choices.includes(recent.at(-1)?.content);
+    if(text===clip.text&&!silent)return clip;
+    return {...clip,text,path:text===clip.text?clip.path:undefined,silent:Boolean(silent)};
+  }
   if(recent.some(turn=>turn?.role==='assistant'&&turn.content===clip.text))return;
   const previous=recent.at(-1);
   if(!previous)return clip;

@@ -2,9 +2,54 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {groundedRideFactReply as respond,isFictionalRideRequest} from './ride-facts.mjs';
 import {reviewCreativeVoteReply} from './ride-observations.mjs';
+import {createChatService} from './chat-service.mjs';
 
 const ask=(content,language='en',soul='lumi',extra={})=>({soul,language,messages:[{role:'user',content}],...extra});
 const places=[{id:'c1',name:'Moon Cafe',names:{ko:'달카페',zh:'月亮咖啡馆'},distance:184,kind:'cafe'}];
+test('ordinary answers check each provider fragment before any character speaks about an unseen scene',async()=>{
+ const nearbyId='00000000-0000-0000-0000-000000000002';
+ const cases=[
+  ['en','Pick a favorite word.','I saw a deer ahead.','I like the word amber.'],
+  ['ko','좋아하는 단어 하나 골라 줘.','저기 사슴이 보여.','난 보송보송이라는 말이 좋아.'],
+  ['zh','你喜欢哪个词？','我们刚刚亲眼看见了小鹿。','我喜欢“绒毛”这个词。'],
+  ['en','Pick a favorite word.','You said you saw a deer.','I like the word amber.'],
+  ['en','Pick a favorite word.','My map shows a café beside us.','I like the word amber.'],
+  ['en','Pick a favorite word.','The breeze felt lighter when you left.','I like the word amber.']
+ ];
+ for(const soul of ['lumi','mori','bori'])for(const [language,question,unsupported,safe] of cases){
+  const line=unsupported+(language==='zh'?'':' ')+safe;
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_url,options)=>{
+   const body=JSON.parse(options.body);
+   if(!body.stream)return Response.json({choices:[{message:{content:line}}]});
+   const frames=[...line].map(text=>'data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\n');
+   return new Response(frames.join('')+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+  }});
+  const request={soul,language,voice:true,messages:[{role:'user',content:question}]};
+  const parts=[];const live=await service.reply(request,{onDelta:part=>parts.push(part)});
+  assert.equal(parts.join('').trim(),safe);assert.equal(live.reply,safe);
+  assert.equal((await service.reply(request)).reply,safe);
+ }
+ for(const [earlier,line,expected] of [
+  ['I saw a deer.','You said you saw a deer.',true],
+  ['I like deer.','You said you saw a deer.',false],
+  ["I didn't see a deer.",'You said you saw a deer.',false],
+  ['I like deer.','My map lists Moon Cafe.',true],
+  ['I like deer.','On my map, I can see Moon Cafe.',true],
+  ['I like deer.','My map shows a deer near Moon Cafe.',false],
+  ['I saw a deer.','You said you saw a deer, and I saw it too.',false],
+  ['I like deer.','My map lists Fable Coffee.',false],
+  ['I like stories.','I see what you mean.',true]
+ ]){
+  const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},getNearby:()=>({places}),fetchImpl:async()=>Response.json({choices:[{message:{content:line}}]})});
+  const request={soul:'lumi',language:'en',context:{nearbyId},messages:[{role:'user',content:earlier},{role:'assistant',content:'Tell me more.'},{role:'user',content:'Pick a favorite word.'}]};
+  assert.equal((await service.reply(request)).reply===line,expected,line+' after '+earlier);
+ }
+});
+test('new visual questions without a frame get an immediate answer in all three languages',()=>{
+ for(const [language,text,answer] of [['en','What is visible right now?',/camera frame/],['ko','방금 뭘 봤어?',/카메라/],['zh','描述一下你眼前的景色。',/摄像头/]]){
+   for(const soul of ['lumi','mori','bori'])assert.match(respond(ask(text,language,soul)),answer);
+ }
+});
 test('a creative ballot keeps the selected name and drops unsupported ride memories',()=>{
  const ballot=ask("Our imaginary cycling club needs a name. I prefer Spokes, but Side Street is on the ballot. What’s your vote?");
  const vote='Side Street—because every time you pass the bakery where you nearly missed your turn, the ride gets interesting.';

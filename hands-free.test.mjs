@@ -127,6 +127,16 @@ test('an endpoint draft stays silent and is shared only by the matching confirme
   a.session.stop();
  }
 });
+test('Lulu acknowledges a second quiet command on screen, resumes listening, and can read the current reply on explicit replay',async()=>{
+ const caps=[];
+ const a=setup(undefined,{getContext:()=>({}),onReply:text=>caps.push(text)});
+ a.session.start('mori','en');a.recognizers.at(-1).hear('Please stop talking.');await flush();
+ assert.equal(a.voices[0].text,'Okay.');a.voices[0].callback('ended');a.run(100);
+ a.recognizers.at(-1).hear('Let’s ride in silence.');await flush();
+ const second=caps.at(-1);assert.notEqual(second,'Okay.');assert.equal(a.voices.length,1);assert.equal(a.session.state,'listening');
+ a.run(100);a.recognizers.at(-1).hear('Say that again.');await flush();
+ assert.deepEqual(a.voices.map(v=>v.text),['Okay.',second]);assert.equal(a.calls.length,0);a.session.stop();
+});
 test('cancelled drafts never speak and visual questions never start from interim text',async()=>{
  const a=setup(undefined,{getContext:()=>({})});a.session.start('bori','en');
  const mic=a.recognizers[0];mic.ontranscribing({text:'What can you see?'});assert.equal(a.calls.length,0);
@@ -152,6 +162,70 @@ test('the ASR ticket can fetch an exact open response early, but a different con
   assert.equal(a.voices.length,1);assert.equal(turns[0].user,confirmed);a.session.stop();
  }
 });
+test('a confirmed why uses the current invitation and rider choice before releasing any buffered voice or captions',async()=>{
+ const offer=(place,line)=>({nearbyId:'nearby-1',invitedPlaceId:place,playedInvitation:{form:'question',language:'en',line}});
+ const cafe=offer('cafe','Could we visit the café?'),park=offer('park','Shall we visit the park?');
+ const cases=[
+  ['new invitation',cafe,park],
+  ['first invitation',{},park],
+  ['expired GPS',cafe,{}],
+  ['expired quote',cafe,{nearbyId:cafe.nearbyId,invitedPlaceId:cafe.invitedPlaceId}],
+  ['updated quote',cafe,offer('cafe','Want to stop for a drink?')],
+  ['new nearby search',cafe,{...cafe,nearbyId:'nearby-2'}],
+  ['new catalog landmark',{location:{placeId:'landmark-a'}},{location:{placeId:'landmark-b'}}],
+  ['lost GPS fix',{location:{accuracyMeters:8}},{}],
+  ['new destination',cafe,{...cafe,riderDestination:'Seoul Forest'}],
+  ['direct route',cafe,{...cafe,directRide:true}],
+  ['declined stop',cafe,{...cafe,declinedPlaceIds:['cafe']}],
+  ['same invitation',{...cafe,location:{accuracyMeters:8},declinedPlaceIds:['gallery','shop']},
+   {...cafe,location:{accuracyMeters:12},declinedPlaceIds:['shop','gallery']},true]
+ ];
+ function replyFor(context){
+  if(context.directRide)return 'We’ll head straight there.';
+  if(context.declinedPlaceIds?.includes(context.invitedPlaceId))return 'We can skip that stop.';
+  if(context.riderDestination)return 'We’ll keep Seoul Forest as our destination.';
+  return context.playedInvitation?.line||context.location?.placeId||'I have no current invitation.';
+ }
+ for(const [soul,language,text] of [['lumi','en','Why?'],['mori','ko','왜?'],['bori','zh','为什么？']]){
+  for(const [label,before,after,same=false] of cases){
+   for(const ticket of [false,true]){
+    const context=structuredClone(before),captions=[],turns=[];
+    function updateContext(){
+     for(const key of Object.keys(context))delete context[key];
+     Object.assign(context,structuredClone(after));
+    }
+    const a=setup((_url,options)=>{
+     const request=JSON.parse(options.body);
+     const reply=replyFor(request.context);
+     const frames=[{type:'first_voice',text:reply},{type:'delta',text:reply},{type:'complete',soul,reply},{type:'voice',done:true}];
+     return new Response(frames.map(frame=>JSON.stringify(frame)).join('\n')+'\n',{headers:{'content-type':'application/x-ndjson'}});
+    },{canPrepareFirstSpeech:()=>true,getContext:()=>({context}),onReply:text=>captions.push(text),onTurn:turn=>turns.push(turn),
+     onTranscript:(_,final)=>{if(final&&!ticket)updateContext();}});
+    a.session.start(soul,language);
+    a.session.histories[soul]=[{role:'user',content:'Seoul Forest'},{role:'assistant',content:'Let’s ride there.'}];
+    const mic=a.recognizers[0],id=crypto.randomUUID(),scope=[soul,label,ticket?'server':'client'].join(' ');
+    if(ticket){
+     mic.getReplyContext();updateContext();mic.onedgereply(text,id);
+    }else mic.onturncandidate(text);
+    await flush();
+    assert.equal(a.calls.length,1,scope);
+    assert.deepEqual(a.calls[0].body.context,before,scope);
+    assert.equal(a.calls[0].body.recognitionDraft,ticket?id:undefined,scope);
+    assert.deepEqual([a.voices,captions,turns],[[],[],[]],scope);
+    mic.hear(text);await flush();
+    assert.equal(a.calls.length,same?1:2,scope);assert.equal(a.calls[0].signal.aborted,!same,scope);
+    if(!same){
+     assert.deepEqual(a.calls[1].body.context,after,scope);assert.equal(a.calls[1].body.recognitionDraft,undefined,scope);
+     assert.notEqual(a.calls[1].body.voiceTurnId,a.calls[0].body.voiceTurnId,scope);
+    }
+    const expected=replyFor(after);
+    assert.deepEqual(a.voices.map(v=>v.text),[expected],scope);
+    assert.deepEqual([...new Set(captions)],[expected],scope);
+    assert.deepEqual(turns,[{soul,user:text,reply:expected}],scope);a.session.stop();
+   }
+  }
+ }
+});
 test('an expired ASR ticket retries the full confirmed transcript once with a fresh identity',async()=>{
  const a=setup(async(url,options)=>{
   const payload=JSON.parse(options.body);
@@ -164,6 +238,48 @@ test('an expired ASR ticket retries the full confirmed transcript once with a fr
  assert.notEqual(a.calls[1].body.voiceTurnId,a.calls[0].body.voiceTurnId);
  assert.equal(a.calls[1].body.messages.at(-1).content,text);assert.equal(a.voices.length,1);
  a.session.stop();
+});
+test('cloud why and a final letter Y refer only to the same current English place, while the rider sees and keeps the literal transcript',async()=>{
+ const offer={nearbyId:'search',invitedPlaceId:'a',playedInvitation:{language:'en',form:'base0',line:'Shall we stop at the gallery?'}};
+ for(const soul of ['lumi','mori','bori']){
+  let context={...offer};
+  const captions=[],turns=[];
+  const a=setup((_url,options)=>{
+   const body=JSON.parse(options.body);
+   const answer=body.messages.length===1?'The gallery has a verified art collection.':'I was curious about its sculptures.';
+   return Response.json({soul,reply:answer,model:'place-reason'});
+  },{getContext:()=>({context}),onTranscript:(text,final)=>{if(final)captions.push(text);},onTurn:turn=>{
+   turns.push(turn);context={nearbyId:offer.nearbyId,invitedPlaceId:offer.invitedPlaceId};
+  }});
+  a.session.start(soul,'en');
+  for(const final of ['Y.','Y?']){
+   const mic=a.recognizers.at(-1);mic.oncloudpartial('Why?');mic.hear(final);await flush();
+   assert.equal(a.calls.at(-1).body.heardPlaceWhy,true);assert.equal(a.calls.at(-1).body.messages.at(-1).content,final);
+   assert.equal(captions.at(-1),final);assert.equal(turns.at(-1).user,final);
+   assert.equal(a.session.histories[soul].at(-2).content,final);
+   a.voices.at(-1).callback('ended');a.run(100);
+  }
+  assert.equal(a.calls[1].body.messages[0].content,'Y.');assert.notEqual(a.voices[0].text,a.voices[1].text);a.session.stop();
+ }
+ for(const [scenario,lang,partial,final,start,after,clarifies] of [
+  ['letter without a place','en','Why?','Y.',{},{}],
+  ['wrong language','ko','Why?','Y.',offer,offer],
+  ['real yes','en','Why?','Yes.',offer,offer],
+  ['revised words','en','Why?','Why do you spell it Y?',offer,offer],
+  ['no cloud why','en',null,'Y.',offer,offer,true],
+  ['unrelated interim','en','Which letter?','Y.',offer,offer,true],
+  ['different place','en','Why?','Y.',offer,{...offer,invitedPlaceId:'b'},true],
+  ['declined while speaking','en','Why?','Y.',offer,{...offer,declinedPlaceIds:['a']},true],
+  ['expired quote','en','Why?','Y.',offer,{nearbyId:'search',invitedPlaceId:'a'},true],
+  ['stale place before speaking','en','Why?','Y.',{nearbyId:'search',invitedPlaceId:'a'},{nearbyId:'search',invitedPlaceId:'a'}]
+ ]){
+  let context=start;
+  const a=setup(undefined,{getContext:()=>({context})});a.session.start('bori',lang);
+  const mic=a.recognizers[0];if(partial)mic.oncloudpartial(partial);context=after;mic.hear(final);await flush();
+  if(clarifies){assert.equal(a.calls.length,0,scenario);assert.match(a.voices[0].text,/letter Y/,scenario);}
+  else{assert.equal(a.calls[0].body.heardPlaceWhy,undefined,scenario);assert.equal(a.calls[0].body.messages.at(-1).content,final,scenario);}
+  a.session.stop();
+ }
 });
 test('a candidate can prepare during a breath but a continued or revised thought never plays the old answer',async()=>{
  for(const language of ['en','ko','zh']){

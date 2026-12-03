@@ -171,6 +171,20 @@ const quote={form:'base0',language:'en',line:invitation(place,'bori','en',true,0
 const where={nearbyId,invitedPlaceId:place.id};
 const resolveNearby=(id,soul)=>id===nearbyId&&soul==='bori'?{places:[place]}:null;
 
+test('a cloud-evidenced English Y needs a server-verified invitation and a second why continues the actual raw Y turn',async()=>{
+ const {service,requests}=mockService(()=>assert.fail('No open-ended fallback for an ambiguous spoken letter.'),resolveNearby);
+ const input={soul:'bori',language:'en',voice:true,heardPlaceWhy:true,messages:[user('Y.')],context:{...where,playedInvitation:quote}};
+ const first=await service.reply(input);assert.equal(first.model,'place-reason');assert.ok(first.reply.includes(place.name));
+ const next={...input,context:where,messages:[...input.messages,assistant(first.reply),user('Why?')]};
+ const second=await service.reply(next);assert.equal(second.model,'place-reason');assert.notEqual(second.reply,first.reply);
+ assert.equal((await service.reply({...next,messages:[...next.messages.slice(0,-1),user('Y?')]})).reply,second.reply);
+ for(const context of [{},where,{...input.context,playedInvitation:{...quote,line:'Unknown quote'}},{...input.context,directRide:true},
+  {...input.context,declinedPlaceIds:[place.id]},{...input.context,nearbyId:'00000000-0000-0000-0000-000000000003'}]){
+  const fallback=await service.reply({...input,context});assert.equal(fallback.model,'speech-clarification');assert.match(fallback.reply,/letter Y/);
+ }
+ assert.equal(requests.length,0);
+});
+
 test('an actually played verified offer supersedes older chat for a bare why',async()=>{
  const {service,requests}=mockService(()=>assert.fail('A confirmed map category and a new personal reason have a local answer.'),resolveNearby);
  const input={soul:'bori',language:'en',messages:[user('I want to go to Seoul Forest.'),assistant('Got it.'),user('Why?')],context:{...where,playedInvitation:quote}};

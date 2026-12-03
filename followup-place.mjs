@@ -1,4 +1,5 @@
 import {CATEGORY_NAMES,INTERESTS,verifiedInvitationQuote} from './public/nearby-core.mjs';
+import {luluLines} from './lulu-lines.mjs';
 
 // Each sequence starts with the companion's motive and then explains why that
 // motive matters. None of the explanations depend on conditions at the venue.
@@ -163,18 +164,20 @@ export function createGroundedPlaceReason(now=Date.now){
     !Object.hasOwn(purePlaceWhy,language)||payload.directRide||payload.declinedPlaceIds?.includes(place.id)||
     payload.image||payload.event||messages?.at(-1)?.role!=='user')return null;
   const question=messages.at(-1).content;
-  if(!placeQuestion(question,place,language))return null;
+  if(!placeQuestion(payload.heardPlaceWhy?'Why?':question,place,language))return null;
   const alreadySaid=text=>messages.some(turn=>turn.role==='assistant'&&turn.content===text);
+  const fresh=soul==='mori'?luluLines(messages,language):text=>alreadySaid(text)?'':text;
   const at=now(),last=answers.get(nearbyId);
   const quote=playedInvitation&&verifiedInvitationQuote(place,soul,playedInvitation);
   if(playedInvitation&&(!quote||playedInvitation.language!==language))return null;
   if(last&&at>=last.at&&at-last.at<300000&&last.id===place.id&&last.soul===soul&&last.language===language&&
      last.kind===place.kind&&last.name===place.name&&(!quote||last.quote===quote)&&
      messages.at(-2)?.role==='assistant'&&messages.at(-2).content===last.first&&
-     messages.at(-3)?.role==='user'&&messages.at(-3).content===last.question)return alreadySaid(last.next)?null:last.next;
+     messages.at(-3)?.role==='user'&&messages.at(-3).content===last.question)return fresh(last.next)||null;
   if(!quote)return null;
-  const [first,next]=placeExplanations(place,soul,language,quote);
-  if(alreadySaid(first))return null;
+  const [reason,next]=placeExplanations(place,soul,language,quote);
+  const first=fresh(reason);
+  if(!first)return null;
   answers.delete(nearbyId);
   if(answers.size>=128)answers.delete(answers.keys().next().value);
   answers.set(nearbyId,{at,id:place.id,name:place.name,kind:place.kind,soul,language,quote,first,next,question});

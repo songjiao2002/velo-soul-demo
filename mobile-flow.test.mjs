@@ -10,6 +10,21 @@ import {HandsFreeConversation} from './public/hands-free.mjs';
 import {VISION_COPY} from './public/soul-vision.mjs';
 import {rideIntent} from './public/ride-quick-replies.mjs';
 
+test('a heard QR greeting survives ride entry and camera wake; an unheard greeting and an explicit voice preview remain playable',async()=>{
+ const source=await readFile(new URL('./ui-reference/live-adapter.js',import.meta.url),'utf8');
+ const code=source.slice(source.indexOf('function playLiveIntroduction('),source.indexOf('function syncSpeechLanguage('));
+ const calls=[],introduced=new Set(),ctx={P:'mori',mi:introduced,yi:()=>'en',Ln:()=>({text:'Hello again.',language:'en'}),G:null,
+  In:(text,language,soul,state)=>calls.push({text,language,soul,state})};
+ runInNewContext(code,ctx);
+ ctx.playLiveIntroduction(true);calls[0].state('blocked');
+ ctx.playLiveIntroduction();assert.equal(calls.length,2);
+ calls[1].state('playing');ctx.playLiveIntroduction();
+ ctx.G={key:'weather'};ctx.playLiveIntroduction();
+ assert.equal(calls.length,2);assert.equal(ctx.G.key,'weather');
+ ctx.playLiveIntroduction(true);assert.equal(calls.length,3);
+ introduced.delete('mori');ctx.playLiveIntroduction();assert.equal(calls.length,4);
+});
+
 test('ride camera grant starts one observer on the existing video; QR-only, manual off and quiet stay private',async()=>{
  const source=await readFile(new URL('./ui-reference/app.pretty.js',import.meta.url),'utf8');
  const adapter=await readFile(new URL('./ui-reference/live-adapter.js',import.meta.url),'utf8');

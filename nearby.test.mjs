@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {freshPoint,rankPlaces,invitation,invitationCount,rideInvitation,verifiedInvitationQuote,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
+import {freshPoint,rankPlaces,invitation,invitationCount,invitationSentenceKeys,rideInvitation,verifiedInvitationQuote,INTERESTS,SEOUL_FOREST_RESULT_LIMIT} from './public/nearby-core.mjs';
 import {metersBetween} from './public/seoul-places.mjs';
 import {createNearbyService,createNearbyHandler,parsePlaces,parseRoute} from './nearby-service.mjs';
 import {NearbyCompanion,paintSuggestedRoute} from './public/nearby-ui.mjs';
@@ -161,12 +161,59 @@ test('each soul varies automatic invitations with or without a destination, repl
   assert.equal(a.c.route,null);
  }
 });
+test('Lulu rotates heard sentences across scans, stays quiet when the park is exhausted and can still replay on request',async t=>{
+ const park={id:'node/123',name:'Test Park',kind:'park',lat:point.lat,lon:point.lon};
+ const garden={...park,id:'node/124',name:'Test Garden',kind:'garden',lat:point.lat+.001};
+ for(const language of ['en','ko','zh']){
+  const saved=new Map(),heard=new Set();
+  const start=async places=>{
+   const a=companion(async()=>Response.json({id:'list',soul:'mori',places}),{getSoul:()=>'mori',getSession:()=>'lulu-ride',getLanguage:()=>language,canSpeak:()=>true});
+   t.after(()=>a.c.destroy());a.c.doc.defaultView={localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)}};
+   a.c.enable();await flush();a.c.tick();return a;
+  };
+  for(let i=0;i<invitationCount('mori');i++){
+   const a=await start([park]);const line=a.spoken[0];assert.ok(line?.includes(park.name),language+' scan '+i);
+   for(const key of invitationSentenceKeys(line)){assert.ok(!heard.has(key),language+' repeated a sentence');heard.add(key);}
+   assert.equal(a.c.say(park),null,'GPS cannot replay an already heard place');
+   a.c.listen(park.id);assert.deepEqual(a.spoken,[line,line]);
+  }
+  const exhausted=await start([park,garden]);assert.deepEqual(exhausted.spoken,[]);
+  exhausted.c.tick();assert.equal(exhausted.spoken.length,1);assert.ok(exhausted.spoken[0].includes(garden.name));
+  exhausted.c.listen(garden.id);assert.equal(exhausted.spoken[1],exhausted.spoken[0]);
+ }
+});
+test('a blocked Lulu invitation overtaken by a spoken chat choice or refusal cannot play itself later',async t=>{
+ const park={id:'node/123',name:'Test Park',kind:'park',lat:point.lat,lon:point.lon};
+ const a=companion(async()=>Response.json({id:'list',soul:'mori',places:[park]}),{getSoul:()=>'mori',canSpeak:()=>true});
+ t.after(()=>a.c.destroy());a.c.enable();await flush();a.c.blockedPlace=park;
+ const line='Shall we stop at Test Park?';
+ a.c.recordConversation({soul:'mori',user:'Where should we go?',reply:line});a.c.tick();assert.deepEqual(a.spoken,[]);
+ a.c.listen(park.id);assert.deepEqual(a.spoken,[line]);
+ a.c.riderTurn('Let’s skip that stop.');a.c.blockedPlace=park;a.c.tick();a.c.tick();
+ assert.equal(a.c.blockedPlace,null);assert.deepEqual(a.spoken,[line]);
+});
 test('Popo uses the verified food category and omits unknown distances in all interface languages',()=>{
  for(const language of ['en','ko','zh']){
   const types=['cafe','bakery','restaurant','ice_cream','food_court'];
   const lines=types.map(kind=>invitation({name:'Aster',kind},'bori',language));
   assert.equal(new Set(lines).size,types.length);
   for(const line of lines){assert.ok(line.includes('Aster'));assert.doesNotMatch(line,/NaN|undefined/);}
+ }
+});
+test('GPS invitations use map evidence without assuming bicycle equipment or vegetation at a viewpoint',t=>{
+ for(const language of ['en','ko','zh']){
+  const a=companion(async()=>Response.json({places:[]}),{getLanguage:()=>language});t.after(()=>a.c.destroy());a.allow();
+  assert.doesNotMatch(a.c.c.why.mori,/green place|초록 공간|绿地/iu);
+  const unknown={id:'unknown',name:'Aster',kind:'viewpoint',lat:null,lon:point.lon};
+  assert.equal(a.c.say(unknown,true),false);assert.equal(a.c.state,'expired');assert.deepEqual(a.spoken,[]);
+  for(const [soul,kinds] of Object.entries(INTERESTS))for(const kind of kinds)for(const d of [undefined,120,1450]){
+   const place={name:'Aster',kind,distance:d};
+   for(let i=0;i<invitationCount(soul);i++)for(const detour of [false,true]){
+    const line=invitation(place,soul,language,detour,i);assert.ok(line.includes(place.name));
+    assert.doesNotMatch(line,/my basket|back here|바구니|车篮|already open|opens at|영업 중이야|正在营业|我闻到了/u);
+    if(d===undefined)assert.doesNotMatch(line,/\d+\s*(?:km|m|米)/u);
+   }
+  }
  }
 });
 test('GPS recovery restores results and refresh keeps an explicitly selected route',async t=>{

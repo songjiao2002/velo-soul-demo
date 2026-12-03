@@ -66,7 +66,8 @@ replace('  p("voiceSelect").addEventListener','  p("languageSelect").addEventLis
 js=js.replaceAll('p("voiceSelect").value = W;','p("voiceSelect").value = yi();');
 replace('record.generatedDiary?.body ? "" : diaryTranslationMenu(originalDiaryLanguage(record))','diaryTranslationMenu(originalDiaryLanguage(record))');
 replace('      showDiary(record);\n      void Go();','      showDiary(record);\n      void Uo(record, S());\n      void Go();');
-if(js.split('Ca(B[P].hello, "hello")').length!==4)throw Error('Intro anchors changed');
+replace('Z = true, Ca(B[P].hello, "hello")','Z = true, playLiveIntroduction(true)');
+if(js.split('Ca(B[P].hello, "hello")').length!==3)throw Error('Intro anchors changed');
 js=js.replaceAll('Ca(B[P].hello, "hello")','playLiveIntroduction()');
 await writeFile(new URL('reference-entry.generated.mjs',publicRoot),(await read('live-imports.txt'))+normalize(js));
 let html=normalize(await read('ride/index.html'));

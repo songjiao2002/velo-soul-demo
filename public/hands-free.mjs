@@ -1,5 +1,5 @@
 import {VOICE_PRIVACY} from './voice-privacy.mjs';
-import {bareWhy,confirmedWords} from './turn-text.mjs';
+import {bareWhy,clarifySpokenY,confirmedWords,spokenLetterY} from './turn-text.mjs';
 import {asksAboutName,nameFollowupQuestion,startsNameQuestion} from './name-followup.mjs';
 import {soundNameReply} from './sound-names.mjs';
 import {englishWords} from './local-english.mjs';
@@ -15,6 +15,11 @@ import {COMMUNICATION_LIMIT_COPY,conversationServiceError,isConversationLimit,co
 const endConversation=/^(stop listening|stop (the )?(voice )?conversation|停止(语音)?对话|停止聆听|대화\s*멈춰|음성\s*대화\s*(종료|그만))[.!?。！\s]*$/i;
 const temporaryLimits=new Set(['service_busy','minute_limit','provider_rate_limited','rate_limited']);
 const hardLimits=new Set(['daily_limit','provider_quota']);
+function placeContextKey(context={},withQuote=true){
+ const quote=withQuote?context?.playedInvitation:null;
+ return JSON.stringify([Boolean(context?.location),context?.location?.placeId,context?.nearbyId,context?.invitedPlaceId,quote?.form,quote?.language,quote?.line,
+  context?.riderDestination,Boolean(context?.directRide),[...new Set(context?.declinedPlaceIds)].sort()]);
+}
 const repeatRequest=/^(repeat that|say that again|再说一次|重复一遍|다시\s*말해)[.!?。！\s]*$/i;
 function retryDelay(reason,retryAfter){
  const seconds=Number(retryAfter);
@@ -63,10 +68,10 @@ export class HandsFreeConversation {
  disconnect(){const r=this.recognizer;this.recognizer=null;if(r){r.onresult=r.onend=r.onerror=r.onspeechstart=r.onspeechend=r.onstart=r.onquiet=r.ontranscribing=r.onturncandidate=r.onturncontinued=r.onaudiorecovering=null;try{r.abort();}catch{}}}
  stopInterrupt(){this.clearTimer(this.interruptTimer);this.interruptTimer=null;this.interruptSpeech=false;this.playbackFinished=false;const r=this.interruptRecognizer;this.interruptRecognizer=null;if(r){r.onresult=r.onend=r.onerror=r.onspeechstart=r.ontranscribing=null;try{r.abort();}catch{}}}
  stop(reason='off'){this.active=false;this.epoch++;this.clearTimer(this.timer);this.discardNameReason();this.discardDraft();this.controller?.abort();this.controller=null;this.disconnect();this.stopInterrupt();this.spokenPhrases=[];this.monitorLimit=null;this.releaseInput();this.stopSpeech();this.setState(reason);}
- start(soul,language){this.stop();if(!this.Recognition){this.setState('unsupported');return;}this.soul=soul;this.language=language;this.active=true;this.primeReplies(soul,language);this.retryCount=0;this.audioIssue=false;this.pendingOpening=this.introduced.has(soul)?null:this.getOpening(soul,language);this.listen();}
+ start(soul,language){this.stop();this.lastPlaceReason=null;if(!this.Recognition){this.setState('unsupported');return;}this.soul=soul;this.language=language;this.active=true;this.primeReplies(soul,language);this.retryCount=0;this.audioIssue=false;this.pendingOpening=this.introduced.has(soul)?null:this.getOpening(soul,language);this.listen();}
  setLanguage(language){
   if(!['auto','en','ko','zh'].includes(language)||this.language===language)return;
-  this.language=language;
+  this.language=language;this.lastPlaceReason=null;
   if(!this.active)return;
   this.epoch++;
   this.primeReplies(this.soul,language);this.discardDraft();this.discardNameReason();
@@ -87,7 +92,16 @@ export class HandsFreeConversation {
   const speakerEcho=text=>overlapsTail&&playbackTail&&replyEcho(text,playbackTail);
   const valid=()=>this.active&&this.epoch===serial&&this.recognizer===r;
   let finalText='',submitted=false,started=false,primedAutoLanguage,draftStarts=0;
-  let recognitionContext;
+  let recognitionContext,cloudWhyPlace,heardCloudWhy=false;
+  r.oncloudpartial=text=>{
+   if(!valid()||this.language!=='en'&&this.language!=='auto')return;
+   if(speakerEcho(text)){heardCloudWhy=false;cloudWhyPlace=undefined;return;}
+   if(/^why[.!?]*$/iu.test(text)){
+    if(heardCloudWhy)return;
+    heardCloudWhy=true;
+    try{cloudWhyPlace=this.placeWhyContext(this.getContext(false).context);}catch{cloudWhyPlace=undefined;}
+   }else if(!spokenLetterY.test(text)){heardCloudWhy=false;cloudWhyPlace=undefined;}
+  };
   const earlierCloudPrefix=text=>this.draft?.local&&englishWords(this.draft.text).startsWith(englishWords(text)+' ');
   const prepare=(text,ticket)=>{
    if(!valid()||!text||speakerEcho(text))return false;
@@ -99,7 +113,7 @@ export class HandsFreeConversation {
    if(!ticket)draftStarts++;
    return true;
   };
-  const send=()=>{if(!valid()||submitted)return;submitted=true;this.disconnect();this.clearTimer(this.timer);if(finalText)this.submit(finalText,serial);else{this.discardDraft();this.resumeAfter(serial,1000);}};
+  const send=()=>{if(!valid()||submitted)return;submitted=true;this.disconnect();this.clearTimer(this.timer);if(finalText)this.submit(finalText,serial,null,spokenLetterY.test(finalText)?cloudWhyPlace:undefined);else{this.discardDraft();this.resumeAfter(serial,1000);}};
   r.onstart=()=>{if(valid()){started=true;this.clearTimer(this.timer);if(this.pendingOpening?.text){const opening=this.pendingOpening;this.pendingOpening=null;this.onOpening(opening.text,opening.language);this.output(opening.text,opening.language,serial,state=>{if(state==='playing')this.introduced.add(this.soul);});return;}this.setState('listening');this.timer=this.setTimer(()=>{if(valid()){this.disconnect();this.resumeAfter(serial);}},45000);}};
   r.onspeechstart=event=>{if(valid()){overlapsTail=!!event?.fromPlaybackTail;this.clearTimer(this.timer);this.setState('hearing');}};
   if(this.canPrepareFirstSpeech()){
@@ -115,13 +129,14 @@ export class HandsFreeConversation {
     const {context,messages,image}=this.requestFor('',this.language).body;
     if(image)return;
     const skipNameReason=Boolean(this.nameQuestion(this.language==='auto'?'en':this.language));
-    recognitionContext={soul:this.soul,history:messages.slice(0,-1),context,...(skipNameReason?{skipNameReason}:{})};
+    // Keep the exact context the recognizer sends, even if the ride updates a nested field.
+    recognitionContext={soul:this.soul,history:messages.slice(0,-1),context:context&&JSON.parse(JSON.stringify(context)),...(skipNameReason?{skipNameReason}:{})};
     return recognitionContext;
    };
    r.onedgereply=(text,id)=>{if(recognitionContext&&typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))prepare(text,id);};
   }
   r.onturncandidate=prepare;
-  r.onturncontinued=()=>{if(valid())this.discardDraft();};
+  r.onturncontinued=()=>{if(valid()){heardCloudWhy=false;cloudWhyPlace=undefined;this.discardDraft();}};
   r.ontranscribing=endpoint=>{if(valid()){this.clearTimer(this.timer);this.setState('transcribing');prepare(endpoint?.text);}};
   r.onaudiorecovering=()=>{if(valid()){this.discardDraft();this.clearTimer(this.timer);this.setState('audio_reconnecting');}};
   r.onquiet=()=>{if(valid())this.setState('quiet');};
@@ -224,14 +239,24 @@ export class HandsFreeConversation {
    const request=ticket&&recognitionContext?{url:'/api/chat',body:{voice:true,soul:this.soul,language,context:recognitionContext.context,
     messages:[...recognitionContext.history,{role:'user',content:text}]}}:this.requestFor(text,language);
    if(request.body.image||(shortFollowup&&!this.histories[this.soul].length&&!request.body.context?.playedInvitation?.line))return;
-   const controller=new AbortController();
+   const placeKey=placeContextKey(request.body.context),controller=new AbortController();
    const flight=this.beginRequest(request,text,controller,ticket,true);
    flight.response.catch(()=>{});
-   this.draft={...flight,request,controller,text,language,ticket,timer:this.setTimer(()=>this.discardDraft(),3000)};
+   this.draft={...flight,request,controller,text,language,ticket,placeKey,timer:this.setTimer(()=>this.discardDraft(),3000)};
    return true;
   }catch{/* If preparation is unavailable the confirmed turn uses its usual request. */}
  }
  playbackByMessage=new WeakMap();
+ placeWhyContext(context){
+  if(!context?.nearbyId||!context.invitedPlaceId||context.directRide||context.declinedPlaceIds?.includes(context.invitedPlaceId))return;
+  if(context.playedInvitation?.line&&context.playedInvitation.language!=='en')return;
+  if(!context.playedInvitation?.line){
+   const prior=this.lastPlaceReason;
+   if(!prior||prior.soul!==this.soul||prior.message!==this.histories[this.soul].at(-1)||
+      Date.now()-prior.at>=300000||prior.key!==placeContextKey(context,false))return;
+  }
+  return placeContextKey(context);
+ }
  rememberTurn(text,reply,playback){
   const message={role:'assistant',content:reply};
   this.histories[this.soul].push({role:'user',content:text},message);
@@ -239,12 +264,17 @@ export class HandsFreeConversation {
   this.histories[this.soul]=this.histories[this.soul].slice(-40);
   this.onTurn({soul:this.soul,user:text,reply});this.onReply(reply,playback);
  }
- async submit(text,serial,retryRequest=null){
+ async submit(text,serial,retryRequest=null,cloudWhyPlace){
   if(!this.active||serial!==this.epoch)return;
   if(endConversation.test(text)){this.stop();return;}
   const language=replyLanguage(text,this.language,this.soul);
   const named=!retryRequest&&this.matchingNameReason(text,language);
-  const draft=named||(!retryRequest&&this.draft?.language===language&&confirmedWords(this.draft.text)===confirmedWords(text)?this.draft:null);
+  let draft=named||(!retryRequest&&this.draft?.language===language&&confirmedWords(this.draft.text)===confirmedWords(text)?this.draft:null);
+  let confirmedRequest;
+  if(draft&&!named){
+   try{confirmedRequest=this.requestFor(text,language);}catch{/* Rebuild through the normal confirmed-turn error handling below. */}
+   if(!confirmedRequest||placeContextKey(confirmedRequest.body.context)!==draft.placeKey)draft=null;
+  }
   if(named){this.clearTimer(named.timer);this.nameReason=null;}else this.discardNameReason();
   if(draft&&draft===this.draft){this.clearTimer(draft.timer);this.draft=null;}else this.discardDraft();
   const previous=this.histories[this.soul].at(-1);
@@ -254,13 +284,23 @@ export class HandsFreeConversation {
    draft?.controller.abort();
    const playback={firstReplySegment:true,quickReplySource:quick.path};
    this.rememberTurn(text,quick.text,playback);
-   this.output(quick.text,language,serial,undefined,undefined,false,playback);
+   if(quick.silent)this.finishPlayback(serial);
+   else this.output(quick.text,language,serial,undefined,undefined,false,playback);
    return;
   }
   this.setState('thinking');const controller=draft?.controller||new AbortController();this.controller=controller;const timeout=this.setTimer(()=>controller.abort(),35000);
-  let request=retryRequest||draft?.request,receivedReply=false;
+  let request=retryRequest||draft?.request||confirmedRequest,receivedReply=false;
   try{
    request??=this.requestFor(text,language);
+   if(language==='en'&&spokenLetterY.test(text)){
+    if(retryRequest)request=this.requestFor(text,language);
+    const currentWhyPlace=this.placeWhyContext(request.body.context);
+    if(cloudWhyPlace!==currentWhyPlace){
+     const playback={firstReplySegment:true,voiceTurnId:newVoiceTurnId()};
+     this.rememberTurn(text,clarifySpokenY,playback);this.output(clarifySpokenY,language,serial,undefined,undefined,false,playback);return;
+    }
+    if(cloudWhyPlace)request.body.heardPlaceWhy=true;
+   }
    if(!draft&&!retryRequest&&!request.body.image){
     const {context}=request.body;
     const local=soundNameReply({...request.body,deviceMemory:context?.deviceMemory});
@@ -319,6 +359,9 @@ export class HandsFreeConversation {
    if(!response.ok)throw conversationServiceError(data,response.headers,'failed');if(data.soul!==this.soul||typeof data.reply!=='string'||!data.reply.trim())throw new Error('failed');
    if(isOnlyHesitation(data.reply)&&!allowLiteralHesitation)throw Error('invalid_response');
    this.rememberTurn(text,data.reply,playback);
+   if(data.model==='place-reason'&&language==='en')this.lastPlaceReason={
+    soul:this.soul,message:this.histories[this.soul].at(-1),key:placeContextKey(request.body.context,false),at:Date.now()
+   };
    if(streamed){complete=true;drain();}else this.output(data.reply,language,serial,undefined,undefined,false,playback);
   }catch(error){
    if(!this.active||serial!==this.epoch)return;
@@ -327,7 +370,7 @@ export class HandsFreeConversation {
    if(temporaryLimits.has(reason)){
     this.setState(reason);const delay=retryDelay(reason,error.retryAfter);
     if(retryRequest||receivedReply)this.resumeAfter(next,delay);
-    else this.timer=this.setTimer(()=>{if(this.active&&this.epoch===next)this.submit(text,next,request);},delay);
+    else this.timer=this.setTimer(()=>{if(this.active&&this.epoch===next)this.submit(text,next,request,cloudWhyPlace);},delay);
    }else if(hardLimits.has(reason)||['provider_auth','not_configured','provider_not_activated'].includes(reason))this.stop(reason);
    else this.recover(next);
   }

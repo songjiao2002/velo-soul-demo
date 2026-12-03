@@ -50,6 +50,9 @@ const requests={
   /(?:무슨|어떤)\s*(?:냄새|향).{0,8}(?:나|맡)|(?:너도|지금|빵|커피).{0,8}냄새.{0,6}(?:맡|나[?？]|나니|나지)/u
  ],
  sight:[
+  /\b(?:describe (?:what you see|the (?:live |current )?(?:view|scene|surroundings)(?: around (?:us|you))?)|what are (?:you|we) seeing|what(?:'s| is) (?:visible|in view)(?: right now)?|what (?:did|have) (?:you|we) (?:just )?(?:spot|spotted|pass|passed))\b/u,
+  /(?:描述|说说|讲讲)(?:一下)?(?:你(?:眼前|面前|现在|刚才)|当前画面|眼前的景色)|你(?:刚才|刚刚|现在)(?:瞧见|看见|看到)(?:了)?啥/u,
+  /(?:눈앞에|주변에|지금)\s*.{0,15}(?:뭐가 있니|뭐가 있어|풍경을 (?:말해|설명해))|(?:지금|방금)\s*뭘?\s*봤/u,
   /\b(?:what (?:can|do|did) you see|(?:can|do|did) you see (?:this|that|the|anything|any |a |my )|what(?:'s| is) (?:in front of (?:us|me)|in (?:the|this) (?:camera|frame|picture|photo))|what (?:colou?r|shape) is (?:this|that|the|my) |what does (?:this|that|the) (?:sign|menu board|notice|label) say|what are we (?:riding past|looking at))\b/u,
   /(?:你.{0,5})?(?:看见|看到|看得见|看得到).{0,18}(?:什么|吗|了吗|没有)|(?:镜头|相机|画面|照片|屏幕)里.{0,12}(?:有什么|是什么|有啥|看到了啥)|(?:前面|眼前|那边|那辆|这辆|那台|这台|这块牌子).{0,12}(?:是什么|有什么|什么色|什么颜色|写了什么)/u,
   /(?:지금|화면에|카메라에|앞에|저기|뭐가|뭐|무엇이|어떤\s*게).{0,12}(?:보여|보이니|보이나|보이지)|(?:저|이|그)\s*(?:차|자동차|간판|표지판).{0,12}(?:무슨\s*색|어떤\s*색|뭐라고\s*쓰)/u

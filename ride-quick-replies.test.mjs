@@ -4,6 +4,25 @@ import {contextualRideQuickReply,getRideQuickReply,RIDE_QUICK_REPLIES} from './p
 
 const souls=['lumi','mori','bori'];
 const languages=['en','ko','zh'];
+test('Lulu varies repeated requests for quiet in each language and never attaches the old recording to new words',()=>{
+ for(const [language,requests] of Object.entries({en:['Please stop talking.','Let’s ride in silence.'],ko:['잠깐 조용히 해줘.','우리 잠시 조용히 달리자.'],zh:['请先别说话。','咱们安静地骑一会儿吧。']})){
+  const options={soul:'mori',language},history=[],lines=[];
+  const original=getRideQuickReply(requests[0],options);
+  for(let index=0;index<12;index++){
+   const request=requests[index%requests.length],reply=contextualRideQuickReply(request,options,history);
+   assert.equal(Boolean(reply.silent),index>0);assert.notEqual(reply.text,lines.at(-1));
+   if(reply.text!==original.text)assert.equal(reply.path,undefined);
+   history.push({role:'user',content:request},{role:'assistant',content:reply.text});lines.push(reply.text);
+  }
+  assert.equal(new Set(lines.slice(0,5)).size,5);
+  history.push({role:'user',content:'New topic'},{role:'assistant',content:'A different conversation.'});
+  assert.ok(!contextualRideQuickReply(requests[0],options,history).silent);
+  for(const soul of ['lumi','bori']){
+   const other={soul,language};
+   assert.equal(contextualRideQuickReply(requests[0],other,history),getRideQuickReply(requests[0],other));
+  }
+ }
+});
 test('all three riders retire a previously played rest clip even after a different practical turn',()=>{
  for(const soul of souls)for(const language of languages){
   const opts={soul,language},rest=getRideQuickReply('Can we take a break?',opts),pace=getRideQuickReply('Can we slow down?',opts);

@@ -1595,7 +1595,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile123";
+  var se = "20261203-mobile124";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1608,7 +1608,7 @@ import {KOREA_LANDMARKS as liveLandmarks,MAP_REGIONS as liveMapRegions,MAP_KINDS
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile123").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile124").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -4913,8 +4913,10 @@ pt=function(...args){liveTranslationController?.abort();return referenceSurface(
 const referenceTheme=Eo;
 const speechLanguages=createSpeechLanguagePreferences();
 yi=()=>speechLanguages.input(S());
-function playLiveIntroduction(){
- const soul=P,intro=Ln(soul,yi());
+function playLiveIntroduction(sampleSelectedVoice=false){
+ const soul=P;
+ if(!sampleSelectedVoice&&mi.has(soul))return;
+ const intro=Ln(soul,yi());
  In(intro.text,intro.language,soul,state=>{
   if(state==='playing')mi.add(soul);
  });
@@ -6100,7 +6102,7 @@ window.addEventListener('velo:ready',()=>{
   p("languageSelect").addEventListener("change", () => queueMicrotask(syncSpeechLanguage));
   p("voiceSelect").addEventListener("change", (i) => {
     let e = M?.active;
-    ue.prepare(), jn(i.target.value), !e && !V.isOpen() && ["welcome", "camera"].includes(D) && (Z = true, playLiveIntroduction());
+    ue.prepare(), jn(i.target.value), !e && !V.isOpen() && ["welcome", "camera"].includes(D) && (Z = true, playLiveIntroduction(true));
   });
   p("languageSelect").addEventListener("change", () => {
     Ge.render(), ut.render(), pi.language(), Ue.language(), Se(), document.querySelectorAll("[data-weather-card]").forEach((e) => e.outerHTML = At(S())), fi();

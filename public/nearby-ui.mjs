@@ -1,12 +1,12 @@
 import {appFetch} from './app-network.mjs';
-import {approachingStop,freshPoint,rideInvitation,CATEGORY_NAMES,invitationCount,MAX_INVITATION_QUOTE_LENGTH,routeLink,samePlace} from './nearby-core.mjs';
+import {approachingStop,freshPoint,rideInvitation,CATEGORY_NAMES,invitationCount,invitationSentenceKeys,MAX_INVITATION_QUOTE_LENGTH,routeLink,samePlace} from './nearby-core.mjs';
 import {metersBetween} from './seoul-places.mjs';
 import {destinationIntent,detourPreference,asksForPlaceChoice,declinesStop} from './destination-intent.mjs';
 import {rideIntent} from './ride-quick-replies.mjs';
 const COPY={
- en:{entry:'Nearby ideas',title:'A little detour together?',start:'Find nearby places',refresh:'Refresh places',stop:'Pause suggestions',close:'Close',gps:'Enable location to find real places nearby.',waiting:'Waiting for a recent GPS fix. Allow location access and try outdoors.',loading:'Looking for places that suit my personality…',empty:'No matching places were found within 2 km. Try again after moving.',failed:'Places could not load. Try again in a moment.',busy:'The place service is busy. Please try again later.',routeFailed:'A cycling route could not be found. Try another place or open BRouter.',routing:'Planning a cycling route…',route:'Plan cycling route',view:'Show route on map',clear:'Clear route',listen:'Hear suggestion',source:'Place information',privacy:'Finding places shares your location with our server, which queries an approximate area through Overpass or OpenFreeMap. Planning a route shares the start and destination with BRouter. Your full ride trail is not sent.',scope:'Within 2 km · distances below are straight-line estimates · opening now is not verified.',routeNote:'Cycling route estimate. Some sections may require walking your bike; follow signs on site. The dashed line is a proposed route, not your recorded trail.',auto:'Nearby suggestions are on for this ride. I will wait until our conversation is quiet.',more:'Open in BRouter',minutes:'min',estimated:'Estimated',preferences:{lumi:'Mori · sights, art & discoveries',mori:'Lulu · parks, gardens & a gentle pause',bori:'Popo · cafés, bakeries & food'},why:{lumi:'Something new to discover together.',mori:'A green place for an unhurried pause.',bori:'A possible stop for something tasty.'}},
- ko:{entry:'근처 제안',title:'잠깐 함께 들러볼까?',start:'근처 장소 찾기',refresh:'장소 새로 찾기',stop:'제안 잠시 끄기',close:'닫기',gps:'위치를 켜면 실제 주변 장소를 찾을 수 있어요.',waiting:'최근 GPS 신호를 기다려요. 위치를 허용하고 실외에서 다시 시도해주세요.',loading:'내 성격에 맞는 주변 장소를 찾고 있어요…',empty:'2km 안에서 맞는 장소를 찾지 못했어요. 이동한 뒤 다시 찾아보세요.',failed:'장소를 불러오지 못했어요. 잠시 후 다시 시도해주세요.',busy:'장소 서비스가 혼잡해요. 잠시 후 다시 시도해주세요.',routeFailed:'자전거 경로를 찾지 못했어요. 다른 장소를 고르거나 BRouter에서 확인해주세요.',routing:'자전거 경로를 찾고 있어요…',route:'자전거 경로 찾기',view:'지도에서 경로 보기',clear:'경로 지우기',listen:'제안 듣기',source:'장소 정보',privacy:'장소를 찾으면 서버에 위치를 보내고, 서버는 Overpass 또는 OpenFreeMap에서 대략적인 주변 지역을 조회해요. 경로를 찾으면 출발점과 목적지를 BRouter에 보내요. 전체 이동 기록은 전송하지 않아요.',scope:'2km 이내 · 아래 거리는 직선거리 · 현재 영업 여부는 확인되지 않았어요.',routeNote:'예상 자전거 경로예요. 일부 구간은 자전거를 끌어야 할 수 있으니 현장 표지를 따라주세요. 점선은 제안 경로이며 실제 이동 기록이 아니에요.',auto:'이번 여정의 근처 제안이 켜졌어요. 대화가 조용할 때 말을 걸게요.',more:'BRouter에서 열기',minutes:'분',estimated:'예상',preferences:{lumi:'모리 · 명소와 작은 발견',mori:'루루 · 공원과 정원, 느긋한 쉼',bori:'포포 · 카페와 빵집, 맛있는 곳'},why:{lumi:'함께 새로운 것을 발견할 수 있는 곳.',mori:'서두르지 않고 쉬어갈 초록 공간.',bori:'맛있는 쉬는 시간을 보낼 수 있는 곳.'}},
- zh:{entry:'附近建议',title:'要一起绕过去看看吗？',start:'寻找附近地点',refresh:'刷新附近地点',stop:'暂停沿途建议',close:'关闭',gps:'开启定位后，可以寻找真实的附近地点。',waiting:'正在等待新的 GPS 定位。请允许定位，并在室外重试。',loading:'正在寻找适合我性格的附近地点…',empty:'2 公里内暂未找到匹配的地点。移动后可以再试一次。',failed:'暂时无法加载地点，请稍后重试。',busy:'地点服务暂时繁忙，请稍后再试。',routeFailed:'暂时无法规划自行车路线。可以换一个地点，或在 BRouter 中查看。',routing:'正在规划自行车路线…',route:'规划骑行路线',view:'在地图上查看路线',clear:'清除路线',listen:'听听建议',source:'地点资料',privacy:'寻找地点会将位置发送到本站，由本站通过 Overpass 或 OpenFreeMap 查询大致周边区域。规划路线会向 BRouter 提供起点和终点，不发送完整骑行轨迹。',scope:'范围 2 公里 · 下列距离为直线距离 · 尚未确认当前是否营业。',routeNote:'自行车路线为估计结果，部分路段可能需要推行，请遵循现场标识。虚线是建议路线，与实际骑行记录分开显示。',auto:'本次骑行的沿途建议已开启，我会等对话安静时再开口。',more:'在 BRouter 中打开',minutes:'分钟',estimated:'预计',preferences:{lumi:'Mori · 景点、艺术与新发现',mori:'Lulu · 公园、绿地与悠闲休息',bori:'Popo · 咖啡馆、面包店与餐厅'},why:{lumi:'想和你一起发现新的风景与故事。',mori:'适合放慢节奏、停下来歇一歇的绿地。',bori:'可能适合来一场美味的小停留。'}}
+ en:{entry:'Nearby ideas',title:'A little detour together?',start:'Find nearby places',refresh:'Refresh places',stop:'Pause suggestions',close:'Close',gps:'Enable location to find real places nearby.',waiting:'Waiting for a recent GPS fix. Allow location access and try outdoors.',loading:'Looking for places that suit my personality…',empty:'No matching places were found within 2 km. Try again after moving.',failed:'Places could not load. Try again in a moment.',busy:'The place service is busy. Please try again later.',routeFailed:'A cycling route could not be found. Try another place or open BRouter.',routing:'Planning a cycling route…',route:'Plan cycling route',view:'Show route on map',clear:'Clear route',listen:'Hear suggestion',source:'Place information',privacy:'Finding places shares your location with our server, which queries an approximate area through Overpass or OpenFreeMap. Planning a route shares the start and destination with BRouter. Your full ride trail is not sent.',scope:'Within 2 km · distances below are straight-line estimates · opening now is not verified.',routeNote:'Cycling route estimate. Some sections may require walking your bike; follow signs on site. The dashed line is a proposed route, not your recorded trail.',auto:'Nearby suggestions are on for this ride. I will wait until our conversation is quiet.',more:'Open in BRouter',minutes:'min',estimated:'Estimated',preferences:{lumi:'Mori · sights, art & discoveries',mori:'Lulu · parks, gardens & a gentle pause',bori:'Popo · cafés, bakeries & food'},why:{lumi:'Something new to discover together.',mori:'I’d choose a stop like this for a breather.',bori:'A possible stop for something tasty.'}},
+ ko:{entry:'근처 제안',title:'잠깐 함께 들러볼까?',start:'근처 장소 찾기',refresh:'장소 새로 찾기',stop:'제안 잠시 끄기',close:'닫기',gps:'위치를 켜면 실제 주변 장소를 찾을 수 있어요.',waiting:'최근 GPS 신호를 기다려요. 위치를 허용하고 실외에서 다시 시도해주세요.',loading:'내 성격에 맞는 주변 장소를 찾고 있어요…',empty:'2km 안에서 맞는 장소를 찾지 못했어요. 이동한 뒤 다시 찾아보세요.',failed:'장소를 불러오지 못했어요. 잠시 후 다시 시도해주세요.',busy:'장소 서비스가 혼잡해요. 잠시 후 다시 시도해주세요.',routeFailed:'자전거 경로를 찾지 못했어요. 다른 장소를 고르거나 BRouter에서 확인해주세요.',routing:'자전거 경로를 찾고 있어요…',route:'자전거 경로 찾기',view:'지도에서 경로 보기',clear:'경로 지우기',listen:'제안 듣기',source:'장소 정보',privacy:'장소를 찾으면 서버에 위치를 보내고, 서버는 Overpass 또는 OpenFreeMap에서 대략적인 주변 지역을 조회해요. 경로를 찾으면 출발점과 목적지를 BRouter에 보내요. 전체 이동 기록은 전송하지 않아요.',scope:'2km 이내 · 아래 거리는 직선거리 · 현재 영업 여부는 확인되지 않았어요.',routeNote:'예상 자전거 경로예요. 일부 구간은 자전거를 끌어야 할 수 있으니 현장 표지를 따라주세요. 점선은 제안 경로이며 실제 이동 기록이 아니에요.',auto:'이번 여정의 근처 제안이 켜졌어요. 대화가 조용할 때 말을 걸게요.',more:'BRouter에서 열기',minutes:'분',estimated:'예상',preferences:{lumi:'모리 · 명소와 작은 발견',mori:'루루 · 공원과 정원, 느긋한 쉼',bori:'포포 · 카페와 빵집, 맛있는 곳'},why:{lumi:'함께 새로운 것을 발견할 수 있는 곳.',mori:'난 이런 곳에서 잠깐 쉬어 가고 싶어.',bori:'맛있는 쉬는 시간을 보낼 수 있는 곳.'}},
+ zh:{entry:'附近建议',title:'要一起绕过去看看吗？',start:'寻找附近地点',refresh:'刷新附近地点',stop:'暂停沿途建议',close:'关闭',gps:'开启定位后，可以寻找真实的附近地点。',waiting:'正在等待新的 GPS 定位。请允许定位，并在室外重试。',loading:'正在寻找适合我性格的附近地点…',empty:'2 公里内暂未找到匹配的地点。移动后可以再试一次。',failed:'暂时无法加载地点，请稍后重试。',busy:'地点服务暂时繁忙，请稍后再试。',routeFailed:'暂时无法规划自行车路线。可以换一个地点，或在 BRouter 中查看。',routing:'正在规划自行车路线…',route:'规划骑行路线',view:'在地图上查看路线',clear:'清除路线',listen:'听听建议',source:'地点资料',privacy:'寻找地点会将位置发送到本站，由本站通过 Overpass 或 OpenFreeMap 查询大致周边区域。规划路线会向 BRouter 提供起点和终点，不发送完整骑行轨迹。',scope:'范围 2 公里 · 下列距离为直线距离 · 尚未确认当前是否营业。',routeNote:'自行车路线为估计结果，部分路段可能需要推行，请遵循现场标识。虚线是建议路线，与实际骑行记录分开显示。',auto:'本次骑行的沿途建议已开启，我会等对话安静时再开口。',more:'在 BRouter 中打开',minutes:'分钟',estimated:'预计',preferences:{lumi:'Mori · 景点、艺术与新发现',mori:'Lulu · 公园、绿地与悠闲休息',bori:'Popo · 咖啡馆、面包店与餐厅'},why:{lumi:'想和你一起发现新的风景与故事。',mori:'我想挑这样的地方，和你歇一会儿。',bori:'可能适合来一场美味的小停留。'}}
 };
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 Object.assign(COPY.en,{denied:'Location access is blocked. Allow location in your browser settings, then try again.',unsupported:'Location is unavailable in this browser. Open this page in a phone browser using HTTPS.',paused:'Companion paused. Nearby suggestions will resume with your companion.',expired:'These places have expired. Refresh the list before planning a route.',unknownDistance:'Location unavailable',voiceMuted:'Resume your companion to hear suggestions.',voiceBusy:'Your companion is listening or speaking. Try again when the conversation is quiet.',voiceLoading:'Preparing the suggestion…',voicePlaying:'Speaking the suggestion…',voiceFailed:'Audio could not play. Tap Hear suggestion to try again.',voiceBlocked:'Tap Hear suggestion again to allow audio playback.'});
@@ -28,7 +28,7 @@ export class NearbyCompanion{
  }
  get c(){return COPY[this.getLanguage()]||COPY.en;}
  cancel(){this.serial++;this.controller?.abort();this.controller=null;if(['loading','routing'].includes(this.state))this.state=this.result?'ready':'gps';}
- reset(){this.cancel();this.awaitingPlayback=null;this.retrySpeechAfter=0;this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.lastPlayedInvitation=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
+reset(){this.cancel();this.awaitingPlayback=null;this.retrySpeechAfter=0;this.speechSerial++;this.speechStatus='';this.enabled=false;this.result=null;this.route=null;this.selectedPlace=null;this.pendingSpeech=null;this.lastPoint=null;this.lastSearch=0;this.lastSpoken=-Infinity;this.retryInterrupted=false;this.seen=[];this.exhaustedOffers=[];this.offerStart=null;this.state='gps';this.gpsRequested=false;this.nextGPSRetry=0;this.audioBlocked=false;this.blockedPlace=null;this.failureAt=null;this.riderDestination=null;this.directRide=false;this.lastInvited=null;this.lastPlayedInvitation=null;this.declinedPlaces=[];this.spokenTurns=[];this.recentForms=[];this.offerAnchor=null;this.progressFix=null;this.previousOffer=null;this.requestedIdea=false;this.declineUntil=0;this.onClearRoute();this.dialog?.close();}
  cancelUnheardOffer(){
   if(!this.awaitingPlayback)return;
   this.speechSerial++;this.awaitingPlayback=null;this.setSpeechStatus('');
@@ -65,6 +65,7 @@ export class NearbyCompanion{
   const invitation=/\?|？|shall we|would you like|how about|들러볼|갈까|要不要|想不想/iu.test(reply);
   if(!choice&&!invitation)return;
   const place=matches[0];
+  if(this.blockedPlace&&samePlace(this.blockedPlace,place))this.blockedPlace=null;
   this.lastInvited=place;
   this.lastSpoken=this.now();
   this.spokenTurns.push({place,language:turn.language||this.getVoiceLanguage(),line:turn.reply});
@@ -84,19 +85,22 @@ export class NearbyCompanion{
  }
  gpsState(){return ['denied','unsupported'].includes(this.getGPSState())?this.getGPSState():'waiting';}
  changeState(state){if(this.state!==state){this.state=state;this.render();}}
- currentPlace(p){const point=this.getPoint();return p&&freshPoint(point,this.now())?{...p,distance:Math.round(metersBetween(point,p))}:null;}
+ currentPlace(p){
+  const point=this.getPoint();
+  if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||Math.abs(p.lat)>90||Math.abs(p.lon)>180||!freshPoint(point,this.now()))return null;
+  return {...p,distance:Math.round(metersBetween(point,p))};
+ }
  setSpeechStatus(state){this.speechStatus=state;const el=this.dialog?.querySelector('[data-nearby-speech]');if(el)el.textContent=this.c[state]||'';}
  prepare(){try{Promise.resolve(this.prepareSpeech()).catch(()=>{});}catch{}}
  say(place,manual=false,approaching=false){
-  const p=this.currentPlace(place);if(!p){if(manual)this.changeState(this.gpsState());return false;}
+  const p=this.currentPlace(place);if(!p){if(manual)this.changeState(freshPoint(this.getPoint(),this.now())?'expired':this.gpsState());return false;}
   if(this.isPaused()){if(manual)this.setSpeechStatus('voiceMuted');return false;}
   if(!(manual?this.canSpeakManual():this.canSpeak())){if(manual)this.setSpeechStatus('voiceBusy');return false;}
   if(p.distance>2000){if(manual)this.changeState('expired');return false;}
   if(manual)this.prepare();
-  const serial=++this.speechSerial,session=this.session;
-  this.setSpeechStatus('voiceLoading');
   const soul=this.getSoul(),language=this.getVoiceLanguage();
   const placeIndex=this.seen.findIndex(other=>samePlace(p,other));
+  if(!manual&&soul==='mori'&&(placeIndex>=0||this.declinedPlaces.some(other=>samePlace(other,p))))return null;
   const count=invitationCount(soul),storageKey=nearbyLineKeys[soul];
   if(this.offerStart==null){
    this.offerStart=0;
@@ -108,8 +112,25 @@ export class NearbyCompanion{
    }catch{}
   }
   const variation=(this.offerStart||0)+(placeIndex<0?this.seen.length:placeIndex);
-  const savedTurn=this.spokenTurns.findLast(turn=>turn.language===language&&samePlace(turn.place,p));
-  const turn=savedTurn||rideInvitation(p,soul,language,Boolean(this.riderDestination),variation,{previous:this.previousOffer,approaching,recent:this.recentForms});
+  const savedTurn=manual&&this.spokenTurns.findLast(turn=>turn.language===language&&samePlace(turn.place,p));
+  let heard;
+  const heardKey=storageKey+'.heard.'+language;
+  if(soul==='mori'){
+   heard=new Set();
+   try{
+    const stored=JSON.parse(this.doc.defaultView?.localStorage.getItem(heardKey)||'[]');
+    if(Array.isArray(stored))for(const key of stored.slice(-96))if(typeof key==='string')heard.add(key);
+   }catch{}
+   for(const previous of this.spokenTurns)if(previous.language===language){
+    for(const key of invitationSentenceKeys(previous.line))heard.add(key);
+   }
+  }
+  const turn=savedTurn||rideInvitation(p,soul,language,Boolean(this.riderDestination),variation,{previous:this.previousOffer,approaching,recent:this.recentForms,heard:manual?undefined:heard});
+  if(!turn){
+   this.exhaustedOffers.push({place:p,language});return null;
+  }
+  const serial=++this.speechSerial,session=this.session;
+  this.setSpeechStatus('voiceLoading');
   const pending=this.awaitingPlayback={place:p,at:this.now()};
   const onState=state=>{
    if(serial!==this.speechSerial||session!==this.session||session!==this.getSession()||soul!==this.getSoul())return;
@@ -127,6 +148,10 @@ export class NearbyCompanion{
      try{
       this.doc.defaultView?.localStorage.setItem(storageKey,String((variation+1)%count));
       this.doc.defaultView?.localStorage.setItem(storageKey+'.forms',JSON.stringify(this.recentForms));
+      if(heard){
+       for(const key of invitationSentenceKeys(turn.line)){heard.delete(key);heard.add(key);}
+       this.doc.defaultView?.localStorage.setItem(heardKey,JSON.stringify([...heard].slice(-96)));
+      }
      }catch{}
     }
     if(placeIndex<0)this.seen.push(p);
@@ -171,14 +196,15 @@ export class NearbyCompanion{
    this.cancelUnheardOffer();this.retrySpeechAfter=this.now()+60000;
   }
   if(this.directRide||this.audioBlocked||this.now()<this.retrySpeechAfter)return;
-  if(this.blockedPlace&&this.canSpeak()){const retry=this.blockedPlace;this.blockedPlace=null;if(!this.say(retry))this.blockedPlace=retry;return;}
+  if(this.blockedPlace&&this.canSpeak()){const retry=this.blockedPlace;this.blockedPlace=null;if(this.say(retry)===false)this.blockedPlace=retry;return;}
   const moving=this.hasMoved(point);
   if(!this.result||!this.canSpeak()||(!this.requestedIdea&&this.now()<this.declineUntil))return;
+  const excluded=[...this.seen,...this.declinedPlaces,...this.exhaustedOffers.filter(x=>x.language===this.getVoiceLanguage()).map(x=>x.place)];
   if(!this.offerAnchor||this.requestedIdea){
-   const first=this.result.places.find(p=>!this.seen.some(q=>samePlace(p,q))&&!this.declinedPlaces.some(q=>samePlace(p,q)));
+   const first=this.result.places.find(p=>!excluded.some(q=>samePlace(p,q)));
    if(first)this.say(first);
   }else if(moving&&this.now()-this.lastSpoken>=offerInterval[this.getSoul()]){
-   const next=approachingStop(this.result.places,point,this.offerAnchor,this.previousOffer,[...this.seen,...this.declinedPlaces],this.progressFix);
+   const next=approachingStop(this.result.places,point,this.offerAnchor,this.previousOffer,excluded,this.progressFix);
    if(next)this.say(next,false,true);
   }
  }

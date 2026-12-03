@@ -10,6 +10,13 @@ const senseClaims = [
   /\bno (?:café chatter|traffic noise|bell sounds|bells) (?:here|around (?:us|you))\b|\bno caf[eé] chatter,? no bells\b/iu
 ];
 const sightClaims = [
+  /\b(?:I|we)\s+(?:(?:can|could|just|also|actually|both|already|clearly|definitely|even|just now)\s+)*(?:saw|spotted|watched|caught sight of|am looking at|are looking at|see)\s+(?!what (?:you|we|I) mean|why\b|how\b|the point\b|your point\b|it (?:your|that) way|you (?:later|soon|next)|myself\b|things differently)/iu,
+  /\b(?:I|we)['’]?(?:ve| have)\s+(?:just\s+)?(?:seen|spotted|watched)\b|\b(?:right|just) (?:ahead|beside us|in front of us)\s+(?:is|are|there['’]s|there (?:is|are))\b|\b(?:there['’]s|there (?:is|are))\s+.{1,60}\b(?:right (?:ahead|here|there)|in front of us|beside (?:us|you)|on (?:our|your) (?:left|right))\b/iu,
+  /\b(?:look (?:over (?:here|there) at|at (?:those|that|these) (?!word|name|idea|question))|look[,—!] ?(?:there['’]s|a |an ))|\b(?:the (?:breeze|wind|sun(?:light)?) (?:feels?|felt) (?:warm|cold|cool|gentle|light\w*|strong\w*)|(?:I|we) (?:feel|felt) the (?:breeze|wind|sunlight))\b/iu,
+  /(?:快看|你瞧|看那边)[，、！\s]*(?:那(?:边|辆|只|棵|栋|座)|有一)|(?:我(?:还|也|刚)?(?:感到|感觉到)|吹在我).{0,8}(?:风|阳光)/u,
+  /(?:我(?:们)?|咱(?:们)?)(?:俩|都|也|还|刚才|刚刚|刚|亲眼|明明|清楚地|正好|能|可以)*\s*(?:看到了?|看见|瞧见|发现了|正看着)|(?:就在)?(?:咱们|我们|你)(?:的)?(?:正前方|正前面|左手边|右手边)(?:就)?有/u,
+  /(?:내\s*눈에|내가|난|우리(?:가|도)|나도)\s*.{0,32}(?:보여|보였|보인다|보이네|봤어|봤지|봤다|발견했)|(?:저기|바로\s*앞에|우리\s*(?:앞에|옆에))\s*.{0,24}(?:보여|보이네|있네|있어)/u,
+  /[가-힣]+(?:가|이)\s*(?:저기\s*|지금\s*|눈앞에\s*|또\s*|잘\s*)?(?:보여(?:요)?|보이네|보인다|보였어)(?:[.!?。！？\s]|$)/u,
   /\bI (?:(?:just|also|actually) )*(?:saw|watched|spotted|noticed|can see) (?:a |an |the |your |those |you (?:riding|passing|go by)|it (?:fly|fall))/iu,
   /我(?:也|就|刚才|刚刚|刚|亲眼|好像|能|可以)*\s*(?:看到|看见|瞧见|瞅见)/u,
   /(?:내가|나도|방금)\s*.{0,25}(?:보였어|봤어|보이네)|(?:보는|본) 순간/u
@@ -25,6 +32,51 @@ const roadClaims = [
   /(?:앞길|이 길|이 도로)(?:은|는|이|가)\s*(?:안전해|얼지 않았어)|\d+\s*미터 앞에서\s*(?:좌회전|우회전)/u
 ];
 const imagined = /\b(?:I imagine|I['’]m imagining|in my imagination|in (?:my|our) (?:story|daydream)|if I could|I wish I could)\b|(?:我想象|假如|要是我能|在(?:我|咱们)(?:想象|故事)里)|(?:상상해 보|상상 속|내가 만약)/iu;
+const nonVisualSee=/\bI (?:can )?see (?:what you mean|your point|the appeal|both sides|a reason|a pattern in (?:your|the) words)\b|我(?:能)?看出你(?:的意思|想表达)|무슨 뜻인지 알/iu;
+const mapAttribution=/\b(?:on (?:my|our|the) map\b|(?:my|our|the) map (?:shows|lists|marks|calls))|地图(?:上|显示|标着|标了)|지도(?:상|에)/iu;
+const reportedSight=/\byou (?:(?:said|told me|mentioned|described)(?: that)? )?(?:you )?(?:just |could )?(?:saw|spotted|can see|seeing)\s+(.+)|你(?:说|提到|描述)?(?:你)?(?:刚才|刚刚)?(?:看到|看见|瞧见)(?:了|的)?(.+)|네가\s+(.+?)(?:을|를|이|가)?\s*(?:봤다고|보았다고|봤다며|보인다고)/iu;
+const riderWitness=/\b(?:I|we) (?:(?:can|could|just|also|both|actually) )*(?:see|saw|spotted|watched|noticed)\b|(?:看到|看见|瞧见|看到了)|(?:봤어|보였|보여|보이네|봤습니다)/iu;
+const notAReport=/[?？]|\b(?:didn['’]t|did not|never|wasn['’]t|imagine|suppose|might see|want to see)\b|没(?:有)?(?:看|见)|假如|想象|(?:못|안)\s*봤|보지\s*못|상상/iu;
+const sightTokenizers=Object.fromEntries(['en','ko','zh'].map(l=>[l,new Intl.Segmenter(l,{granularity:'word'})]));
+const sightFiller=/^(?:a|an|the|i|we|and|that|it|there|here|right|now|just|on|at|in|my|our|your|you|one|saw|sitting|standing|is|was|有|一|只|个|辆|座|的|了|我|刚|刚才|看见|看到|你|那|这|在|은|는|을|를|한|그|좀|방금)$/iu;
+function sightTerms(text,language){
+  return [...sightTokenizers[language].segment(text.normalize('NFKC').toLowerCase())].filter(x=>x.isWordLike)
+    .map(x=>language==='ko'?x.segment.replace(/(?:에서|에게|에는|으로|[이가은는을를])$/u,''):x.segment)
+    .filter(word=>word&&!sightFiller.test(word));
+}
+function unsupportedSource(sentence,payload){
+  if(mapAttribution.test(sentence)){
+    const places=payload.mapPlaces||[];
+    const lower=sentence.toLowerCase();
+    if(!places.some(p=>[p.name,...Object.values(p.names||{})].some(n=>n&&lower.includes(n.toLowerCase()))))return true;
+    if(/\b(?:beside us|on (?:our|your) (?:left|right)|right ahead)\b|就在(?:身边|旁边)|왼쪽|오른쪽/iu.test(sentence))return true;
+    // A real pin cannot license an unrelated object in the same map claim.
+    const mapSight=sentence.match(/\b(?:I (?:can )?see|(?:my|our|the) map (?:shows|lists|marks))\s+([^,.!?;]+)/iu)?.[1];
+    if(mapSight){
+      const label=mapSight.split(/\s+(?:on (?:my|our|the) map|as (?:a|an)|is (?:a|an|listed))\b/iu)[0].trim().toLowerCase();
+      if(!places.some(p=>[p.name,...Object.values(p.names||{})].some(n=>n&&label===n.toLowerCase())))return true;
+    }
+  }
+  const report=reportedSight.exec(sentence);
+  if(report&&!imagined.test(sentence)){
+    const object=report.slice(1).find(Boolean);
+    const terms=sightTerms(object,payload.language);
+    const sources=payload.messages.filter(m=>m.role==='user'&&riderWitness.test(m.content)&&!notAReport.test(m.content));
+    if(terms.length&&!sources.some(m=>{const words=new Set(sightTerms(m.content,payload.language));return terms.every(term=>words.has(term));}))return true;
+  }
+  return false;
+}
+export function claimsUnframedSight(sentence){
+  const text=sentence.replace(/(\bon (?:my|our|the) map|地图上|지도에는)[,，]\s*/giu,'$1 ');
+  return text.split(/[;；]|(?:,\s*|\s+)(?:but|yet)\s+|(?:,\s*|\s+and\s+)(?=(?:I|we)\s)|但(?:是)?|不过|하지만|[，,](?=我|咱们|나도|내가)/iu).some(clause=>{
+    if(imagined.test(clause)||nonVisualSee.test(clause))return false;
+    if(mapAttribution.test(clause)){
+      // A map can display a pin, but cannot make “I saw the shop myself” true.
+      if(!/\b(?:I|we) (?:saw|spotted|watched)\b|我(?:们)?(?:亲眼|也)(?:看见|看到)|내가 .{0,20}봤어/iu.test(clause))return false;
+    }
+    return matches(sightClaims,clause);
+  });
+}
 const trafficSignal=/\b(?:bell|horn|honking|honked|rang|rings?)\b|车铃|喇叭|铃声|벨|경적/iu;
 const signalMeaning=/\b(?:what .{0,45}(?:mean|meant|saying|trying to say)|was .{0,16} (?:a warning|a greeting))\b|什么意思|在说什么|想说什么|(?:무슨|어떤)\s*(?:뜻|신호|말)|뭐라고.{0,8}(?:한|말한)/iu;
 const definitiveSignal=/\b(?:not a warning|(?:only|just) (?:means? |meant )?(?:a )?(?:friendly )?(?:hello|greeting)|(?:means?|meant) (?:that )?(?:you can|it['’]s safe to) (?:go|cross))\b|不是(?:在)?警告|只是(?:在)?(?:打招呼|问好)|可以(?:放心|安全)通过|경고가 아니|경고는 아니|그냥 인사야|건너도 된다는 뜻/iu;
@@ -37,7 +89,7 @@ const reportedBell=[
 ];
 const bellReportLines={
  en:{lumi:["That little detail caught your attention. Now you've got me curious about it too.","If that bell had a name, I'd want to know it."],mori:["Sounds like a moment worth remembering.","I like that you noticed it."],bori:["You noticed that even as you rode. My ears perk up when you tell the story.","I like the rhythm of that bit of your ride."]},
- ko:{lumi:['네 귀에 남은 그 순간이 나도 궁금해지네.','그 벨에 이름을 붙인다면 뭐가 어울릴지 궁금하다.'],mori:['그 순간이 귀에 남았구나.','네가 그런 작은 소리를 기억한 게 좋아.'],bori:['네 얘기를 들으니 바구니 속 내 귀도 쫑긋하네.','그 대목이 좋다. 네 말에 조그만 리듬이 생겼어.']},
+ ko:{lumi:['네 귀에 남은 그 순간이 나도 궁금해지네.','그 벨에 이름을 붙인다면 뭐가 어울릴지 궁금하다.'],mori:['그 순간이 귀에 남았구나.','네가 그런 작은 소리를 기억한 게 좋아.'],bori:['네 얘기에 내 귀도 쫑긋하네.','그 대목이 좋다. 네 말에 조그만 리듬이 생겼어.']},
  zh:{lumi:['你骑着车还留意到了这点动静，我也被勾起好奇心了。','给那只铃起个名字的话，我会想知道你选哪个。'],mori:['这段小插曲留在你耳朵里了呀。','我喜欢你记住了这么小的细节。'],bori:['听你这么一讲，我这只懒仓鼠都竖起耳朵了。','我喜欢你讲到车铃的这段，有点节奏感。']}
 };
 export function riderSoundReportReply(payload){
@@ -62,10 +114,57 @@ export function visibleInscription(output,mode,language){
  if(mode==='word'&&/\s/u.test(text))return unclear[language];
  return text;
 }
-function unsupported(sentence, image) {
+function unsupported(sentence,payload) {
   if (matches(roadClaims,sentence) || matches(localBusinessClaims,sentence)) return true;
-  if (imagined.test(sentence)) return false;
-  return matches(senseClaims,sentence) || (!image && matches(sightClaims,sentence));
+  if (!payload.image && (unsupportedSource(sentence,payload)||claimsUnframedSight(sentence))) return true;
+  return !imagined.test(sentence) && matches(senseClaims,sentence);
+}
+
+// Check complete thoughts before the first provider fragment can reach TTS.
+// Once checked, replay the original fragment boundaries for captions and for
+// the fast prerecorded openings. Later sentences can still be in generation.
+export function streamRideObservations(payload,forward){
+  let pending=[],published='',dropped=false;
+  async function commit(){
+    if(!pending.length)return;
+    const parts=pending;
+    pending=[];
+    const text=parts.join('');
+    if(unsupported(text,payload)){dropped=true;return;}
+    if(!text.trim())return;
+    let atStart=true;
+    for(let part of parts){
+      if(atStart&&(!published||dropped)){
+        part=part.trimStart();
+        if(!part)continue;
+        if(published&&!/\s$/u.test(published)&&payload.language!=='zh')part=' '+part;
+      }
+      atStart=false;
+      await forward(part);
+      published+=part;
+    }
+    dropped=false;
+  }
+  return {
+    async push(delta){
+      let start=0;
+      for(const end of delta.matchAll(/[.!?。！？]+\s*|\n+/gu)){
+        const stop=end.index+end[0].length;
+        pending.push(delta.slice(start,stop));
+        await commit();
+        start=stop;
+      }
+      if(start<delta.length)pending.push(delta.slice(start));
+    },
+    async finish(raw){
+      await commit();
+      if(!published.trim()){
+        published=reviewSpokenObservation(raw,payload).trim();
+        if(published)await forward(published);
+      }
+      return published.trim();
+    }
+  };
 }
 
 export function reviewRideObservation(payload) {
@@ -253,7 +352,7 @@ export function reviewSpokenObservation(reply,payload,{silent=false,creative=fal
     return previous?.content===line?alternate:line;
   }
   const sentences=reply.split(/(?<=[。！？.!?])(?=\s|\p{Script=Han}|\p{Script=Hangul})|\n+/u);
-  const kept=sentences.filter(sentence=>!unsupported(sentence,Boolean(payload.image)));
+  const kept=sentences.filter(sentence=>!unsupported(sentence,payload));
   if(kept.length===sentences.length)return reply;
   if(silent)return '';
   if(kept.some(sentence=>sentence.trim()))return kept.map(sentence=>sentence.trim()).filter(Boolean).join(payload.language==='zh'?'':' ');

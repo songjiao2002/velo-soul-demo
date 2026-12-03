@@ -36,9 +36,9 @@ test('unclear or low-confidence observations stay quiet and malformed output is 
 });
 test('all three companions can voice an ordinary visual detail in the selected language through the existing scene contract',async()=>{
  const cases={
-  en:['blue squares',['Why does that row of blue squares skip one?','The gap between the blue squares feels just right.','Of those blue squares, I’d pick the wonky one.']],
-  ko:['파란 네모',['저 파란 네모 사이가 왜 한 칸 비었을까?','파란 네모 사이의 여백이 좋네.','파란 네모 중엔 저 삐딱한 게 내 취향이야.']],
-  zh:['蓝方块',['那排蓝方块怎么偏偏空了一格？','我喜欢蓝方块间的那点空白。','蓝方块里，我偏心那个歪的。']]
+  en:['blue squares',['Those blue squares caught my eye.','I could look at those blue squares a little longer.','I’d pick the blue squares.']],
+  ko:['파란 네모',['저 파란 네모, 눈에 쏙 들어오네.','파란 네모, 더 보고 싶네.','난 파란 네모 쪽에 한 표야.']],
+  zh:['蓝方块',['蓝方块真有意思。','我想多看看蓝方块。','我给蓝方块投一票。']]
  };
  for(const [language,[detail,lines]] of Object.entries(cases)){
   for(const [i,soul] of ['lumi','mori','bori'].entries()){
@@ -77,9 +77,9 @@ test('different everyday subjects can speak during the other-category cooldown w
 });
 test('a single compact vision request renders its supplied detail in a generated character line',async()=>{
  const replies={
-  en:['the three curved shapes',['What made {detail} line up like that?','I like the space around {detail}.','I’m voting for {detail}.']],
-  ko:['둥근 모양 세 개',['{detail}, 어떻게 저렇게 나란히 놓였을까?','{detail} 사이의 여백이 좋네.','난 {detail} 쪽에 한 표야.']],
-  zh:['三个弯弯的图案',['{detail}怎么刚好排成一行？','我喜欢{detail}之间的空白。','我给{detail}投一票。']]
+  en:['the three curved shapes',['I keep coming back to {detail}.','I like the space around {detail}.','I’m voting for {detail}.']],
+  ko:['둥근 모양 세 개',['{detail}, 눈에 쏙 들어오네.','{detail} 사이의 여백이 좋네.','난 {detail} 쪽에 한 표야.']],
+  zh:['三个弯弯的图案',['{detail}真有意思。','我喜欢{detail}之间的空白。','我给{detail}投一票。']]
  };
  for(const [language,[visibleDetail,lines]] of Object.entries(replies))for(const [i,soul] of ['lumi','mori','bori'].entries()){
   let calls=0;const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_,opts)=>{
@@ -112,7 +112,7 @@ test('a close-up can speak from its independently described feature without inve
 test('a hesitation is neither a camera detail nor a stand-in for a grounded character reply',async()=>{
  const cases=[
   ['lumi','en','the blue squares','Uh… um…','The blue squares. That caught my eye.'],
-  ['mori','ko','파란 네모 세 개','음… 어…','파란 네모 세 개. 조금 더 보고 싶네.'],
+  ['mori','ko','파란 네모 세 개','음… 어…','파란 네모 세 개, 눈에 들어오네.'],
   ['bori','zh','金色的弧形纹路','呃……嗯……','金色的弧形纹路。我偏心这个。'],
   ['bori','en','a pair of silver loops','Uh, {detail}… um.','A pair of silver loops. That one gets my vote.'],
   ['bori','en','a pair of silver loops','Uh, a pair of silver loops… um.','A pair of silver loops. That one gets my vote.'],
@@ -161,6 +161,51 @@ test('a confident camera label cannot substantiate noises, shop hours or a safe 
   const result=await service.reply({soul,language,image},{vision:true});
   assert.equal(result.shouldSpeak,false);
   assert.equal(result.reply,'');
+ }
+});
+test('Lulu’s fallback for each new view is one sentence grounded in its own detail',async()=>{
+ for(const [language,details] of [['en',['a red square','blue circles','the yellow stripes']],['ko',['빨간 네모','파란 원','노란 줄무늬']],['zh',['红色方块','蓝色圆圈','黄色条纹']]]){
+  const lines=[];
+  for(const visibleDetail of details){
+   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence:.96,visibleDetail,reply:''})});
+   const result=await service.reply({soul:'mori',language,image},{vision:true});
+   assert.equal(result.shouldSpeak,true);assert.ok(result.reply.toLowerCase().includes(visibleDetail));
+   assert.equal(result.reply.match(/[.!。！]/gu)?.length,1);lines.push(result.reply);
+  }
+  assert.equal(new Set(lines).size,3);
+ }
+});
+test('an anchor cannot smuggle additional objects, sounds, smells, weather or traffic into a live or explicitly requested camera reply',async()=>{
+ const checks={
+  en:{detail:'a red square',question:'What is in this photo?',extra:['Next to it stands an alpaca.','I hear a bell.','There is a coffee aroma.','It is windy.','Traffic is light.']},
+  ko:{detail:'빨간 네모',question:'이 사진에 뭐가 있어?',extra:['옆에 알파카도 있어.','종소리가 들려.','커피 향이 퍼져.','바람이 불어.','차가 안 다녀.']},
+  zh:{detail:'红色方块',question:'这张照片里有什么？',extra:['旁边有只羊驼。','一阵铃声传来。','有股咖啡香。','今天刮风。','前方车流很少。']}
+ };
+ for(const soul of ['lumi','mori','bori'])for(const [language,{detail,question,extra}] of Object.entries(checks)){
+  for(const [i,claim] of extra.entries()){
+   let count=0;
+   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async(_url,options)=>{
+    const request=JSON.parse(options.body);assert.equal(request.response_format.type,'json_object');count++;
+    return upstream({scene:'other',confidence:.96,visibleDetail:detail,reply:(i%2?detail:'{detail}')+'. '+claim});
+   }});
+   const ctx={soul,language,image,messages:[{role:'user',content:question}]},chunks=[];
+   const auto=await service.reply(ctx,{vision:true});
+   const chat=await service.reply(ctx,{onDelta:value=>chunks.push(value)});
+   for(const answer of [auto.reply,chat.reply])assert.ok(!answer.includes(claim),answer);
+   if(auto.reply)assert.ok(auto.reply.toLowerCase().includes(detail.toLowerCase()));
+   assert.deepEqual(chunks,[chat.reply]);assert.equal(count,2);
+  }
+ }
+});
+test('poorly exposed camera noise, low-confidence frames and guesses in the evidence field cannot trigger an observation',async()=>{
+ const old=globalThis.document;
+ globalThis.document={createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>({data:[0,0,0,255,16,14,12,255]})}),toDataURL:()=>assert.fail('No encoding or upload for nearly black noise')})};
+ try{assert.equal(captureVisionFrame({readyState:4,videoWidth:20,videoHeight:20}),undefined);}finally{globalThis.document=old;}
+ for(const [language,detail] of [['en','a purple door and a delicious aroma'],['ko','빨간 문과 커피 향기'],['zh','红色的门和咖啡香气']]){
+  for(const soul of ['mori','lumi','bori'])for(const [visibleDetail,confidence] of [[detail,.99],[{en:'purple door',ko:'빨간 문',zh:'红色门'}[language],.80]]){
+   const service=createChatService({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>upstream({scene:'other',confidence,visibleDetail,reply:'{detail}'})});
+   const result=await service.reply({soul,language,image},{vision:true});assert.equal(result.shouldSpeak,false);assert.equal(result.reply,'');
+  }
  }
 });
 
@@ -218,6 +263,21 @@ test('a covered lens stays quiet, then a clear frame can be observed without res
  assert.equal(calls,1);assert.equal(states.at(-1),'reply');
  observer.stop();
 });
+test('a fast camera answer rechecks the current view before speaking, including a cover or a local turn of the camera',async()=>{
+ for(const change of ['covered','turned','unchanged']){
+  const captured=new Uint8Array(48).fill(80),changed=captured.slice();changed.fill(190,0,6);
+  let time=0,current=captured,probes=0,encodes=0;const spoken=[];
+  const observer=new SoulVisionObserver({probe:()=>{probes++;return current;},capture:()=>{encodes++;return image;},
+   now:()=>time,setTimer:()=>1,clearTimer(){},onReply:r=>spoken.push(r.reply),fetchImpl:async url=>{
+    if(url.endsWith('/status'))return json({configured:true});
+    time+=320;current=change==='covered'?undefined:change==='turned'?changed:captured;
+    return json(observed);
+   }});
+  await observer.start('lumi','en');
+  assert.equal(probes,2,change);assert.equal(encodes,1,change);assert.equal(spoken.length,change==='unchanged'?1:0,change);
+  observer.stop();
+ }
+});
 
 test('reading a sign uses the supplied frame, keeps the printed language and abstains on illegible text',async()=>{
  for(const [soul,language,question] of [
@@ -247,4 +307,14 @@ test('vision HTTP uses the background budget and leaves rider chat available',as
  assert.equal((await send('https://another-site.example')).status,403);assert.equal((await send(base)).status,200);
  const limited=await send(base);assert.equal(limited.status,429);assert.equal((await limited.json()).error,'daily_limit');
  const r=await fetch(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({soul:'lumi',language:'en',messages:[{role:'user',content:'Hello'}]})});assert.equal(r.status,200);
+});
+
+test('a photo question returns HTTP 200 with an inconclusive answer when a successful provider response lacks model text',async t=>{
+ const handler=createChatHandler({env:{DASHSCOPE_API_KEY:'test'},fetchImpl:async()=>json({choices:[{message:{}}]})});
+ const app=http.createServer(handler);await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>app.close(resolve)));
+ const url='http://127.0.0.1:'+app.address().port+'/api/chat/scene';
+ const payload={...body,messages:[{role:'user',content:'照片里有什么？'}]};
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ assert.equal(response.status,200);assert.equal((await response.json()).reply,'这张画面里我看不清。');
 });

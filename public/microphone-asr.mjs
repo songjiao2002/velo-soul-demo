@@ -5,6 +5,7 @@ import {rideIntent} from './ride-quick-replies.mjs';
 import {prepareStandby,StreamingTranscriber} from './asr-stream.mjs';
 import {loadSpeechDetectorFactory} from './speech-detector.mjs';
 import {LocalEnglish,englishWords,sameEnglishQuestion,localEnglishEnabled} from './local-english.mjs';
+import {bareWhy} from './turn-text.mjs';
 import {isConversationLimit,conversationServiceError} from './conversation-limits.mjs';
 // A 150 Hz high-pass reduces mic offsets, wind rumble and mains hum.
 function createSpeechBand(rate) {
@@ -364,11 +365,17 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
           if(!firstTurn||!id||!this.active||part.discarded||this.confirmedText)return;
           if(part===this.part||(part===this.earlyPart&&!this.part?.hasFreshSpeech))this.onedgereply?.(text,id);
         };
-        part.stream=new StreamingTranscriber({Socket,url:url.href,preparedSocket,setTimer,clearTimer,
-          getReplyContext:firstTurn?this.getReplyContext:undefined,
+        const getReplyContext=firstTurn&&this.getReplyContext?()=>{
+          const setup=this.getReplyContext();
+          part.hasPriorTurn=Boolean(setup?.history?.at(-1)?.role==='assistant'||setup?.context?.playedInvitation?.line);
+          return setup;
+        }:undefined;
+        part.stream=new StreamingTranscriber({Socket,url:url.href,preparedSocket,setTimer,clearTimer,getReplyContext,
           onPartial:(text,id)=>{
             if(!this.active||part.discarded||!text.trim())return;
             const live=text.trim().normalize('NFC');
+            // A sealed first segment may receive a better cloud partial after the caption closes.
+            if(firstTurn&&!this.confirmedText&&(part===this.part||(part===this.earlyPart&&!this.part?.hasFreshSpeech)))this.oncloudpartial?.(live);
             if(part.lastLive!==live){part.lastLive=live;part.liveSince=now();}
             edge(text,id);
             if(part.sealed){
@@ -457,7 +464,8 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       const bufferingTail=this.playbackTailMs>0;
       if(bufferingTail)this.playbackTailMs=Math.max(0,this.playbackTailMs-ms);
       const {audio,rms,noiseOnly,midRms,speechBandChanging}=this.filter(data);
-      const watchOnset=this.inputLanguage==='zh'&&this.onturncandidate&&this.earlyPart&&!this.part?.hasFreshSpeech;
+      const watchOnset=this.earlyPart&&!this.part?.hasFreshSpeech&&this.onturncandidate&&
+        (this.inputLanguage==='zh'||this.earlyPart.shortFollowup);
       let recentOnset=false;
       const factory=createDetector||input.detectorFactory;
       let localVoice;
@@ -534,7 +542,14 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       // must pass the new-speech gate, including its motor-noise rejection.
       let freshOnset=continuing;
       if(watchOnset){
-        if(localVoice)freshOnset=localVoice.onset&&audible;
+        if(localVoice){
+          freshOnset=localVoice.onset&&audible;
+          if(this.earlyPart.shortFollowup){
+            // A sudden motor can resemble speech for one observation.
+            this.part.onsetFrames=freshOnset?(this.part.onsetFrames||0)+1:0;
+            freshOnset=this.part.onsetFrames>=2;
+          }
+        }
         else{
           this.part.freshVoiceMs=loud&&speechBandChanging?(this.part.freshVoiceMs||0)+ms:0;
           freshOnset=!input.detectorPending&&this.part.freshVoiceMs>=120;
@@ -579,14 +594,25 @@ export function createMicrophoneRecognition({input = new MicrophoneInput(), crea
       // completed audio at a clean pause while still capturing a continuation.
       const laggingQuestion=this.inputLanguage==='en'&&this.onturncandidate&&!this.part.unfinished&&this.clearVoiceMs>=360&&
         this.voiced-this.previewVoiced<=640&&/^(?:why|what|where|how|when|which|who)\s+\S+\s+\S+/iu.test(this.part.preview);
-      if(clearEnding||clearAudioEnd||this.quiet>=endPause)this.acousticEnd();
-      else if(!this.earlyPart&&(this.part.routine||preparing||laggingQuestion)&&this.stream&&!this.stream.closed&&
+      // A single clean word after a reply can end before ASR has any text.
+      // Commit that audio only; the normal end-of-turn gate still owns the mic.
+      const shortFollowup=this.inputLanguage==='en'&&localVoice&&this.part.hasPriorTurn&&this.onturncandidate&&this.voiced<=650&&
+        (!this.part.preview||bareWhy(this.part.preview));
+      // Near the original deadline, keep a few observed frames of a weak new
+      // syllable while the fresh detector decides. Silence adds no wait.
+      const testingOnset=watchOnset&&this.earlyPart.shortFollowup&&audible&&(softSyllable||localVoice?.continuing)&&this.quiet<endPause+100;
+      if((clearEnding||clearAudioEnd||this.quiet>=endPause)&&!testingOnset)this.acousticEnd();
+      else if(!this.earlyPart&&(this.part.routine||preparing||laggingQuestion||shortFollowup)&&this.stream&&!this.stream.closed&&
         this.backgroundPause>=(settledQuestion?120:180)&&
-        this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&(laggingQuestion||this.voiced-this.previewVoiced<=160)){
+        this.clearVoiceMs>=180&&this.voiced-this.lastClearVoice<=80&&(laggingQuestion||shortFollowup||this.voiced-this.previewVoiced<=160)){
         // Ask ASR to finalize the first clause, but keep listening through the
         // normal end pause. A rider who adds "actually..." stays in this turn.
+        this.part.shortFollowup=Boolean(shortFollowup);
         this.earlyPart=this.part;
         this.rotatePart(true);
+        // The previous vowel leaves the recurrent detector primed for voice.
+        // Judge a new onset with fresh state; the full PCM stays buffered.
+        if(shortFollowup)this.releaseDetector();
       }
       else if((this.total>=12000&&this.backgroundPause>=180)||this.total>=14500)this.rotatePart();
     }

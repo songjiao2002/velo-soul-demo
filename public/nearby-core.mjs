@@ -26,9 +26,9 @@ export function rankPlaces(places,point,soul,language='en',limit=5){
  return selected.sort(compare).map(p=>({...p,distance:Math.round(p.distance)}));
 }
 const popoThoughts={
- en:{cafe:"I could make one cup last all afternoon.",bakery:"I'd get out of my basket for a bread break.",restaurant:"Lunch is the one thing I never like to rush.",ice_cream:"I could spend all day choosing a flavour.",food_court:"Deciding what to eat counts as exercise, right?"},
- ko:{cafe:'난 한 잔만 시켜도 오후 내내 앉아 있을 수 있어.',bakery:'빵 먹으러 가는 거라면 나도 바구니에서 나올 수 있어.',restaurant:'밥 먹을 때만큼은 서두르기 싫더라.',ice_cream:'난 무슨 맛 먹을지 고르다가 하루가 다 갈 것 같아.',food_court:'뭐 먹을지 고민하는 것도 운동으로 쳐 주려나?'},
- zh:{cafe:'给我一杯咖啡，我能慢慢喝一下午。',bakery:'平时懒得爬出车篮，为了面包我倒是愿意。',restaurant:'吃饭这件事，我向来不赶时间。',ice_cream:'光是挑冰淇淋口味，我就能挑上半天。',food_court:'认真考虑午饭吃什么，也算运动量吧？'}
+ en:{cafe:"I could make one cup last all afternoon.",bakery:"For a bread break, I’d put my nap on hold.",restaurant:"Lunch is the one thing I never like to rush.",ice_cream:"I could spend all day choosing a flavour.",food_court:"Deciding what to eat counts as exercise, right?"},
+ ko:{cafe:'난 한 잔만 시켜도 오후 내내 앉아 있을 수 있어.',bakery:'빵 먹으러 가는 거라면 낮잠은 좀 미뤄도 좋아.',restaurant:'밥 먹을 때만큼은 서두르기 싫더라.',ice_cream:'난 무슨 맛 먹을지 고르다가 하루가 다 갈 것 같아.',food_court:'뭐 먹을지 고민하는 것도 운동으로 쳐 주려나?'},
+ zh:{cafe:'给我一杯咖啡，我能慢慢喝一下午。',bakery:'要是去找面包，我的午觉可以往后挪挪。',restaurant:'吃饭这件事，我向来不赶时间。',ice_cream:'光是挑冰淇淋口味，我就能挑上半天。',food_court:'认真考虑午饭吃什么，也算运动量吧？'}
 };
 const popoOffers={
  en:[
@@ -36,7 +36,7 @@ const popoOffers={
   n=>`My stomach perked up at the name ${n}. How's yours doing? We could stop if you're hungry.`,
   (n,d)=>`How about ${n} for a break? ${d?`It's about ${d} as the crow flies. `:''}I can wait till the ride back, too.`,
   n=>`I vote for a peek at ${n}. Just a peek. Well… that's what I always say. What do you think?`,
-  n=>`I'm quite comfy back here. But say the word and I'll come snack-hunting with you at ${n}.`,
+  n=>`I could happily daydream a little longer. Unless you fancy a snack hunt at ${n}?`,
   n=>`Fancy a stop at ${n}? If we find a treat we both like, my vote’s to split it.`,
   n=>`We could stop at ${n} for a chat. You pick the topic. I’ll supply the completely biased opinion.`
  ],
@@ -45,7 +45,7 @@ const popoOffers={
   n=>`‘${n}’ 이름을 보니까 내 배가 먼저 대답하네. 넌 어때? 출출하면 들렀다 가자.`,
   (n,d)=>`잠깐 쉴 거면 ‘${n}’ 어때? ${d?`직선으로 ${d} 정도래. `:''}난 돌아오는 길까지 기다려도 돼.`,
   n=>`난 ‘${n}’에 한 표. 딱 구경만 하자고 해 놓고 매번 내가 제일 오래 고르긴 하지. 넌 어때?`,
-  n=>`여기 바구니도 꽤 편하네. 그래도 ‘${n}’에 먹을 거 보러 갈 땐 나도 데려가 줘.`,
+  n=>`조금 더 멍하니 달리는 것도 좋지. 혹시 ‘${n}’에 간식 보러 갈 거면 나도 끼워 줘.`,
   n=>`‘${n}’에 잠깐 들를까? 둘 다 마음에 드는 걸 찾으면 반씩 나눠 먹고 싶어.`,
   n=>`‘${n}’에서 수다 좀 떨다 갈래? 주제는 네가 골라. 난 마음 가는 쪽 편들래.`
  ],
@@ -54,7 +54,7 @@ const popoOffers={
   n=>`一看到「${n}」这名字，我的肚子就醒了。你的呢？要是也饿了，咱们可以去看看。`,
   (n,d)=>`想歇脚的话，「${n}」怎么样？${d?`直线大约 ${d}。`:''}回程再去，我也等得起。`,
   n=>`我投「${n}」一票。就去瞄一眼……好吧，每回说这话的都是我。你想去吗？`,
-  n=>`窝在车篮里还挺舒服的。不过，要是你想去「${n}」找点吃的，记得叫我。`,
+  n=>`我本来还想再发会儿呆。你要是想去「${n}」找点吃的，记得叫我。`,
   n=>`想去「${n}」看看吗？要是真有咱俩都馋的，我申请一人一半。`,
   n=>`要不去「${n}」歇会儿，聊个天？话题你挑，意见嘛，我可不保证公正。`
  ]
@@ -100,7 +100,8 @@ const luluOffers={
   n=>`I like a ride with room to linger. If you feel that way too, we could stop at ${n}.`,
   n=>`Shall we save ${n} for the way back? I’m enjoying riding along with you just now.`,
   n=>`We could pause at ${n} and see how long we feel like staying. That’s all the planning I need.`,
-  n=>`Fancy stopping at ${n} to trade one favourite bit of the ride? I’d like to hear yours.`
+  n=>`Fancy stopping at ${n} to trade one favourite bit of the ride? I’d like to hear yours.`,
+  n=>`If we gave ourselves one little stop today, would you pick ${n}?`
  ],
  ko:[
   (n,d,_,detour)=>`‘${n}’이 근처에 있어. ${d&&!detour?`직선으로 ${d}쯤이야. `:''}${detour?'먼저 잠깐':'잠깐'} 쉬어 갈래?`,
@@ -110,7 +111,8 @@ const luluOffers={
   n=>`난 한 곳에 조금 오래 머무는 쪽이 좋아. 너도 그런 기분이면 ‘${n}’에 잠깐 들를래?`,
   n=>`‘${n}’은 돌아오는 길로 남겨 둘까? 난 지금 이렇게 나란히 달리는 것도 좋아.`,
   n=>`‘${n}’에 잠깐 들를까? 얼마나 머물지는 그때 정해도 되잖아.`,
-  n=>`‘${n}’에서 잠깐 쉬면서 오늘 좋았던 순간을 하나씩 얘기해 볼래? 네 얘기가 듣고 싶어.`
+  n=>`‘${n}’에서 잠깐 쉬면서 오늘 좋았던 순간을 하나씩 얘기해 볼래? 네 얘기가 듣고 싶어.`,
+  n=>`오늘 딱 한 군데만 쉬어 간다면 ‘${n}’은 어때?`
  ],
  zh:[
   (n,d,_,detour)=>`「${n}」${d&&!detour?`离这里直线大约 ${d}`:'就在附近'}。想${detour?'先':''}去那儿安静地歇一会儿吗？`,
@@ -120,7 +122,8 @@ const luluOffers={
   n=>`我喜欢在一个地方多待一会儿。你也有这个兴致的话，可以在「${n}」停一停。`,
   n=>`把「${n}」留到回程再去，好不好？我还挺喜欢现在这样陪着你骑。`,
   n=>`想去「${n}」停一停吗？待多久，到时候咱们再商量。`,
-  n=>`要不要在「${n}」歇一会儿，各说一件这趟骑得开心的小事？我想听听你挑哪件。`
+  n=>`要不要在「${n}」歇一会儿，各说一件这趟骑得开心的小事？我想听听你挑哪件。`,
+  n=>`要是今天只给自己留一站，你愿意选「${n}」吗？`
  ]
 };
 const soulOffers={lumi:moriOffers,mori:luluOffers,bori:popoOffers};
@@ -142,7 +145,7 @@ export function approachingStop(places,point,anchor,previous,excluded,recentFix)
  for(const place of places){
   if(excluded.some(other=>samePlace(place,other)))continue;
   const distance=metersBetween(point,place),gained=metersBetween(anchor,place)-distance;
-  if(distance>500||gained<progressNeeded)continue;
+  if(!Number.isFinite(distance)||!Number.isFinite(gained)||distance>500||gained<progressNeeded)continue;
   if(recentFix&&distance>metersBetween(recentFix,place)+Math.max(18,point.accuracy+recentFix.accuracy))continue;
   candidates.push({place,distance,score:distance+(place.kind===previous?.kind?55:0)});
  }
@@ -177,7 +180,16 @@ function contextualRemark(place,soul,language,form){
  if(form==='change'||form==='category')return remarks[form](name,label);
  return null;
 }
-export function rideInvitation(place,soul,language,withDestination,sequence,{previous,approaching,recent}){
+// Keep sentence signatures on the phone instead of saving a second location history.
+export function invitationSentenceKeys(line){
+ const words=line.normalize('NFKC').toLowerCase().replace(/\d+(?:[.,]\d+)?\s*(?:km\b|m\b|米|公里)/gu,' distance ');
+ return words.split(/[.!?。！？]+/u).map(s=>s.replace(/[^\p{L}\p{N}]+/gu,'')).filter(Boolean).map(sentence=>{
+  let hash=2166136261;
+  for(const letter of sentence)hash=Math.imul(hash^letter.codePointAt(0),16777619);
+  return (hash>>>0).toString(36);
+ });
+}
+export function rideInvitation(place,soul,language,withDestination,sequence,{previous,approaching,recent,heard}){
  const options=[];
  if(previous){
   const forms=[];
@@ -194,7 +206,8 @@ export function rideInvitation(place,soul,language,withDestination,sequence,{pre
   const index=(sequence+i)%count;
   options.push({key:'base'+index,line:invitation(place,soul,language,withDestination,index)});
  }
- return options.sort((a,b)=>recent.lastIndexOf(a.key)-recent.lastIndexOf(b.key))[0];
+ return options.sort((a,b)=>recent.lastIndexOf(a.key)-recent.lastIndexOf(b.key))
+  .find(turn=>!heard||invitationSentenceKeys(turn.line).every(key=>!heard.has(key)));
 }
 export const MAX_INVITATION_QUOTE_LENGTH=480;
 export function verifiedInvitationQuote(place,soul,played){

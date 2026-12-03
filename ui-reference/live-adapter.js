@@ -216,8 +216,10 @@ pt=function(...args){liveTranslationController?.abort();return referenceSurface(
 const referenceTheme=Eo;
 const speechLanguages=createSpeechLanguagePreferences();
 yi=()=>speechLanguages.input(S());
-function playLiveIntroduction(){
- const soul=P,intro=Ln(soul,yi());
+function playLiveIntroduction(sampleSelectedVoice=false){
+ const soul=P;
+ if(!sampleSelectedVoice&&mi.has(soul))return;
+ const intro=Ln(soul,yi());
  In(intro.text,intro.language,soul,state=>{
   if(state==='playing')mi.add(soul);
  });

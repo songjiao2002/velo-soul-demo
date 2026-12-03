@@ -55,7 +55,7 @@ function hasVisualContrast(pixels){
    high[channel]=Math.max(high[channel],pixels[i+channel]);
   }
  }
- return high.some((v,i)=>v-low[i]>=10);
+ return Math.max(...high)>=26&&high.some((v,i)=>v-low[i]>=10);
 }
 
 export class SoulVisionObserver {
@@ -117,11 +117,11 @@ export class SoulVisionObserver {
    if(result.soul!==this.soul)throw new Error('failed');
    // A conversation or navigation can start while the model is replying.
    if(!this.canObserve()){this.onState('paused');return;}
-   // After a slow analysis, check the view again locally before speaking.
-   // A stopped camera, covered lens or completely different view invalidates it.
-   if(result.shouldSpeak&&signature&&this.now()-taken>=4000){
+   // The lightweight preview can change even during a very quick answer.
+   // Without it, avoid a second full capture unless the analysis took a while.
+   if(result.shouldSpeak&&signature&&(this.probe||this.now()-taken>=4000)){
     const latest=this.probe?this.probe():this.capture()?.signature;
-    if(!latest||clearlyDifferentView(signature,latest)){this.onState('waiting');return;}
+    if(!latest||(this.probe?!sameView(signature,latest):clearlyDifferentView(signature,latest))){this.onState('waiting');return;}
    }
    this.lastObservation={signature,result};
    this.deliver(result,signature);
