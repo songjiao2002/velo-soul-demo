@@ -1598,7 +1598,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261203-mobile130";
+  var se = "20261211-mobile131";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1611,7 +1611,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261203-mobile130").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261211-mobile131").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {
@@ -5108,6 +5108,7 @@ window.addEventListener('velo:ready',()=>{
     if (scene) scene.dataset.companionPaused = String(cameraPaused);
     const status = p("cameraControlStatus");
     if (!status) return;
+    status.toggleAttribute("data-mic-ready", !cameraPaused && M?.active && ["listening", "hearing", "quiet", "thinking", "transcribing", "synthesizing", "speaking"].includes(M.state));
     const copy = cameraControlCopy[S()];
     if (cameraPaused) status.textContent = copy.paused;
     else if (["denied", "audio_capture"].includes(M?.state)) status.textContent = copy.denied;

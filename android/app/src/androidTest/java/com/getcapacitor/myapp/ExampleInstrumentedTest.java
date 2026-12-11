@@ -132,12 +132,13 @@ public class ExampleInstrumentedTest {
         awaitTrue("['companion-pause','capture','companion-mic','camera-exit'].every(action => document.querySelector('[data-action='+action+']')?.getBoundingClientRect().height > 0)");
         assertEquals("ride captions are legible and status clears the photo and camera controls", "true", js(
             "(()=>{const q=s=>document.querySelector(s),heard=q('#heardText'),balloon=heard.parentElement,status=q('#cameraControlStatus'),photo=q('#downloadPhoto');" +
-            "const previous=[balloon.dataset.speaker,heard.textContent,[...status.childNodes],photo.disabled];" +
-            "try{balloon.dataset.speaker='rider';heard.textContent='What can you see?';status.textContent='Microphone on';photo.disabled=false;" +
+            "const previous=[balloon.dataset.speaker,heard.textContent,[...status.childNodes],photo.disabled,status.hasAttribute('data-mic-ready')];" +
+            "try{balloon.dataset.speaker='rider';heard.textContent='What can you see?';status.removeAttribute('data-mic-ready');status.textContent='Connecting microphone…';photo.disabled=false;" +
             "const rect=e=>e.getBoundingClientRect(),row=rect(status),thumb=rect(photo),camera=rect(q('#capturePhoto'));" +
             "const menu=rect(q('[data-action=ride-settings-open]')),inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'))||0;" +
-            "return rect(heard).height>0 && getComputedStyle(heard).color==='rgb(36, 36, 36)' && getComputedStyle(balloon,'::before').backgroundColor==='rgb(248, 248, 248)' && menu.top>=inset && row.height>0 && thumb.height>0 && row.bottom<=thumb.top && thumb.bottom<=camera.top;" +
-            "}finally{if(previous[0]===undefined)delete balloon.dataset.speaker;else balloon.dataset.speaker=previous[0];heard.textContent=previous[1];status.replaceChildren(...previous[2]);photo.disabled=previous[3];}})()"));
+            "const background=getComputedStyle(balloon,'::before').backgroundColor.match(/[\\d.]+/g)?.map(Number),caption=rect(heard),actor=rect(q('#soulOverlay'));" +
+            "return caption.height>0 && getComputedStyle(heard).color==='rgb(255, 255, 255)' && background?.length===4 && background.slice(0,3).every(channel=>channel<80) && background[3]>.65 && background[3]<1 && caption.left>actor.left && caption.bottom<actor.bottom && menu.top>=inset && row.height>0 && thumb.height>0 && row.bottom<=thumb.top && thumb.bottom<=camera.top;" +
+            "}finally{if(previous[0]===undefined)delete balloon.dataset.speaker;else balloon.dataset.speaker=previous[0];heard.textContent=previous[1];status.replaceChildren(...previous[2]);photo.disabled=previous[3];status.toggleAttribute('data-mic-ready',previous[4]);}})()"));
         js("document.querySelector('[data-action=companion-pause]').click()");
         awaitTrue("document.querySelector('[data-action=companion-pause]').getAttribute('aria-pressed') === 'false'");
         js("document.querySelector('[data-action=companion-pause]').click()");

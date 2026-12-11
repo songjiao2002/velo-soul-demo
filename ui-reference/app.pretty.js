@@ -4724,6 +4724,7 @@ GPS를 켜면 주변 날씨와 속도를 자동으로 확인해요.|GPS automati
     if (scene) scene.dataset.companionPaused = String(cameraPaused);
     const status = p("cameraControlStatus");
     if (!status) return;
+    status.toggleAttribute("data-mic-ready", !cameraPaused && M?.active && ["listening", "hearing", "quiet", "thinking", "transcribing", "synthesizing", "speaking"].includes(M.state));
     const copy = cameraControlCopy[S()];
     if (cameraPaused) status.textContent = copy.paused;
     else if (["denied", "audio_capture"].includes(M?.state)) status.textContent = copy.denied;

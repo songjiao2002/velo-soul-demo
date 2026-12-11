@@ -170,16 +170,72 @@ body[data-screen="diary"]:not(.camera-open) > .app-tabbar {
   height: calc(17 * var(--welcome-unit));
 }
 
-/* Rider and companion take turns in the same camera balloon. */
+/* Anchor the ride controls to the camera surface and respect the phone insets. */
 .camera-fullscreen[data-scene-mode] {
   --ride-bottom: calc(16px + max(var(--screen-bottom), env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
   display: grid;
   grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
 }
-html.mobile-layout .camera-fullscreen .camera-top {
+.camera-fullscreen[data-scene-mode="camera"] {
+  --ride-control-glass: rgba(31, 31, 31, .76);
+  --ride-control-border: rgba(255, 255, 255, .18);
+  --ride-bottom: max(5dvh, calc(14px + var(--screen-bottom)),
+    calc(14px + env(safe-area-inset-bottom, 0px)), calc(14px + var(--safe-area-inset-bottom, 0px)));
+  --ride-soul-bottom: 21%;
+  --ride-soul-height: min(44vw, 19dvh, 185px);
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-top {
+  --ride-top-button-size: 44px;
+  grid-template-columns: var(--ride-top-button-size) minmax(0, 1fr) var(--ride-top-button-size);
+  padding-top: max(clamp(14px, 6.1dvh, 58px), calc(10px + var(--screen-top)),
+    calc(10px + env(safe-area-inset-top, 0px)), calc(10px + var(--safe-area-inset-top, 0px)));
+  padding-left: calc(clamp(14px, 5.3vw, 24px) + max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)));
+  padding-right: calc(clamp(14px, 5.3vw, 24px) + max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)));
+}
+html.mobile-layout .camera-fullscreen[data-scene-mode="map"] .camera-top {
   padding-top: calc(10px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
   padding-left: calc(13px + max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)));
   padding-right: calc(13px + max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)));
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-top .camera-round {
+  width: var(--ride-top-button-size);
+  min-width: var(--ride-top-button-size);
+  height: var(--ride-top-button-size);
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-top .camera-round svg {
+  width: 21px;
+  height: 21px;
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-name {
+  justify-content: center;
+  min-width: 74px;
+  min-height: 36px;
+  padding: 6px 18px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.camera-fullscreen[data-scene-mode="camera"] :is(.camera-name, .camera-top .camera-round, .camera-control) {
+  border: 1px solid var(--ride-control-border);
+  background: var(--ride-control-glass);
+  color: #fff;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-control[aria-pressed="false"]:is(.camera-control-pause, .camera-control-mic) {
+  border-color: #ffffff70;
+  background: #151515ee;
+}
+.camera-fullscreen[data-scene-mode="camera"] :is(.camera-round, .camera-control, .camera-shutter):focus-visible {
+  outline: 2px solid #fff !important;
+  outline-offset: 3px;
+}
+.camera-fullscreen[data-scene-mode="camera"] .soul-overlay {
+  left: 23% !important;
+  top: auto !important;
+  bottom: var(--ride-soul-bottom);
+  width: var(--ride-soul-height) !important;
+  height: var(--ride-soul-height) !important;
+  translate: -50% 0;
 }
 .camera-fullscreen[data-scene-mode] .camera-bottom {
   position: relative;
@@ -188,6 +244,18 @@ html.mobile-layout .camera-fullscreen .camera-top {
   align-items: end;
   width: min(100%, 440px);
   margin: 0 auto var(--ride-bottom);
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-bottom { padding-inline: 4%; }
+.camera-fullscreen[data-scene-mode="camera"] .camera-control {
+  width: clamp(44px, 11.7vw, 52px);
+  height: clamp(44px, 11.7vw, 52px);
+  padding: 0;
+}
+.camera-fullscreen[data-scene-mode="camera"] .camera-shutter {
+  width: clamp(60px, 17vw, 74px);
+  height: clamp(60px, 17vw, 74px);
+  padding: 3px;
+  border: 2px solid #c6c6c6;
 }
 .camera-fullscreen .camera-capture-controls {
   row-gap: 8px;
@@ -208,15 +276,21 @@ html.mobile-layout .camera-fullscreen .camera-top {
   background: #f8f8f8;
   color: #242424;
 }
-@media (max-height: 500px) {
-  .camera-fullscreen .camera-live-caption { grid-area: 1 / 1 / 2 / 2; bottom: 8px; }
+.camera-fullscreen[data-scene-mode="camera"] .camera-control-status[data-mic-ready]:not(:has(button)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.camera-fullscreen .camera-live-caption #heardText {
-  display: none;
-  margin: 0 !important;
-  max-height: min(23dvh, 172px);
-  color: #242424;
-  text-shadow: none;
+@media (orientation: landscape) and (max-height: 500px) {
+  .camera-fullscreen[data-scene-mode="camera"] {
+    --ride-soul-bottom: 16%;
+    --ride-soul-height: min(38dvh, 150px);
+  }
+  .camera-fullscreen[data-scene-mode="camera"] .soul-overlay { left: 26% !important; }
 }
 .camera-fullscreen .camera-live-caption p:not(:empty) {
   pointer-events: auto;

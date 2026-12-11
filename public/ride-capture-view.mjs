@@ -115,6 +115,15 @@ function drawCaption(ctx, el, win, cache) {
   if (!el?.textContent || !visible(el, win)) return;
   const box = el.getBoundingClientRect(), style = win.getComputedStyle(el);
   const bubble = win.getComputedStyle(el.parentElement, '::before');
+  const tail = win.getComputedStyle(el.parentElement, '::after');
+  const curve = /^path\("([^"]+)"\)$/.exec(tail.clipPath)?.[1];
+  if (curve && win.Path2D) {
+    ctx.save();
+    ctx.translate(box.left + parseFloat(tail.left), box.bottom);
+    ctx.fillStyle = tail.backgroundColor;
+    ctx.fill(new win.Path2D(curve));
+    ctx.restore();
+  }
   ctx.save();
   ctx.beginPath();
   const radius = parseFloat(style.borderTopLeftRadius) || 0;

@@ -113,18 +113,7 @@ const sourcePage=(await read('ride/landmark-sources.html'))
   .replace('</main>',forestSources+'</main>');
 await writeFile(new URL('landmark-sources.html',publicRoot),sourcePage);
 for (const file of ['boot.js','app.css','screen.css','interactions.js','character-toon.bundle.mjs']) {
-  let content = normalize(await read('ride/'+file));
-  if (file === 'screen.css') {
-    // Keep the reference balloon and tail visible for the latest text even
-    // after audio ends, is paused, or cannot play.
-    content = content
-      .replace('body.voice-playing .camera-fullscreen #cameraCaption:not(:empty)',
-        '.camera-fullscreen [data-speaker="companion"] #cameraCaption:not(:empty),\n.camera-fullscreen [data-speaker="rider"] #heardText:not(:empty)')
-      .replaceAll('body.voice-playing .camera-fullscreen .camera-live-caption:has(#cameraCaption:not(:empty))',
-        '.camera-fullscreen .camera-live-caption[data-speaker]')
-      .replace('.camera-fullscreen[data-companion-paused="true"] .camera-live-caption { display: none; }', '');
-  }
-  await writeFile(new URL(file,publicRoot), content);
+  await writeFile(new URL(file,publicRoot), normalize(await read('ride/'+file)));
 }
 await cp(new URL('ride/assets/',source),new URL('assets/',publicRoot),{recursive:true});
 for(const file of ['soul-blue.webp','soul-mint.webp','soul-orange.webp'])await copyFile(new URL('ride/'+file,source),new URL(file,publicRoot));
