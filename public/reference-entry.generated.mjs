@@ -1598,7 +1598,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       URL.revokeObjectURL(s);
     }
   }
-  var se = "20261211-mobile131";
+  var se = "20261211-mobile132";
   var Ns = null, Ni = null, Za = false;
   function ji() {
     Za = true;
@@ -1611,7 +1611,7 @@ import {deleteResearchRecording} from './research-recorder.mjs';
       Ni.mountCharacters();
       return;
     }
-    Ns ??= import("/character-toon.bundle.mjs?v=20261211-mobile131").catch(() => null);
+    Ns ??= import("/character-toon.bundle.mjs?v=20261211-mobile132").catch(() => null);
     Ns.then((module) => {
       if (!Za) return;
       if (module) {

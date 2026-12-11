@@ -1335,8 +1335,3 @@ html.mobile-layout { --screen-top: 0px; --screen-bottom: 10px; }
   text-shadow: none;
 }
 .camera-fullscreen[data-companion-paused="true"] .soul-overlay * { animation-play-state: paused !important; }
-
-/* The camera scene reveals the 3D character after its first rendered frame. */
-.camera-fullscreen .soul-overlay [data-character-toon] > .soul-flat {
-  visibility: hidden;
-}

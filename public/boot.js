@@ -46,7 +46,7 @@
   });
   // One classic bundle avoids a chain of module requests and partial versions.
   var script = document.createElement('script');
-  script.src = '/app.bundle.js?v=20261211-mobile131';
+  script.src = '/app.bundle.js?v=20261211-mobile132';
   // A retry must also bypass a partially cached script, not only the HTML.
   var reload = Number(new URL(window.location.href).searchParams.get('reload'));
   if (Number.isSafeInteger(reload) && reload > 0) script.src += '&reload=' + reload;
