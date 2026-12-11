@@ -8,6 +8,10 @@ const LEGACY_RELEASES={
 const validBuild=value=>Number.isSafeInteger(value)&&value>0&&value<=2100000000;
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 
+export function androidDownloadPath(versionName) {
+ return `/downloads/android/${versionName}/VELO-SOUL-Android.apk`;
+}
+
 export function validateAppRelease(release){
  if(!record(release)||!record(release.android))return null;
  const a=release.android;
@@ -50,6 +54,6 @@ export async function downloadLatestAndroid({loadRelease,search='',navigate}){
  let release;try{release=validateAppRelease(await loadRelease());}catch{return 'unavailable';}
  const state=androidUpdateState(release,search);
  if(!['download','legacy','update'].includes(state))return state;
- navigate(release.android.url);
+ navigate(androidDownloadPath(release.versionName));
  return 'requested';
 }

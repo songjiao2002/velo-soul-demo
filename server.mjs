@@ -17,6 +17,7 @@ import {createWeatherService,createWeatherHandler} from './weather-service.mjs';
 import {createNearbyService,createNearbyHandler} from './nearby-service.mjs';
 import {createMapPlaceLookup} from './map-places.mjs';
 import {loadAssetManifest,preferredEncoding,matchesETag} from './static-assets.mjs';
+import {createAndroidDownloadHandler} from './android-download.mjs';
 
 // .env is local-only and excluded from Git/Docker; Railway injects environment variables.
 const envPath=fileURLToPath(new URL('./.env',import.meta.url));
@@ -34,6 +35,7 @@ const root = fileURLToPath(new URL('./public/', import.meta.url));
 const assets=loadAssetManifest(new URL('./public/',import.meta.url));
 const types = { '.webmanifest':'application/manifest+json; charset=utf-8', '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.wasm':'application/wasm', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.wav':'audio/wav', '.mp3':'audio/mpeg', '.pdf':'application/pdf', '.json':'application/json; charset=utf-8' };
 const qrCache=new QrCache();
+const handleAndroidDownload=createAndroidDownloadHandler();
 
 function originFor(req) {
   if (process.env.PUBLIC_BASE_URL) return new URL(process.env.PUBLIC_BASE_URL).origin;
@@ -66,6 +68,7 @@ export const server = http.createServer(async (req, res) => {
     }
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const requestURL=new URL(req.url,'http://localhost');
+    if (pathname.startsWith('/downloads/android/')) return await handleAndroidDownload(pathname,req,res);
     if(['/','/ride','/ride/','/index.html'].includes(pathname)&&requestURL.searchParams.has('bike')&&!currentSoulQR(requestURL)){
       res.setHeader('Cache-Control','no-store');
       return send(410,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR expired · VELO SOUL</title><body style="font-family:system-ui;padding:32px;max-width:540px;margin:auto;background:#faf8f2"><h1>This QR code has expired</h1><p>这个二维码已作废，请使用小组提供的新码。<br>만료된 QR 코드예요. 새 코드를 스캔해 주세요.</p><p>Please scan one of the new companion codes.</p><a href="/download.html">Update VELO SOUL · 更新 App</a></body></html>',types['.html']);

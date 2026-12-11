@@ -1,5 +1,5 @@
 import {characterSVG} from './character-2d.mjs';
-import {androidUpdateState,validateAppRelease,downloadLatestAndroid} from './app-update.mjs?v=20261104-install43';
+import {androidDownloadPath,androidUpdateState,validateAppRelease,downloadLatestAndroid} from './app-update.mjs?v=20261211-apk-download';
 const $=id=>document.getElementById(id);
 $('downloadCharacters').innerHTML=characterSVG('lumi');
 const copy={
@@ -28,7 +28,7 @@ function paint(){
  $('androidStatus').textContent=checking?u.checking:downloadRequested?u.requested:state==='unavailable'?c.pending:state==='newer'?u.newer:state==='current'?u.current:state==='update'?c.update:release.android.testSigned?c.testReady:c.ready;
  $('updatePanel').dataset.state=checking?'checking':state;
  $('androidDownload').setAttribute('aria-disabled',String(!downloadable));
- if(downloadable)$('androidDownload').href=validated.android.url;else $('androidDownload').removeAttribute('href');
+ if(downloadable)$('androidDownload').href=androidDownloadPath(validated.versionName);else $('androidDownload').removeAttribute('href');
  if(['current','newer'].includes(state))$('androidText').textContent=u.current;
  else if(checking||downloading)$('androidText').textContent=u.checkingButton;
  else if(state==='update')$('androidText').textContent=u.updateButton;

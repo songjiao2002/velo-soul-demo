@@ -26,7 +26,7 @@ test('release metadata fails closed for wrong package, signature, tag, digest, s
 test('one download click checks the current release before requesting an update',async()=>{
  const navigation=[];let checks=0;
  assert.equal(await downloadLatestAndroid({loadRelease:async()=>{checks++;return release;},search:'?build=4',navigate:url=>navigation.push(url)}),'requested');
- assert.equal(checks,1);assert.deepEqual(navigation,[release.android.url]);
+ assert.equal(checks,1);assert.deepEqual(navigation,['/downloads/android/0.1.4/VELO-SOUL-Android.apk']);
 });
 
 test('a release replaced while the download page is open never causes a downgrade or duplicate install',async()=>{

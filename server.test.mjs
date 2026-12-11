@@ -6,6 +6,8 @@ import { readFile } from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {BUILD} from './public/build-version.mjs';
 import {preferredEncoding} from './static-assets.mjs';
+import {createAndroidDownloadHandler} from './android-download.mjs';
+import {androidDownloadPath} from './public/app-update.mjs';
 import vm from 'node:vm';
 import http from 'node:http';
 let base;
@@ -89,6 +91,53 @@ test('audio supports Safari byte-range requests and HEAD',async()=>{
   assert.equal(suffix.status,206);assert.equal((await suffix.arrayBuffer()).byteLength,10);
   const bad=await fetch(base+'/audio/lumi-hello.mp3',{headers:{Range:'bytes=999999-'}});
   assert.equal(bad.status,416);
+});
+test('the app domain serves the signed APK and explicit byte ranges without redirecting the phone',async t=>{
+  const release=JSON.parse(await readFile(new URL('./public/app-release.json',import.meta.url),'utf8'));
+  const apk=Buffer.alloc(1000000,0x50);
+  release.android.size=apk.length;
+  release.android.sha256=createHash('sha256').update(apk).digest('hex');
+  const tag=release.version.replace(/-preview$/,'');
+  const route=androidDownloadPath(tag);
+  const asset='https://release-assets.githubusercontent.com/release-fixture';
+  const requests=[];
+  let next=asset, corrupted=false;
+  const handle=createAndroidDownloadHandler({release,fetchImpl:async(url,opts)=>{
+    const address=String(url);
+    requests.push({address,...opts});
+    if(address===release.android.url)return new Response(null,{status:302,headers:{Location:next}});
+    assert.equal(address,asset);
+    if(opts.headers.Range==='bytes=0-3')return new Response(apk.subarray(0,4),{
+      status:206,headers:{'Content-Length':'4','Content-Range':`bytes 0-3/${apk.length}`}
+    });
+    return new Response(opts.method==='HEAD'?null:corrupted?Buffer.alloc(apk.length):apk,
+      {headers:{'Content-Length':apk.length}});
+  }});
+  const downloadServer=http.createServer((req,res)=>handle(new URL(req.url,'http://localhost').pathname,req,res));
+  await new Promise(resolve=>downloadServer.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>downloadServer.close(resolve)));
+  const address='http://127.0.0.1:'+downloadServer.address().port+route;
+  const head=await fetch(address,{method:'HEAD',redirect:'manual'});
+  assert.equal(head.status,200);assert.equal(head.headers.get('content-type'),'application/vnd.android.package-archive');
+  assert.equal(head.headers.get('content-disposition'),'attachment; filename="VELO-SOUL-Android.apk"');
+  assert.equal(head.headers.get('location'),null);
+  assert.equal(head.headers.get('content-length'),String(apk.length));
+  const ranged=await fetch(address,{redirect:'manual',headers:{Range:'bytes=0-3',Cookie:'example=value',Authorization:'Bearer unused'}});
+  assert.equal(ranged.status,206);
+  assert.equal(ranged.headers.get('content-range'),`bytes 0-3/${apk.length}`);
+  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()),apk.subarray(0,4));
+  const full=await fetch(address);
+  assert.equal(full.status,200);assert.deepEqual(Buffer.from(await full.arrayBuffer()),apk);
+  assert.ok(requests.every(({headers,redirect})=>!headers.Cookie&&!headers.Authorization&&redirect==='manual'));
+  const count=requests.length;
+  assert.equal((await fetch(address,{headers:{Range:'bytes=0-2,5-6'}})).status,416);
+  assert.equal((await fetch(address.replace(route,androidDownloadPath('999.0.0')))).status,404);
+  assert.equal(requests.length,count);
+  corrupted=true;
+  await assert.rejects(async()=>Buffer.from(await (await fetch(address)).arrayBuffer()));
+  next='https://example.org/other.apk';
+  assert.equal((await fetch(address)).status,502);
+  assert.equal(requests.at(-1).address,release.android.url);
 });
 test('deployment files, traversal and unexpected methods are not exposed',async()=>{
   for(const p of ['/server.mjs','/chat-service.mjs','/skills/velo-lumi/SKILL.md','/package.json','/.env','/.env.example','/vendor/qrcode.mjs','/%2e%2e%2fserver.mjs','/missing.mp3']) assert.equal((await fetch(base+p)).status,404,p);
